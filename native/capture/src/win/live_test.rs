@@ -113,7 +113,7 @@ fn live_display_alone_delivers_frames() {
         let gpu = Gpu::new()?;
         eprintln!("display: {}x{}, software device {}; starting capture", size.Width, size.Height, gpu.0.software);
         let (width, height) = ((size.Width as u32).min(1280) & !1, (size.Height as u32).min(720) & !1);
-        DisplayCapture::start(gpu, &item, None, width, height, Pacer::capture_interval_ns(30), core.shared())
+        DisplayCapture::start(gpu, &item, None, width, height, Pacer::capture_interval_ns(30), false, core.shared())
     })();
     let (display, borderless, cpu) = match started {
         Ok(started) => started,

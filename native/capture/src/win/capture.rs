@@ -8,8 +8,9 @@
 //! frame (its area) is copied as it came into a staging texture instead, and frames that are encoded are converted on
 //! the CPU as they are read back.
 //!
-//! A window that changes size is scaled to the recording's size as it is, so its picture stretches; the item closing
-//! (the window closed, the display removed) ends the recording as a capture failure.
+//! A window that changes size is scaled to fit the recording's size in proportion, centered with black bars (plan
+//! 103, D13; on a device without a video processor it stretches); a display that changes mode is scaled as it is. The
+//! window closing stops the recording (D12), the display's removal fails it.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -22,6 +23,8 @@ use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HMODULE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::*;
+
+use crate::core::letterbox::letterbox;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
@@ -62,7 +65,7 @@ pub fn item(monitor: HMONITOR) -> Result<GraphicsCaptureItem, CaptureError> {
 pub fn window_item(id: u64) -> Result<GraphicsCaptureItem, CaptureError> {
     let hwnd = HWND(id as usize as *mut core::ffi::c_void);
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err(CaptureError::new("capture_start_failed", format!("window {id:#x} does not exist (closed?)")));
+        return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, format!("window {id:#x} does not exist (closed?)")));
     }
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
         .map_err(|e| start_failed("Windows.Graphics.Capture is not available", e))?;
@@ -197,14 +200,16 @@ const BT709_LIMITED: u32 = (1 << 2) | (1 << 4);
 const RGB_FULL: u32 = 0;
 
 impl Processor {
-    fn new(gpu: &Gpu, source: SizeInt32, area: Area, width: u32, height: u32) -> Result<Self, CaptureError> {
+    fn new(gpu: &Gpu, source: SizeInt32, area: Area, width: u32, height: u32, fit: bool) -> Result<Self, CaptureError> {
         let fail = super::failing;
         let video_device: ID3D11VideoDevice = gpu.device.cast().map_err(fail("no Direct3D video device"))?;
         let video_context: ID3D11VideoContext = gpu.context.lock().unwrap().cast().map_err(fail("no Direct3D video context"))?;
-        let (enumerator, processor) = Self::make(&video_device, &video_context, source, area, width, height)?;
+        let (enumerator, processor) = Self::make(&video_device, &video_context, source, area, width, height, fit)?;
         Ok(Self { video_device, video_context, enumerator, processor })
     }
 
+    /// The processor for `source`'s `area` into `width` by `height`: stretched over it, or, when `fit` (a window),
+    /// in proportion and centered over black.
     fn make(
         video_device: &ID3D11VideoDevice,
         video_context: &ID3D11VideoContext,
@@ -212,6 +217,7 @@ impl Processor {
         area: Area,
         width: u32,
         height: u32,
+        fit: bool,
     ) -> Result<(ID3D11VideoProcessorEnumerator, ID3D11VideoProcessor), CaptureError> {
         let rate = DXGI_RATIONAL { Numerator: 60, Denominator: 1 };
         let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
@@ -234,6 +240,16 @@ impl Processor {
             video_context.VideoProcessorSetOutputColorSpace(&processor, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: BT709_LIMITED });
             let rect = RECT { left: area.x as i32, top: area.y as i32, right: (area.x + area.width) as i32, bottom: (area.y + area.height) as i32 };
             video_context.VideoProcessorSetStreamSourceRect(&processor, 0, true, Some(&rect));
+            if fit {
+                let placed = letterbox((f64::from(area.width), f64::from(area.height)), width, height);
+                let target =
+                    RECT { left: placed.x as i32, top: placed.y as i32, right: (placed.x + placed.width) as i32, bottom: (placed.y + placed.height) as i32 };
+                video_context.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&target));
+                // The bars: what the output is filled with outside the stream's rectangle. Black in BT.709 limited range.
+                let black =
+                    D3D11_VIDEO_COLOR { Anonymous: D3D11_VIDEO_COLOR_0 { YCbCr: D3D11_VIDEO_COLOR_YCbCrA { Y: 16.0 / 255.0, Cb: 0.5, Cr: 0.5, A: 1.0 } } };
+                video_context.VideoProcessorSetOutputBackgroundColor(&processor, true, &black);
+            }
         }
         Ok((enumerator, processor))
     }
@@ -250,18 +266,20 @@ struct Converter {
     area: Area,
     width: u32,
     height: u32,
+    /// A window's picture is fitted in proportion (`Processor::make`).
+    fit: bool,
     pool: Pool,
 }
 
 impl Converter {
     /// The converter, and why frames are converted on the CPU when they are.
-    fn new(gpu: Arc<Mta<Gpu>>, source: SizeInt32, asked: Option<Area>, width: u32, height: u32) -> (Self, Option<String>) {
+    fn new(gpu: Arc<Mta<Gpu>>, source: SizeInt32, asked: Option<Area>, width: u32, height: u32, fit: bool) -> (Self, Option<String>) {
         let area = Area::within(asked, source);
-        let (processor, cpu) = match Processor::new(&gpu.0, source, area, width, height) {
+        let (processor, cpu) = match Processor::new(&gpu.0, source, area, width, height, fit) {
             Ok(processor) => (Some(processor), None),
             Err(error) => (None, Some(error.detail)),
         };
-        (Self { gpu, processor, source, asked, area, width, height, pool: Arc::new(Mutex::new(Vec::new())) }, cpu)
+        (Self { gpu, processor, source, asked, area, width, height, fit, pool: Arc::new(Mutex::new(Vec::new())) }, cpu)
     }
 
     fn take(&self) -> windows::core::Result<Slot> {
@@ -304,8 +322,8 @@ impl Converter {
             // are made at the area's.
             self.area = Area::within(self.asked, size);
             if let Some(processor) = &mut self.processor {
-                let (enumerator, made) =
-                    Processor::make(&processor.video_device, &processor.video_context, size, self.area, self.width, self.height).map_err(|e| e.detail)?;
+                let (enumerator, made) = Processor::make(&processor.video_device, &processor.video_context, size, self.area, self.width, self.height, self.fit)
+                    .map_err(|e| e.detail)?;
                 (processor.enumerator, processor.processor) = (enumerator, made);
             }
             self.source = size;
@@ -403,7 +421,9 @@ unsafe impl Send for DisplayCapture {}
 
 impl DisplayCapture {
     /// Starts capture. Returns the capture, whether the yellow capture border could be turned off, and why frames are
-    /// converted on the CPU when they are.
+    /// converted on the CPU when they are. A `window` keeps the border (plan 103, D8), and its closing is a stop
+    /// (`Shared::source_closed`, D12) where a display's removal is a failure.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         gpu: Arc<Mta<Gpu>>,
         item: &GraphicsCaptureItem,
@@ -411,6 +431,7 @@ impl DisplayCapture {
         width: u32,
         height: u32,
         min_interval_ns: u64,
+        window: bool,
         shared: Arc<Shared<super::session::Win>>,
     ) -> Result<(Self, bool, Option<String>), CaptureError> {
         let fail = super::failing;
@@ -419,12 +440,16 @@ impl DisplayCapture {
             .and_then(|inspectable: IInspectable| inspectable.cast())
             .map_err(fail("no WinRT Direct3D device"))?;
         let size = item.Size().map_err(fail("the display's size"))?;
-        let (converter, cpu) = Converter::new(gpu, size, area, width, height);
+        let (converter, cpu) = Converter::new(gpu, size, area, width, height, window);
         let converter = Mta(Mutex::new(converter));
         let on_close = shared.clone();
         let closed = item
             .Closed(&TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
-                on_close.fail("what was being captured went away (the window closed or the display was removed)".into());
+                if window {
+                    on_close.source_closed("the window was closed".into());
+                } else {
+                    on_close.fail("what was being captured went away (the display was removed)".into());
+                }
                 Ok(())
             }))
             .map_err(fail("listening for the item's closing"))?;
@@ -465,8 +490,9 @@ impl DisplayCapture {
             .map_err(fail("listening for frames"))?;
         let session = pool.CreateCaptureSession(item).map_err(fail("the capture session"))?;
         let _ = session.SetIsCursorCaptureEnabled(true);
-        // Windows 11 lets the border go; Windows 10 always draws it.
-        let borderless = session.SetIsBorderRequired(false).is_ok();
+        // Windows 11 lets the border go; Windows 10 always draws it. A window keeps it (plan 103, D8): the system's own
+        // sign of what is recorded, since RecordStuff draws none around a window (D7).
+        let borderless = !window && session.SetIsBorderRequired(false).is_ok();
         // Windows 11 24H2 and later deliver at most this often; earlier versions on every change.
         let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: (min_interval_ns / 100) as i64 });
         session.StartCapture().map_err(fail("starting capture"))?;

@@ -33,6 +33,8 @@ use super::compositor::Compositor;
 use super::content::{self, describe};
 use super::microphone::MicrophoneCapture;
 use super::video::VideoEncoder;
+use super::window_fit::WindowFit;
+use super::window_watch::WindowWatch;
 use super::{CaptureError, Unsent, host_ns, now_ns};
 use crate::camera_layout::{PREVIEW_ENCODER_FPS, PreviewView};
 use crate::core::preview::{PreviewControl, PreviewStep, next_due};
@@ -47,6 +49,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// its area.
 const PREVIEW_BITRATE: u32 = 2_250_000;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(3);
+/// SCStreamErrorNoCaptureSource: what the stream captured is gone.
+const NO_CAPTURE_SOURCE: isize = -3815;
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 /// kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, what VideoToolbox encodes without converting.
 const PIXEL_FORMAT_420V: u32 = u32::from_be_bytes(*b"420v");
@@ -236,7 +240,7 @@ impl AudioEncode for AacEncoder {
 pub(super) type Shared = core::Shared<Mac>;
 
 /// A stream's sample: `video` says whether its frames are the recording's, `sound` which input its sound is, if any.
-fn deliver(shared: &Shared, sample: &CMSampleBuffer, kind: SCStreamOutputType, video: bool, sound_input: Option<usize>) {
+fn deliver(shared: &Shared, sample: &CMSampleBuffer, kind: SCStreamOutputType, video: bool, sound_input: Option<usize>, fit: Option<&WindowFit>) {
     if kind == SCStreamOutputType::Screen && video {
         let status = unsafe { frame_status(sample) };
         if status == Some(SCFrameStatus::Idle.0) {
@@ -249,6 +253,9 @@ fn deliver(shared: &Shared, sample: &CMSampleBuffer, kind: SCStreamOutputType, v
             return;
         }
         let Some(image) = (unsafe { sample.image_buffer() }) else { return };
+        if let Some(fit) = fit {
+            fit.frame(sample);
+        }
         shared.frame(Frame { image }, host_ns(unsafe { sample.presentation_time_stamp() }));
     } else if kind == SCStreamOutputType::Audio && shared.reads_sound() {
         let Some(input) = sound_input else { return };
@@ -312,6 +319,8 @@ pub struct DelegateIvars {
     video: bool,
     /// The core input this stream's sound is, if it carries any.
     sound: Option<usize>,
+    /// A window's picture, kept fitted as it is resized (plan 103); only a window's picture stream has one.
+    fit: Option<Arc<WindowFit>>,
 }
 
 define_class!(
@@ -325,21 +334,28 @@ define_class!(
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         fn stream_did_output(&self, _stream: &SCStream, sample: &CMSampleBuffer, kind: SCStreamOutputType) {
             let ivars = self.ivars();
-            deliver(&ivars.shared, sample, kind, ivars.video, ivars.sound);
+            deliver(&ivars.shared, sample, kind, ivars.video, ivars.sound, ivars.fit.as_deref());
         }
     }
 
     unsafe impl SCStreamDelegate for Delegate {
         #[unsafe(method(stream:didStopWithError:))]
         fn stream_did_stop(&self, _stream: &SCStream, error: &NSError) {
-            self.ivars().shared.fail(format!("capture stopped: {}", describe(error)));
+            let ivars = self.ivars();
+            // A window whose app quit ends its stream with "no capture source" (plan 103, 2026-11-30): the window is
+            // gone, which stops the recording as a close does (D12).
+            if ivars.fit.is_some() && error.code() == NO_CAPTURE_SOURCE {
+                ivars.shared.source_closed(format!("the window went away with its app: {}", describe(error)));
+                return;
+            }
+            ivars.shared.fail(format!("capture stopped: {}", describe(error)));
         }
     }
 );
 
 impl Delegate {
-    fn new(shared: Arc<Shared>, video: bool, sound: Option<usize>) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(DelegateIvars { shared, video, sound });
+    fn new(shared: Arc<Shared>, video: bool, sound: Option<usize>, fit: Option<Arc<WindowFit>>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(DelegateIvars { shared, video, sound, fit });
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -359,9 +375,10 @@ impl Stream {
         shared: Arc<Shared>,
         video: bool,
         sound: Option<usize>,
+        fit: Option<Arc<WindowFit>>,
         name: &str,
     ) -> Result<Self, CaptureError> {
-        let delegate = Delegate::new(shared, video, sound);
+        let delegate = Delegate::new(shared, video, sound, fit);
         let stream = unsafe { SCStream::initWithFilter_configuration_delegate(SCStream::alloc(), filter, config, Some(ProtocolObject::from_ref(&*delegate))) };
         let screen_queue = DispatchQueue::new(&format!("com.ericts.record.capture.{name}.screen"), None);
         let audio_queue = DispatchQueue::new(&format!("com.ericts.record.capture.{name}.audio"), None);
@@ -424,6 +441,10 @@ pub struct Session {
     camera_hidden: Arc<AtomicBool>,
     editable: bool,
     frame_rate: u32,
+    /// Whether the window being recorded still exists (plan 103), for a window source.
+    window_watch: Option<WindowWatch>,
+    /// A window's picture fitted as it is resized (plan 103), which holds the picture's stream until the halt.
+    window_fit: Option<Arc<WindowFit>>,
     core: Core<Mac>,
 }
 
@@ -558,9 +579,14 @@ impl Session {
                 config.setExcludesCurrentProcessAudio(true);
             }
         }
-        let mut streams = vec![Stream::new(&filter.filter, &config, core.shared(), true, picture_sound, "picture")?];
+        let window_fit = matches!(request.source, Source::Window(_)).then(|| Arc::new(WindowFit::new(&config, request.width, request.height)));
+        let mut streams = vec![Stream::new(&filter.filter, &config, core.shared(), true, picture_sound, window_fit.clone(), "picture")?];
         if let (Some(audio_filter), Some(input)) = (audio_filter.as_ref(), system_input) {
-            streams.push(Stream::new(audio_filter, &audio_only_config(), core.shared(), false, Some(input), "sound")?);
+            streams.push(Stream::new(audio_filter, &audio_only_config(), core.shared(), false, Some(input), None, "sound")?);
+        }
+        // Once nothing before the session can fail: the fit and the picture's stream hold each other until `halt`.
+        if let Some(fit) = window_fit.as_ref() {
+            fit.attach(&streams[0].stream.0);
         }
         let mut session = Session {
             streams,
@@ -573,6 +599,8 @@ impl Session {
             camera_hidden: Arc::new(AtomicBool::new(false)),
             editable: request.editable,
             frame_rate: request.frame_rate,
+            window_watch: None,
+            window_fit,
             core,
         };
         for (index, stream) in session.streams.iter().enumerate() {
@@ -583,6 +611,11 @@ impl Session {
             }
         }
         mark("stream start");
+        if let Source::Window(id) = request.source {
+            // A window closed before the recording starts fails the start as `window_unavailable`; after, it stops it.
+            let shared = session.core.shared();
+            session.window_watch = Some(WindowWatch::start(id as u32, move || shared.source_closed("the window was closed".into())));
+        }
         if let (Some(device), Some(input)) = (request.audio.microphone.as_ref(), microphone_input) {
             match MicrophoneCapture::start(device.as_deref(), session.core.shared(), input) {
                 Ok(microphone) => session.microphone = Some(microphone),
@@ -598,7 +631,7 @@ impl Session {
             return Err(error);
         }
         mark("encoders (made alongside)");
-        if let Err(error) = session.core.first_frame(FIRST_FRAME_TIMEOUT) {
+        if let Err(error) = session.core.first_frame(FIRST_FRAME_TIMEOUT, core::missing_frame_code(&request.source)) {
             session.halt();
             return Err(error);
         }
@@ -749,6 +782,12 @@ impl Session {
 
     /// Ends capture and frame refreshes; frames and sound arriving afterwards are ignored.
     fn halt(&mut self) {
+        if let Some(watch) = self.window_watch.take() {
+            watch.stop();
+        }
+        if let Some(fit) = self.window_fit.take() {
+            fit.detach();
+        }
         self.core.halt();
         for stream in &self.streams {
             stream.stop();

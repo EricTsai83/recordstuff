@@ -235,8 +235,16 @@ impl Session {
         })?;
 
         let software = gpu.0.software;
-        let (display, borderless, cpu) =
-            DisplayCapture::start(gpu.clone(), &item, area, width, height, Pacer::capture_interval_ns(request.frame_rate), core.shared())?;
+        let (display, borderless, cpu) = DisplayCapture::start(
+            gpu.clone(),
+            &item,
+            area,
+            width,
+            height,
+            Pacer::capture_interval_ns(request.frame_rate),
+            matches!(request.source, Source::Window(_)),
+            core.shared(),
+        )?;
         mark("display capture start");
         let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, core };
         for (input, sound) in sound_inputs.iter().enumerate() {
@@ -254,7 +262,7 @@ impl Session {
             return Err(error);
         }
         mark("encoders (made alongside)");
-        if let Err(error) = session.core.first_frame(FIRST_FRAME_TIMEOUT) {
+        if let Err(error) = session.core.first_frame(FIRST_FRAME_TIMEOUT, core::missing_frame_code(&request.source)) {
             session.halt();
             return Err(error);
         }
