@@ -2,7 +2,7 @@
 
 [English](103-window-recording.md) | [繁體中文](103-window-recording.zh-TW.md)
 
-Status: planned; not started. Decisions D1–D16 were made with the maintainer on 2026-11-29; D17 is the agent's proposal, to be answered before step 1. Created: 2026-11-29 at the maintainer's request, from the question of how a person could record one window instead of the whole screen. The design was settled on a throwaway clickable prototype (not kept in the repository). Hard dependencies: none open. It builds on the closed 076 (the native engine and its window source), 040 and 045 (the countdown digit), 074, 075 and 101 (the inputs and the Recording Studio), 089 (display requests) and 099 (system UI and the cropped display). Execute in order under the [plan index](README.md). This task writes the plan only. Nothing below has been implemented or verified.
+Status: planned; not started. Decisions D1–D17 were made with the maintainer on 2026-11-29. Created: 2026-11-29 at the maintainer's request, from the question of how a person could record one window instead of the whole screen. The design was settled on a throwaway clickable prototype (not kept in the repository). Hard dependencies: none open. It builds on the closed 076 (the native engine and its window source), 040 and 045 (the countdown digit), 074, 075 and 101 (the inputs and the Recording Studio), 089 (display requests) and 099 (system UI and the cropped display). Execute in order under the [plan index](README.md). This task writes the plan only. Nothing below has been implemented or verified.
 
 ## The problem today
 
@@ -59,7 +59,7 @@ Checked on 2026-11-29 against the products' own documentation and forums:
 
 ## Decisions
 
-Made with the maintainer on 2026-11-29 (D1–D16):
+Made with the maintainer on 2026-11-29 (D1–D17; D17 proposed by the agent and accepted the same day):
 
 - **D1 — scope:** one window, macOS and Windows. No tab recording, no web-content cropping, no browser extension.
 - **D2 — tray:** no window list; `Start recording: <source>`, `Record another window…`, `Record screen ▸`.
@@ -77,10 +77,7 @@ Made with the maintainer on 2026-11-29 (D1–D16):
 - **D14 — sound:** all by default; `Record only this app's sound` as an option.
 - **D15 — Hide menu bar, Dock and desktop** do not apply to windows.
 - **D16 — one camera position** for window recordings.
-
-Proposed by the agent, to be answered before step 1:
-
-- **D17 — file name:** a window recording's file name ends with the app's name, for example `2026-11-29 15.42 Chrome.mp4`, so it can be told apart later. Alternative: the same names as display recordings.
+- **D17 — file name:** a window recording's name is the name the file name template gives (Recording settings; `{date} {time}` by default), followed by a space and the app's name, for example `2026-11-29 15-42-11 Chrome.mp4`, so it can be told apart later. Characters a file name cannot hold are dropped from the app's name, and the name is cut to stay within the template's length limits. Display recordings are named as today. Rejected: window recordings named exactly as display recordings.
 
 ## Steps
 
@@ -95,7 +92,7 @@ Proposed by the agent, to be answered before step 1:
 2. **Settings and protocol:** the source in settings (display or window, the app and title), a settings version with the migration from today's display choice; `NativeStart` carries the window and the sound choice; matching a remembered window; listings never while a session runs, as device listings ([device-lists.ts](../src/main/app/device-lists.ts)).
 3. **Picking overlay:** one transparent window per display, hit-testing on the listed windows, the outline and label, the browser hint, Esc and focus handling; never captured.
 4. **Tray, Studio and Recording settings:** the idle and recording items (D2, D9, D10), the Studio's Window grid, search and sound switch, the Live preview prepared for a window, the system UI switches shown as not applying, strings in English and Traditional Chinese.
-5. **Countdown and the window's life:** bring forward, the digit at the window's top-right, the closed-window stop and notification, minimized and resize behavior, the camera position for windows, the file name if D17 is accepted.
+5. **Countdown and the window's life:** bring forward, the digit at the window's top-right, the closed-window stop and notification, minimized and resize behavior, the camera position for windows, the file name (D17).
 6. **Review:** an [`interrogate`](../.agents/skills/interrogate/SKILL.md) pass over the change before the desktop round; fix what it proves.
 7. **Documentation:** README (both languages), the website, [recording](../docs/system-design/recording.md), [desktop](../docs/system-design/desktop.md) and [decisions](../docs/system-design/decisions.md), in both languages.
 8. **Desktop round** after the maintainer's “好了”, on the M1 Pro: picking by click (outline, label, browser hint, Esc); the Studio's grid with a covered and a minimized window; countdown placement; a recording of a covered window; minimize and restore mid-recording (frozen frame, no notification, no dropped-frame health warning); resize (letterbox); close (saved, notified, not in failures); the tray's first line bringing the app forward; `Record only this app's sound` (a tone from another app absent); a remembered window found, missing and duplicated; the overlay and digit absent from the frames.
@@ -107,4 +104,4 @@ Focused scopes for recording, tray, Studio, recording settings and countdown ([t
 
 ## Execution and closure contract
 
-Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. D17 must be answered before step 1; a failure in step 0 pauses the plan for the maintainer. Each step from step 1 on is delivered as its own pull request from `main` under the [plan rules](RULES.md#planning-and-delivery-workflow) and merged by the maintainer; step 0's findings go into the first one. No release is part of this plan unless requested.
+Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. A failure in step 0 pauses the plan for the maintainer. Each step from step 1 on is delivered as its own pull request from `main` under the [plan rules](RULES.md#planning-and-delivery-workflow) and merged by the maintainer; step 0's findings go into the first one. No release is part of this plan unless requested.
