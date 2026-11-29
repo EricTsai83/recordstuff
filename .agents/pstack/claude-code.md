@@ -66,3 +66,14 @@ Claude Code has no Cursor Automations, Bugbot, Cursor cloud agents, or built-in 
 | Bugbot | Bugbot comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |
 | Cursor cloud agents | `environment: "cloud"` maps to a worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard status or its own machine. |
 | A built-in PR tool | Use the forge command that the step gives, such as `gh pr create`. That is not a skip, so write no line. |
+
+## Skills not copied into this repository
+
+Some skills name pstack skills that this repository did not copy. Read them as follows.
+
+| Named | Here |
+| --- | --- |
+| Subagents section of **poteto-mode** | Omit `effort` unless the step names one. |
+| **separate-before-serializing-shared-state** | Give each subagent its own worktree or folder. |
+| **redesign-from-first-principles** | Rewrite each graft to fit the base's design; do not paste it in. |
+| **prove-it-works** | Verify per the repository's [testing policy](../../docs/testing.md). |
