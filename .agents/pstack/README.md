@@ -22,6 +22,10 @@ Also: [the Claude Code adapter](claude-code.md), which `architect`, `arena` and 
 
 The model choices that `setup-pstack` would write to `~/.claude/rules/pstack-models.md` are absent, so each skill uses its default (see the adapter's Models table). This repository's own rules ([AGENTS.md](../../AGENTS.md), [plans](../../plans/README.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
 
+## Local changes
+
+- `statechart` runs TLC on [tla-ts](https://github.com/aidenybai/tla-ts) instead of Java (2026-11-29): `findTlc` and the SANY error run in `scripts/run.ts`, and the Run section of its `SKILL.md`. Its Lean 4 side is unchanged and still needs Lean through mise.
+
 ## Updating
 
-Copy the same folders again from a newer commit of `harness/pstack/claude-code`, reapply the adapter link change, and update the commit above.
+Copy the same folders again from a newer commit of `harness/pstack/claude-code`, reapply the adapter link change and the local changes above, and update the commit above.

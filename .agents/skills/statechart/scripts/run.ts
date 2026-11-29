@@ -64,9 +64,9 @@ export function* fileLines(file: string) {
   }
 }
 
-const TLC_TOOL =
-  "http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4";
-const JAVA_TOOL = "java@temurin-25";
+// Local change: TLC and SANY run on tla-ts, a TypeScript port that takes their Java command
+// lines and reproduces TLC 1.7.4, so no Java is needed.
+const TLA_TS_VERSION = "0.0.10";
 export const PINNED_FLAGS = ["-workers", "1", "-fp", "0", "-lncheck", "final"];
 const SANY_ERRORS = /^\*\*\* ?(?:Errors|Abort messages|Parse Error)/m;
 
@@ -184,25 +184,25 @@ const runToFiles = (
   });
 
 async function findTlc(cwd: string) {
-  const { TLA2TOOLS, JAVA } = process.env;
-  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || "java" };
-  const mise = (...args: string[]) =>
-    runChild("mise", args, { cwd, env: { ...process.env, MISE_CEILING_PATHS: cwd } });
-  const where = () =>
-    Promise.all([mise("where", TLC_TOOL), mise("which", "java", "--tool", JAVA_TOOL)]);
-  let found = await where();
-  if (found.some((r) => r.status !== 0)) {
-    const r = await mise("install", JAVA_TOOL, TLC_TOOL);
-    if (r.status !== 0)
+  const home = path.join(
+    process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
+    "statechart",
+    `tla-ts-${TLA_TS_VERSION}`,
+  );
+  const cli = path.join(home, "node_modules", "tla-ts", "dist", "cli.js");
+  if (!fs.existsSync(cli)) {
+    fs.mkdirSync(home, { recursive: true });
+    const r = await runChild(
+      "npm",
+      ["install", "--prefix", home, "--ignore-scripts", "--no-audit", "--no-fund", `tla-ts@${TLA_TS_VERSION}`],
+      { cwd, env: process.env },
+    );
+    if (r.status !== 0 || !fs.existsSync(cli))
       throw new Error(
-        `Cannot find TLC: mise install failed: ${r.error?.message ?? r.stderr.trim()}\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
+        `Cannot find TLC: npm could not install tla-ts@${TLA_TS_VERSION}: ${r.error?.message ?? r.stderr.trim()}`,
       );
-    found = await where();
   }
-  return {
-    jar: path.join(found[0].stdout.trim(), "tla2tools.jar"),
-    java: JAVA || found[1].stdout.trim(),
-  };
+  return { command: "node", prefix: [cli, "-Dtla-ts.tlc=1.7.4"] };
 }
 
 const exitClass = (status: number | null) =>
@@ -282,19 +282,18 @@ export async function check(specFile: string, configFile: string): Promise<Check
       fs.writeFileSync(path.join(dir, `${name}.cfg`), configText(sections, extra));
       return [`-metadir`, path.join(dir, `meta-${name}`), "-config", path.join(dir, `${name}.cfg`)];
     };
-    const runJava = (name: string, main: string, args: string[], jvm: string[] = []) => {
+    const runTla = (name: string, main: string, args: string[], jvm: string[] = []) => {
       const tmp = path.join(dir, `tmp-${name}`);
       fs.mkdirSync(tmp);
       return runToFiles(
-        tlc.java,
+        tlc.command,
         [
+          ...tlc.prefix,
           `-Djava.io.tmpdir=${tmp}`,
           `-DTLA-Library=${folder}`,
           "-Dstdout.encoding=UTF-8",
           "-Dstderr.encoding=UTF-8",
           ...jvm,
-          "-cp",
-          tlc.jar,
           main,
           ...args,
         ],
@@ -305,7 +304,7 @@ export async function check(specFile: string, configFile: string): Promise<Check
         },
       );
     };
-    const xml = await runJava(
+    const xml = await runTla(
       "sany",
       "tla2sany.xml.XMLExporter",
       ["-o", "-I", folder, path.resolve(specFile)],
@@ -315,12 +314,12 @@ export async function check(specFile: string, configFile: string): Promise<Check
       const errors = xml.error
         ? undefined
         : sanyErrors(
-            await runJava(
-              "sany-errors",
-              "tla2sany.SANY",
-              [path.resolve(specFile)],
-              ["-XX:TieredStopAtLevel=1"],
-            ),
+            // tla-ts has no tla2sany.SANY; TLC prints SANY's errors before it reads a config.
+            await runTla("sany-errors", "tlc2.TLC", [
+              "-tool",
+              ...config("sany-errors", [], []),
+              path.resolve(specFile),
+            ]),
           );
       throw new Error(
         `SANY could not read ${specFile} (exit ${xml.status}):\n${errors ?? tail(xml)}`,
@@ -355,7 +354,7 @@ export async function check(specFile: string, configFile: string): Promise<Check
         if (properties.length) extra.push(`PROPERTY ${properties.join(" ")}`);
         const bounded = first !== undefined && !states.complete;
         if (bounded) extra.push("CONSTRAINT ChartBound");
-        const r = await runJava(name, "tlc2.TLC", [
+        const r = await runTla(name, "tlc2.TLC", [
           "-tool",
           ...PINNED_FLAGS,
           ...(names(group, "deadlock").length ? [] : ["-deadlock"]),
@@ -431,7 +430,7 @@ export async function check(specFile: string, configFile: string): Promise<Check
     if (judged.states.distinct <= CHART_STATES) {
       const tag = `chart-${randomBytes(16).toString("hex")}`;
       fs.writeFileSync(path.join(dir, "ChartRun.tla"), chartRun(spec, tag));
-      const drawn = await runJava("ChartRun", "tlc2.TLC", [
+      const drawn = await runTla("ChartRun", "tlc2.TLC", [
         "-tool",
         ...PINNED_FLAGS,
         "-deadlock",
