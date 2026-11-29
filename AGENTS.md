@@ -29,4 +29,9 @@
 
 - Write a plan before work that changes what users see, spans several modules, needs a desktop round, or needs the maintainer to decide something; make small fixes, documentation and obvious bug fixes directly. [Plan rules](plans/RULES.md) give the planning workflow and which skill serves each stage.
 - Skills copied from [pstack](.agents/pstack/README.md) and [tstack](.agents/tstack/README.md) live in `.agents/skills/` beside the project's own. This file, the [testing policy](docs/testing.md) and the plan rules take precedence over any skill: skip a skill's step that conflicts with them and say so in one line.
+- Every plan step, in this order (the maintainer's decision, 2026-11-30):
+  1. Before changing data shapes, protocol or IPC messages, or stored settings: [`architect`](.agents/skills/architect/SKILL.md) (add [`statechart`](.agents/skills/statechart/SKILL.md) for a flow with racing events).
+  2. Implement with [`claude-implement-with-gpt6-1-sol-review`](.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md).
+  3. Deliver with `file-pr`, then `babysit-pr`; the PR body names the skills used and the checks run.
+  4. Before any desktop round: the “好了” handoff, then [native acceptance](.agents/skills/native-acceptance/SKILL.md).
 - From the implementation of plan 103 on (the maintainer's decision, 2026-11-29), plan work is delivered by pull request: a branch from `main` per verifiable step, filed with the [`file-pr`](.agents/skills/file-pr/SKILL.md) skill and watched through CI with [`babysit-pr`](.agents/skills/babysit-pr/SKILL.md). Only the maintainer merges; an agent merges a PR only when told to for that PR. Plan documents and process changes may still be committed on `main` when the maintainer asks.
