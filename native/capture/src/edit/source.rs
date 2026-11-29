@@ -110,10 +110,7 @@ impl Samples {
             return;
         }
         let mut chunk = self.chunks.partition_point(|&(_, first)| first as usize <= from) - 1;
-        let mut offset = self.chunks[chunk].0;
-        for index in self.chunks[chunk].1 as usize..from {
-            offset += u64::from(self.sizes[index]);
-        }
+        let mut offset = self.chunks[chunk].0 + self.sizes[self.chunks[chunk].1 as usize..from].iter().map(|&size| u64::from(size)).sum::<u64>();
         for index in from..to {
             // `while`: a chunk with no samples starts where the next one does and is passed over.
             while chunk + 1 < self.chunks.len() && self.chunks[chunk + 1].1 as usize == index {
