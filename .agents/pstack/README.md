@@ -18,7 +18,7 @@ Skills, in [`../skills/`](../skills):
 | `principle-exhaust-the-design-space` | Build 2–3 competing prototypes for a novel interaction. |
 | `principle-experience-first` | Choose user experience over implementation convenience in scope trade-offs. |
 
-Also: [the Claude Code adapter](claude-code.md), which `architect`, `arena` and `interrogate` read first (their links were changed from `../../docs/harness/claude-code.md` to this copy), and two `poteto-mode` playbooks kept for reference, [prototype](playbooks/prototype.md) and [multi-phase plan](playbooks/multi-phase-plan.md). `poteto-mode` itself and the skills only it routes to are not copied.
+Also: [the Claude Code adapter](claude-code.md), which `architect`, `arena` and `interrogate` read first (their links were changed from `../../docs/harness/claude-code.md` to this copy), and `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which the plan rules use. `poteto-mode` itself and the skills only it routes to are not copied.
 
 The model choices that `setup-pstack` would write to `~/.claude/rules/pstack-models.md` are absent, so each skill uses its default (see the adapter's Models table). This repository's own rules ([AGENTS.md](../../AGENTS.md), [plans](../../plans/README.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
 
