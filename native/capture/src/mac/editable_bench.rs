@@ -175,7 +175,7 @@ fn editable_bench() {
             }
         })
     };
-    core.first_frame(Duration::from_secs(3)).unwrap();
+    core.first_frame(Duration::from_secs(3), "capture_start_failed").unwrap();
     let mut core = core;
     let began = Instant::now();
     core.record().unwrap();

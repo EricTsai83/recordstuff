@@ -125,6 +125,7 @@ struct Heard {
     camera_not_ready: Mutex<Vec<String>>,
     camera_ready: Mutex<Vec<String>>,
     levels: Mutex<Vec<Levels>>,
+    closed: Mutex<Vec<String>>,
 }
 
 impl Events for Heard {
@@ -157,6 +158,9 @@ impl Events for Heard {
     }
     fn levels(&self, levels: Levels) {
         self.levels.lock().unwrap().push(levels);
+    }
+    fn source_closed(&self, detail: String) {
+        self.closed.lock().unwrap().push(detail);
     }
 }
 
@@ -360,7 +364,7 @@ fn the_file_starts_with_the_newest_frame_as_a_key_frame_and_both_tracks_end_at_t
     let mut rig = Rig::new("ends");
     rig.shared.frame(1, Fake::now_ns());
     rig.shared.frame(2, Fake::now_ns());
-    rig.core.first_frame(Duration::from_secs(1)).unwrap();
+    rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap();
     rig.core.record().unwrap();
     wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
     rig.capture(Duration::from_millis(400), Duration::from_micros(16_667), true);
@@ -923,7 +927,7 @@ fn an_encoding_failure_while_recording_is_reported_once() {
 #[test]
 fn a_session_with_no_frame_by_the_deadline_fails_to_prepare() {
     let rig = Rig::new("blank");
-    let error = rig.core.first_frame(Duration::from_millis(50)).unwrap_err();
+    let error = rig.core.first_frame(Duration::from_millis(50), "capture_start_failed").unwrap_err();
     assert_eq!(error.code, "capture_start_failed");
 }
 
@@ -931,7 +935,7 @@ fn a_session_with_no_frame_by_the_deadline_fails_to_prepare() {
 fn a_failure_before_the_first_frame_is_reported_as_itself() {
     let rig = Rig::new("conversion");
     rig.shared.fail("a captured frame could not be converted: E_INVALIDARG".into());
-    let error = rig.core.first_frame(Duration::from_secs(1)).unwrap_err();
+    let error = rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap_err();
     assert_eq!(error.detail, "a captured frame could not be converted: E_INVALIDARG");
 }
 
@@ -953,7 +957,7 @@ fn the_stop_reports_what_capture_delivered_while_recording() {
     // Before recording: neither counted.
     rig.shared.frame(1, Fake::now_ns());
     rig.shared.frame_without_picture(Fake::now_ns());
-    rig.core.first_frame(Duration::from_secs(1)).unwrap();
+    rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap();
     rig.core.record().unwrap();
     wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
     // Long after the frame before the start: no gap counts from it.
@@ -973,7 +977,7 @@ fn the_stop_reports_what_capture_delivered_while_recording() {
 fn a_refresh_the_screen_skipped_keeps_the_newest_picture_on_the_frame_grid() {
     let mut rig = Rig::new("unchanged");
     rig.shared.frame(1, Fake::now_ns());
-    rig.core.first_frame(Duration::from_secs(1)).unwrap();
+    rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap();
     rig.core.record().unwrap();
     wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
     let t0 = rig.shared.t0_ns.load(Ordering::Acquire);
@@ -996,7 +1000,7 @@ fn a_refresh_the_screen_skipped_keeps_the_newest_picture_on_the_frame_grid() {
 fn a_refresh_capture_skipped_is_filled_with_the_newest_picture() {
     let mut rig = Rig::new("skipped");
     rig.shared.frame(1, Fake::now_ns());
-    rig.core.first_frame(Duration::from_secs(1)).unwrap();
+    rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap();
     rig.core.record().unwrap();
     wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
     let t0 = rig.shared.t0_ns.load(Ordering::Acquire);
@@ -1025,7 +1029,7 @@ fn the_health_counts_the_pictures_lost_to_a_skipped_refresh_but_not_a_still_scre
     // the pacer cannot fill (Codex F1).
     let mut rig = Rig::at_rate("health", 60);
     rig.shared.frame(1, Fake::now_ns());
-    rig.core.first_frame(Duration::from_secs(1)).unwrap();
+    rig.core.first_frame(Duration::from_secs(1), "capture_start_failed").unwrap();
     rig.core.record().unwrap();
     wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
     let health = rig.shared.health();
@@ -1574,4 +1578,67 @@ fn a_camera_track_encoder_failure_loses_the_camera_once_and_not_the_recording() 
     sink.failed("again".into());
     assert_eq!(*rig.heard.camera_lost.lock().unwrap(), ["the camera's own track: the session broke"]);
     assert!(rig.heard.failures.lock().unwrap().is_empty());
+}
+
+// Plan 103: the window being recorded going away, as the statechart's paths (plans/103-window-recording.md).
+
+/// A rig recording, its first frame encoded (the phase is RECORDING).
+fn recording(name: &str) -> Rig {
+    let mut rig = Rig::new(name);
+    rig.shared.frame(1, Fake::now_ns());
+    rig.core.first_frame(Duration::from_secs(1), WINDOW_UNAVAILABLE).unwrap();
+    rig.core.record().unwrap();
+    wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
+    wait_for("recording", || rig.shared.recording());
+    rig
+}
+
+#[test]
+fn a_window_closed_while_recording_is_told_once_and_its_streams_end_is_no_failure() {
+    let mut rig = recording("closed-recording");
+    rig.shared.source_closed("the window was closed".into());
+    rig.shared.source_closed("the window went away with its app".into());
+    // ScreenCaptureKit then ends the stream, which would otherwise be a failure.
+    rig.shared.fail("capture stopped: no capture source".into());
+    assert_eq!(*rig.heard.closed.lock().unwrap(), ["the window was closed"]);
+    assert!(rig.heard.failures.lock().unwrap().is_empty(), "{:?}", rig.heard.failures.lock().unwrap());
+    let (_, _, finished) = rig.stop();
+    assert!(finished.bytes > 0, "the recording is saved");
+}
+
+#[test]
+fn a_window_closed_after_the_stop_or_a_failure_is_not_told() {
+    let mut rig = recording("closed-after-stop");
+    rig.core.drain(Fake::now_ns());
+    rig.shared.source_closed("the window was closed".into());
+    assert!(rig.heard.closed.lock().unwrap().is_empty());
+    rig.stop();
+
+    let rig = recording("closed-after-failure");
+    rig.shared.fail("the encoder failed".into());
+    rig.shared.source_closed("the window was closed".into());
+    assert!(rig.heard.closed.lock().unwrap().is_empty());
+    assert_eq!(rig.heard.failures.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_window_closed_after_its_first_picture_but_before_the_recording_fails_the_start() {
+    let mut rig = Rig::new("closed-prepared");
+    rig.shared.frame(1, Fake::now_ns());
+    rig.shared.source_closed("the window was closed".into());
+    let error = rig.core.first_frame(Duration::from_secs(1), WINDOW_UNAVAILABLE).unwrap_err();
+    assert_eq!(error.code, WINDOW_UNAVAILABLE);
+    let error = rig.core.record().unwrap_err();
+    assert_eq!(error.code, WINDOW_UNAVAILABLE, "the stale picture is not recorded");
+    assert!(rig.heard.closed.lock().unwrap().is_empty(), "before the recording a close is a start that did not happen");
+    assert_eq!(rig.heard.failures.lock().unwrap()[0].0, WINDOW_UNAVAILABLE);
+}
+
+#[test]
+fn a_window_showing_no_picture_at_the_start_is_unavailable_and_a_display_a_failure() {
+    let rig = Rig::new("window-no-picture");
+    let error = rig.core.first_frame(Duration::from_millis(50), missing_frame_code(&Source::Window(7))).unwrap_err();
+    assert_eq!(error.code, WINDOW_UNAVAILABLE);
+    assert_eq!(missing_frame_code(&Source::Display), "capture_start_failed");
+    assert_eq!(missing_frame_code(&Source::Area { x: 0, y: 0, width: 2, height: 2 }), "capture_start_failed");
 }

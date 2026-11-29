@@ -362,6 +362,10 @@ impl core::Events for Emitter {
         self.emit(EngineEvent { kind: "captureError".into(), bytes: None, code: Some(code.into()), detail: Some(detail), ..Default::default() });
     }
 
+    fn source_closed(&self, detail: String) {
+        self.emit(EngineEvent { kind: "sourceClosed".into(), detail: Some(detail), ..Default::default() });
+    }
+
     fn microphone_lost(&self, detail: String) {
         self.emit(EngineEvent { kind: "microphoneLost".into(), bytes: None, code: None, detail: Some(detail), ..Default::default() });
     }

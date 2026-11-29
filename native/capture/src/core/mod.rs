@@ -23,6 +23,7 @@ mod camera;
 pub mod diagnostics;
 mod frame_log;
 pub mod health;
+pub mod letterbox;
 pub mod meter;
 mod mixer;
 pub mod preview;
@@ -42,6 +43,16 @@ const RECORDING: u8 = 1;
 const STOPPING: u8 = 2;
 /// `stop` was called: capture still runs until the sound before the stop has arrived; nothing after it is kept.
 const DRAINING: u8 = 3;
+
+/// A window source that cannot be recorded at the start: closed, or showing no picture (minimized, hidden, on another
+/// Space). The owner tells it as a start that did not happen, not as a failure (plan 103, 2026-11-30).
+pub const WINDOW_UNAVAILABLE: &str = "window_unavailable";
+
+/// The code of a start with no picture in time from `source`: a window shows none while minimized, hidden or on
+/// another Space, which is no failure of the engine.
+pub fn missing_frame_code(source: &Source) -> &'static str {
+    if matches!(source, Source::Window(_)) { WINDOW_UNAVAILABLE } else { "capture_start_failed" }
+}
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
@@ -84,6 +95,9 @@ pub trait Events: Send + Sync {
     fn microphone_lost(&self, detail: String);
     /// The microphone told lost delivers sound again, which the track takes from then on.
     fn microphone_resumed(&self, detail: String);
+    /// The window being recorded went away while recording (plan 103, D12): the owner stops and saves the recording as
+    /// a normal stop. Told once, never after a stop or a failure; before recording it is a `window_unavailable` failure.
+    fn source_closed(&self, _detail: String) {}
     /// The user switched the recording's microphone (plan 079, D3): `to` delivers from now on, `from` is closed.
     fn microphone_switched(&self, _from: String, _to: String) {}
     /// A switch the device refused: the microphone recorded before goes on.
@@ -581,7 +595,7 @@ pub struct Shared<P: Platform> {
     t0_ns: AtomicU64,
     failed: AtomicBool,
     /// Why capture or encoding first failed, for a `prepare` that is still waiting.
-    failure: Mutex<Option<String>>,
+    failure: Mutex<Option<(&'static str, String)>>,
     video: Mutex<VideoState<P>>,
     audio: Mutex<AudioState<P::Audio>>,
     writer: Mutex<Option<writer::MediaSender>>,
@@ -641,14 +655,44 @@ impl<P: Platform> Shared<P> {
         }
     }
 
-    /// Capture or encoding failed: reported once, and not after a stop.
+    /// Capture or encoding failed: reported once, and not after a stop or after the window being recorded was told
+    /// closed (whose stream's own end then follows).
     pub fn fail(&self, detail: String) {
+        let code = if matches!(self.phase.load(Ordering::Acquire), RECORDING | DRAINING) { "capture_failed" } else { "capture_start_failed" };
+        self.fail_as(code, detail);
+    }
+
+    fn fail_as(&self, code: &'static str, detail: String) {
         if self.failed.swap(true, Ordering::AcqRel) || self.phase.load(Ordering::Acquire) == STOPPING {
             return;
         }
-        *self.failure.lock().unwrap() = Some(detail.clone());
-        let code = if matches!(self.phase.load(Ordering::Acquire), RECORDING | DRAINING) { "capture_failed" } else { "capture_start_failed" };
+        *self.failure.lock().unwrap() = Some((code, detail.clone()));
         self.events.capture_failed(code, detail);
+    }
+
+    /// The window being recorded went away (plan 103): while recording, told once as `source_closed` for the owner to
+    /// stop and save (D12); before the recording starts, the start fails as `window_unavailable`, which the owner
+    /// tells as a start that did not happen rather than a failure (the maintainer's decision, 2026-11-30). Nothing
+    /// after a stop or a failure.
+    ///
+    /// The phase is read under the video lock, under which `drain` moves it, so a close after a stop is not told; and
+    /// the close takes the one end a session tells (`failed`), so a failure and a close are never both told.
+    pub fn source_closed(&self, detail: String) {
+        let video = self.video.lock().unwrap();
+        match self.phase.load(Ordering::Acquire) {
+            RECORDING => {
+                let first = !self.failed.swap(true, Ordering::AcqRel);
+                drop(video);
+                if first {
+                    self.events.source_closed(detail);
+                }
+            }
+            PREPARED => {
+                drop(video);
+                self.fail_as(WINDOW_UNAVAILABLE, detail);
+            }
+            _ => {}
+        }
     }
 
     /// Hands `frame` at `pts` to the encoder, timed when the session keeps figures (plan 083).
@@ -1255,23 +1299,31 @@ impl<P: Platform> Core<P> {
     }
 
     /// Waits for capture's first picture, which `record` starts the file with. A failure before it is returned as
-    /// itself, not as a missing frame.
-    pub fn first_frame(&self, timeout: Duration) -> Result<(), CaptureError> {
+    /// itself, not as a missing frame; `missing` is the code of no picture in time (`window_unavailable` for a window,
+    /// which shows none while minimized).
+    /// A failure told after the first picture (a window closed while the encoders are made) fails it too.
+    pub fn first_frame(&self, timeout: Duration, missing: &'static str) -> Result<(), CaptureError> {
         let deadline = Instant::now() + timeout;
-        while !self.shared.has_frame() {
-            if let Some(detail) = self.shared.failure.lock().unwrap().clone() {
-                return Err(CaptureError::new("capture_start_failed", detail));
+        loop {
+            if let Some((code, detail)) = self.shared.failure.lock().unwrap().clone() {
+                return Err(CaptureError::new(code, detail));
+            }
+            if self.shared.has_frame() {
+                return Ok(());
             }
             if Instant::now() > deadline {
-                return Err(CaptureError::new("capture_start_failed", format!("the display delivered no frame within {} s", timeout.as_secs())));
+                return Err(CaptureError::new(missing, format!("the source delivered no frame within {} s", timeout.as_secs())));
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        Ok(())
     }
 
-    /// Starts the file at this moment: the newest frame is its first, a key frame at time zero. Returns at once.
+    /// Starts the file at this moment: the newest frame is its first, a key frame at time zero. Returns at once. A
+    /// session that failed since it was prepared (its window closed) does not start.
     pub fn record(&mut self) -> Result<(), CaptureError> {
+        if let Some((code, detail)) = self.shared.failure.lock().unwrap().clone() {
+            return Err(CaptureError::new(code, detail));
+        }
         let file = self.file.take().ok_or_else(|| CaptureError::new("capture_start_failed", "record called twice"))?;
         let t0 = P::now_ns();
         self.shared.t0_ns.store(t0, Ordering::Release);

@@ -38,7 +38,7 @@ interface StopReport {
 interface FinishReport { bytes: number; fragmented?: string | null; finalizeMs: number }
 interface EngineEvent {
   kind: "progress" | "writeError" | "captureError" | "microphoneLost" | "microphoneResumed" | "cameraLost" | "cameraReady" | "cameraNotReady" | "cameraResumed" | "levels"
-    | "microphoneSwitched" | "microphoneSwitchFailed" | "meter" | "meterLost" | "devices";
+    | "microphoneSwitched" | "microphoneSwitchFailed" | "meter" | "meterLost" | "devices" | "sourceClosed";
   bytes?: number; code?: string; detail?: string;
   /** With `levels` (plan 075, D19). */
   system?: number | null; microphone?: number | null;
@@ -755,6 +755,9 @@ export class NativeHost {
       // To the Studio's page directly (plan 081): main does not pass them on.
       this.previewPort?.postMessage({ type: "levels", system: event.system,
         ...(typeof event.microphone === "number" ? { microphone: event.microphone } : {}) });
+    } else if (event.kind === "sourceClosed") {
+      // The window being recorded closed (plan 103, D12). Logged until step 2 carries it to main, which stops and saves.
+      this.log(`capture: the recorded window closed (${event.detail ?? ""})`);
     } else if (event.kind === "captureError") {
       const code = HOST_CODES.includes(event.code ?? "") ? event.code as HostErrorCode : "capture_failed";
       this.fail(session.id, code, event.detail ?? "capture ended");

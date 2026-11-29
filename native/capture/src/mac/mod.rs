@@ -12,6 +12,8 @@ pub mod microphone;
 pub mod render;
 pub mod session;
 pub mod video;
+pub mod window_fit;
+pub mod window_watch;
 
 use objc2::rc::Retained;
 use objc2_core_media::{CMClock, CMTime, CMTimeFlags};
@@ -43,3 +45,5 @@ mod edit_test;
 mod live_test;
 #[cfg(test)]
 mod pipeline_test;
+#[cfg(test)]
+mod window_life_test;

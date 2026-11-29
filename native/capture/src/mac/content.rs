@@ -209,7 +209,7 @@ fn find_window(content: &SCShareableContent, window_id: u64) -> Result<Retained<
     windows
         .iter()
         .find(|window| u64::from(unsafe { window.windowID() }) == window_id)
-        .ok_or_else(|| CaptureError::new("capture_start_failed", format!("window {window_id} is not available for capture (closed?)")))
+        .ok_or_else(|| CaptureError::new(crate::core::WINDOW_UNAVAILABLE, format!("window {window_id} is not available for capture (closed?)")))
 }
 
 /// The running apps among `pids` that are not RecordStuff's own.
