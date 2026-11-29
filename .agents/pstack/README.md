@@ -24,7 +24,8 @@ The model choices that `setup-pstack` would write to `~/.claude/rules/pstack-mod
 
 ## Local changes
 
-- `statechart` runs TLC on [tla-ts](https://github.com/aidenybai/tla-ts) instead of Java (2026-11-29): `findTlc` and the SANY error run in `scripts/run.ts`, and the Run section of its `SKILL.md`. Its Lean 4 side is unchanged and still needs Lean through mise.
+- `statechart` runs TLC on [tla-ts](https://github.com/aidenybai/tla-ts) instead of Java (2026-11-29): `findTlc` and the SANY error run in `scripts/run.ts`, and the Run section of its `SKILL.md`.
+- `statechart`'s Lean 4 proof charts are removed (2026-11-29): `scripts/lean/`, its CLI mode, and its sections in `SKILL.md` and `references/render.md`.
 - The adapter's last section maps skills that were not copied, and the prototype playbook names this repository's skills and plans (2026-11-29).
 
 ## Updating
