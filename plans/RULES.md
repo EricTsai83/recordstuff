@@ -12,3 +12,18 @@ Every reply, progress update, question and decision request to the maintainer mu
 - Do not lean on the plan's internal labels. Gate, decision, requirement and principle codes (for example G1, D1, R2, P5), step numbers and stop-rule names may appear only next to a plain explanation of what they are, never in their place.
 - Do not refer the maintainer to the plan, an earlier message or a file to understand what is being asked. If something earlier matters, restate it briefly.
 - Each question or reply is read on its own: assume the maintainer sees only it, for instance in a question dialog without the conversation behind it.
+
+## Planning and delivery workflow
+
+Added on 2026-11-29 at the maintainer's request. A plan is written when [AGENTS.md](../AGENTS.md#plans-skills-and-delivery) says one is needed. The skills below serve each stage; they are tools, and AGENTS.md, the [testing policy](../docs/testing.md) and these rules take precedence over them.
+
+| Stage | Skills |
+| --- | --- |
+| Understand the request | [`in-your-own-words`](../.agents/skills/in-your-own-words/SKILL.md), [`sharpen`](../.agents/skills/sharpen/SKILL.md), [`reframe`](../.agents/skills/reframe/SKILL.md) |
+| Settle a contested design | a throwaway prototype outside the repository ([pstack's prototype playbook](../.agents/pstack/playbooks/prototype.md)), [`principle-exhaust-the-design-space`](../.agents/skills/principle-exhaust-the-design-space/SKILL.md), [`principle-experience-first`](../.agents/skills/principle-experience-first/SKILL.md) |
+| Shape before code | [`architect`](../.agents/skills/architect/SKILL.md) for data shapes and interfaces, [`statechart`](../.agents/skills/statechart/SKILL.md) for flows with many states |
+| Write the plan | this folder's format; the decisions the maintainer made, with dates, and the agent's proposals marked as such |
+| Implement and review | the repository's implement-with-review skills, such as [`claude-implement-with-gpt6-1-sol-review`](../.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md); [`interrogate`](../.agents/skills/interrogate/SKILL.md) or [`council`](../.agents/skills/council/SKILL.md) for a high-risk boundary (capture, the protocol, the file lifecycle) or when the plan asks |
+| Deliver | from plan 103 on, one pull request per verifiable step: [`file-pr`](../.agents/skills/file-pr/SKILL.md), then [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) until CI passes; the maintainer merges |
+
+Each step's pull request carries its own evidence (the checks it ran, and for a desktop round the record of that round). A step whose pull request is not merged is not done; the next step branches from `main` after the merge, or from the previous step's branch only when it needs that unmerged work, which the pull request says.

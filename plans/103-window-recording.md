@@ -107,4 +107,4 @@ Focused scopes for recording, tray, Studio, recording settings and countdown ([t
 
 ## Execution and closure contract
 
-Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. D17 must be answered before step 1; a failure in step 0 pauses the plan for the maintainer. No commit, push, PR or release is part of this plan unless requested.
+Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. D17 must be answered before step 1; a failure in step 0 pauses the plan for the maintainer. Each step from step 1 on is delivered as its own pull request from `main` under the [plan rules](RULES.md#planning-and-delivery-workflow) and merged by the maintainer; step 0's findings go into the first one. No release is part of this plan unless requested.

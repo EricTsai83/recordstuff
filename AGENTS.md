@@ -23,4 +23,10 @@
 
 - When executing or updating a plan, follow [plans/README.md](plans/README.md) for order, status, and completion handling.
 - When preparing a release, follow [release automation](docs/system-design/releases.md). Pushing a version tag triggers public publication.
-- Do not commit, push, open a PR, or publish unless the user requests it.
+- Do not commit, push, open a PR, or publish unless the user requests it. Executing a plan step is such a request for that step's branch, commits, push and pull request (see below), never for a merge, a tag or a release.
+
+## Plans, skills and delivery
+
+- Write a plan before work that changes what users see, spans several modules, needs a desktop round, or needs the maintainer to decide something; make small fixes, documentation and obvious bug fixes directly. [Plan rules](plans/RULES.md) give the planning workflow and which skill serves each stage.
+- Skills copied from [pstack](.agents/pstack/README.md) and [tstack](.agents/tstack/README.md) live in `.agents/skills/` beside the project's own. This file, the [testing policy](docs/testing.md) and the plan rules take precedence over any skill: skip a skill's step that conflicts with them and say so in one line.
+- From the implementation of plan 103 on (the maintainer's decision, 2026-11-29), plan work is delivered by pull request: a branch from `main` per verifiable step, filed with the [`file-pr`](.agents/skills/file-pr/SKILL.md) skill and watched through CI with [`babysit-pr`](.agents/skills/babysit-pr/SKILL.md). Only the maintainer merges; an agent merges a PR only when told to for that PR. Plan documents and process changes may still be committed on `main` when the maintainer asks.
