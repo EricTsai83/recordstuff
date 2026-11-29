@@ -1,0 +1,110 @@
+# 103 — Recording one window
+
+[English](103-window-recording.md) | [繁體中文](103-window-recording.zh-TW.md)
+
+Status: planned; not started. Decisions D1–D16 were made with the maintainer on 2026-11-29; D17 is the agent's proposal, to be answered before step 1. Created: 2026-11-29 at the maintainer's request, from the question of how a person could record one window instead of the whole screen. The design was settled on a throwaway clickable prototype (not kept in the repository). Hard dependencies: none open. It builds on the closed 076 (the native engine and its window source), 040 and 045 (the countdown digit), 074, 075 and 101 (the inputs and the Recording Studio), 089 (display requests) and 099 (system UI and the cropped display). Execute in order under the [plan index](README.md). This task writes the plan only. Nothing below has been implemented or verified.
+
+## The problem today
+
+RecordStuff records a whole display: the primary one or one chosen in Recording settings or the Studio. A person who wants only one app on screen (a browser walkthrough, an editor, a design tool) records everything else too: notifications, other windows, the desktop. The only way out today is cropping afterwards.
+
+The goal: pick a window, record only that window, wherever it moves and even while other windows cover it.
+
+## What the engine already does
+
+- `core::Source::Window(u64)` exists on both platforms ([core](../native/capture/src/core/mod.rs)): on macOS a ScreenCaptureKit `SCContentFilter` with `initWithDesktopIndependentWindow` ([content.rs](../native/capture/src/mac/content.rs)), on Windows `CreateForWindow` on the HWND ([capture.rs](../native/capture/src/win/capture.rs)). Each platform's live test records a window, and Windows CI runs it.
+- The engine's comment says the pickers were left to a later plan; main reaches the source only through the development switch `RECORDSTUFF_CAPTURE_SOURCE=window:<id>` ([native-host-process.ts](../src/main/recording/native-host-process.ts)).
+- `SystemAudio::Apps(pids)` records only chosen processes' sound (with their children on Windows), also unused by main.
+- On Windows, a closed capture item already ends the session, but as a **failure** (`what was being captured went away`); `SetIsBorderRequired(false)` turns off the system's yellow border for every source.
+
+Missing: listing windows, choosing one, remembering the choice, the countdown and tray around it, and the window's life during a recording (closed, minimized, resized).
+
+## What the industry does
+
+Checked on 2026-11-29 against the products' own documentation and forums:
+
+- **Desktop recorders** (Screen Studio, CleanShot X, QuickTime, OBS) record a window at most; a browser tab is a window only once dragged out. Screen Studio and CleanShot X pick a window by clicking it.
+- **Tab recording** exists only in browser-extension products (Loom's Chrome extension, Screencastify, Vidyard), through Chrome's own tab capture, with limits: Chromium only, no dropdowns or context menus (Loom), 1080p at most (Vidyard). Loom ships it beside a separate desktop app.
+- **Indicators.** OBS draws nothing on the captured window; its own preview shows what is recorded, and it asks Windows to drop the yellow border (`IsBorderRequired`). macOS 15.1 and later show a purple screen-recording indicator in the menu bar, without naming the window.
+- **Minimized windows.** ScreenCaptureKit pauses a window's stream while it is minimized and resumes on restore (WWDC22, *Meet ScreenCaptureKit*); OBS keeps recording through it. No product found stops recording on minimize.
+
+## Design
+
+**Choosing**
+
+- **The tray lists no windows.** Idle, it shows `Start recording: <source>` (the source named: `Chrome — Product spec` or the display's name), `Record another window…` (opens picking), and `Record screen ▸` (the displays). A chosen window that cannot be found makes `Start recording` open picking instead of recording something else.
+- **Picking by click.** A transparent overlay on every display: the window under the pointer gets a red outline and a label (app, title, `Click to start`); a click starts the countdown, Esc cancels. Over a browser the label adds `To record one tab, drag it out into its own window`. RecordStuff's own windows are never offered.
+- **The Recording Studio** keeps its Screen picker and adds Window: a grid of thumbnails with search, including covered windows and windows minimized to the Dock (marked so), and the `Record only this app's sound` switch. It is the only way to choose a window that cannot be clicked.
+- **Remembering.** The choice is saved as the app (bundle ID on macOS, executable path on Windows) and the window's title. At the next start, the window from this run is used if it still exists; otherwise one window matching app and title is used; none or several opens picking.
+
+**Recording**
+
+- **Countdown.** The window is brought to the front first, then the digit appears at the window's top-right, digit only, as on a display (040), kept inside the display's work area.
+- **No outline of our own** at any time. macOS shows its purple indicator; on Windows the system's yellow border is **kept** for window recordings (`IsBorderRequired` left on); display recordings keep today's behavior.
+- **Tray while recording.** The first line reads `Recording: Chrome — Product spec · 03:12` (the time when the menu opened). Clicking it brings the recorded window to the front: on macOS by activating its app (no new permission; usually that window, not always, and a minimized window is not restored), on Windows by restoring and raising the HWND.
+- **Minimized.** Recording continues: the last frame repeats, sound continues, no notification; the picture moves again on restore. The recording's health must not count those seconds as dropped frames.
+- **Closed.** The recording stops and is saved as a normal stop, not a failure, with the notification `Window closed — recording saved`.
+- **Resized.** The output keeps the size at the start; the content is scaled to fit and letterboxed.
+- **Sound.** All system sound by default (as today); `Record only this app's sound` uses `SystemAudio::Apps` with the window's process.
+- **What does not apply.** Hide menu bar, Hide Dock and Hide desktop icons and widgets (099) apply to displays only and are shown as not applying. The camera bubble keeps one position for window recordings, separate from the displays' positions.
+
+## Rejected alternatives
+
+- **A window list in the tray** (grouped by app or flat). Native menus have no thumbnails and no hover highlight, so windows with the same title cannot be told apart; the maintainer chose the click picker.
+- **Recording a browser tab** through a browser extension: a second product per browser (Chromium only, store review), with the limits above. Revisit as its own plan only if switching tabs during a recording becomes a main use.
+- **Recording only a browser's web content** (cutting the toolbar and tabs): needs macOS's Accessibility permission to find the content area, follows the active tab anyway, and no desktop recorder found does it.
+- **An outline around the recorded window** during the recording, or a setting for one: it gets in the way, and the system's own indicators cover it.
+- **Accessibility permission to raise the exact window** from the tray: one more permission for a rare case.
+- **Stopping on minimize**, or a notification for it: minimizing is the person's own act.
+
+## Decisions
+
+Made with the maintainer on 2026-11-29 (D1–D16):
+
+- **D1 — scope:** one window, macOS and Windows. No tab recording, no web-content cropping, no browser extension.
+- **D2 — tray:** no window list; `Start recording: <source>`, `Record another window…`, `Record screen ▸`.
+- **D3 — picking:** outline and label (the agent's recommendation over dimming the rest or a toolbar), the browser hint, Esc to cancel.
+- **D4 — the Studio's window grid** with search, covered and minimized windows included.
+- **D5 — remembering:** app and title; one match is used, none or several opens picking.
+- **D6 — countdown:** window brought forward, digit at its top-right, no outline.
+- **D7 — no outline of our own** during a recording, and no setting for one.
+- **D8 — Windows keeps the system's yellow border** for window recordings.
+- **D9 — the tray's first line while recording** names the window and the time.
+- **D10 — clicking it activates the app** on macOS (no Accessibility permission); on Windows the window itself is restored and raised.
+- **D11 — minimized:** keep recording, frozen frame, no notification.
+- **D12 — closed:** stop, save, notify.
+- **D13 — resized:** fixed output size, scaled and letterboxed.
+- **D14 — sound:** all by default; `Record only this app's sound` as an option.
+- **D15 — Hide menu bar, Dock and desktop** do not apply to windows.
+- **D16 — one camera position** for window recordings.
+
+Proposed by the agent, to be answered before step 1:
+
+- **D17 — file name:** a window recording's file name ends with the app's name, for example `2026-11-29 15.42 Chrome.mp4`, so it can be told apart later. Alternative: the same names as display recordings.
+
+## Steps
+
+0. **Confirm the engine on macOS** before any UI, with the development switch and a spike where needed; stop and report anything that fails:
+   - what ScreenCaptureKit delivers when the window is minimized, restored, resized, moved to another display, entered into full screen, and closed (which callback, which error);
+   - output size and letterboxing on resize (`SCStreamConfiguration`'s scaling and aspect options available on macOS 13);
+   - the window list for the picker: frames in global coordinates, front-to-back order, layer, owning app and process, minimized state, and RecordStuff's own windows filtered;
+   - thumbnails on macOS 13 and 14+ (`SCScreenshotManager` from 14, one frame of a stream on 13) and their cost for a dozen windows;
+   - activating an app from the process that can do it.
+   Before code, use the [`architect`](../.agents/skills/architect/SKILL.md) skill for the data shapes (the source in settings, the engine's window list, the start message) and the [`statechart`](../.agents/skills/statechart/SKILL.md) skill for the recording states with the window's events (picking, countdown, minimized, closed, cancelled, quit, sleep).
+1. **Engine:** list windows and thumbnails (napi, both platforms); a closed window ends the session as a stop on both platforms; minimized gaps not counted as lost; resize scaled into the fixed output (the macOS stream configuration, the Windows frame pool recreated and scaled on the GPU); the yellow border kept for windows on Windows; bring a window or app forward. Unit and live tests on both platforms.
+2. **Settings and protocol:** the source in settings (display or window, the app and title), a settings version with the migration from today's display choice; `NativeStart` carries the window and the sound choice; matching a remembered window; listings never while a session runs, as device listings ([device-lists.ts](../src/main/app/device-lists.ts)).
+3. **Picking overlay:** one transparent window per display, hit-testing on the listed windows, the outline and label, the browser hint, Esc and focus handling; never captured.
+4. **Tray, Studio and Recording settings:** the idle and recording items (D2, D9, D10), the Studio's Window grid, search and sound switch, the Live preview prepared for a window, the system UI switches shown as not applying, strings in English and Traditional Chinese.
+5. **Countdown and the window's life:** bring forward, the digit at the window's top-right, the closed-window stop and notification, minimized and resize behavior, the camera position for windows, the file name if D17 is accepted.
+6. **Review:** an [`interrogate`](../.agents/skills/interrogate/SKILL.md) pass over the change before the desktop round; fix what it proves.
+7. **Documentation:** README (both languages), the website, [recording](../docs/system-design/recording.md), [desktop](../docs/system-design/desktop.md) and [decisions](../docs/system-design/decisions.md), in both languages.
+8. **Desktop round** after the maintainer's “好了”, on the M1 Pro: picking by click (outline, label, browser hint, Esc); the Studio's grid with a covered and a minimized window; countdown placement; a recording of a covered window; minimize and restore mid-recording (frozen frame, no notification, no dropped-frame health warning); resize (letterbox); close (saved, notified, not in failures); the tray's first line bringing the app forward; `Record only this app's sound` (a tone from another app absent); a remembered window found, missing and duplicated; the overlay and digit absent from the frames.
+9. **Closure** under the plan index.
+
+## Verification
+
+Focused scopes for recording, tray, Studio, recording settings and countdown ([testing policy](../docs/testing.md#select-tests-from-behavior)); `pnpm check`, since capture, the protocol and the file lifecycle change; the native tests of both platforms; the desktop round of step 8. Windows: CI only (build, tests and the live window recording); the picker, the tray and the yellow border on Windows remain unverified on hardware.
+
+## Execution and closure contract
+
+Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. D17 must be answered before step 1; a failure in step 0 pauses the plan for the maintainer. No commit, push, PR or release is part of this plan unless requested.
