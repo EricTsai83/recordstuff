@@ -27,6 +27,7 @@ pub mod letterbox;
 pub mod meter;
 mod mixer;
 pub mod preview;
+pub mod window_list;
 
 use crate::pacing::Pacer;
 use crate::timing::NANOS_PER_SECOND;

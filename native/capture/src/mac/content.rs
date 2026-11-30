@@ -193,7 +193,7 @@ pub fn point_pixel_scale(filter: &SCContentFilter) -> f64 {
 /// Connects this process to the window server once. A window filter needs the connection, which an app has but the
 /// capture `utilityProcess` does not: without it CoreGraphics aborts the process (`CGS_REQUIRE_INIT`). Asking for the
 /// main display makes it.
-fn window_server() {
+pub(crate) fn window_server() {
     static CONNECTED: std::sync::Once = std::sync::Once::new();
     unsafe extern "C" {
         fn CGMainDisplayID() -> u32;

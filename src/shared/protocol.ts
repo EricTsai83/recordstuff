@@ -63,6 +63,24 @@ export interface MicrophoneDevice {
   lidClosed?: boolean;
 }
 
+/**
+ * A window the engine listed (plan 103, step 3), as its `WindowInfo`: the frame in points with a top-left origin on
+ * macOS and in physical pixels on Windows (src/main/recording/window-list.ts converts it); `order` 0 is frontmost.
+ */
+export interface ListedWindow {
+  id: number;
+  pid: number;
+  appId: string;
+  appName: string;
+  appPath: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  order: number;
+}
+
 /** A camera the engine listed (plan 075, D9): AVCaptureDevice's unique ID, its name, and whether it is the default. */
 export type CameraDevice = MicrophoneDevice;
 
@@ -136,6 +154,8 @@ export type MainMessage =
   | { type: "listMicrophones" }
   /** List the cameras (plan 075); answered with `cameras`. Only to a host with no session. */
   | { type: "listCameras" }
+  /** List the windows on screen a person can pick (plan 103, step 3); answered with `windows`. Only to a host with no session. */
+  | { type: "listWindows" }
   /**
    * The camera's bubble and whether it is shown, for the session's next frames (plan 075, D7 and D13); answered with
    * nothing. `camera.deviceId` is ignored: the camera is not switched while recording.
@@ -252,6 +272,9 @@ export type HostMessage =
   | { type: "microphones"; error: string }
   | { type: "cameras"; devices: CameraDevice[] }
   | { type: "cameras"; error: string }
+  /** The answer to `listWindows`: the windows front to back, or why they could not be listed. */
+  | { type: "windows"; windows: ListedWindow[] }
+  | { type: "windows"; error: string }
   /** The answer to `checkScreenAccess`, with the engine's reason when it is not "granted". */
   | { type: "screenAccess"; answer: ScreenAccess; detail?: string }
   | { type: "pong" };
@@ -282,6 +305,14 @@ function isWindowChoice(value: unknown): value is WindowChoice {
 
 function isMicrophoneChoice(value: unknown): value is MicrophoneChoice {
   return isRecord(value) && typeof value["enabled"] === "boolean" && (value["deviceId"] === undefined || isNonEmptyString(value["deviceId"]));
+}
+
+function isListedWindow(value: unknown): value is ListedWindow {
+  return isRecord(value) && Number.isSafeInteger(value["id"]) && (value["id"] as number) > 0 && Number.isSafeInteger(value["pid"]) &&
+    isNonEmptyString(value["appId"]) && typeof value["appName"] === "string" && typeof value["appPath"] === "string" &&
+    typeof value["title"] === "string" && Number.isSafeInteger(value["order"]) && (value["order"] as number) >= 0 &&
+    (["x", "y", "width", "height"] as const).every((key) => typeof value[key] === "number" && Number.isFinite(value[key])) &&
+    (value["width"] as number) > 0 && (value["height"] as number) > 0;
 }
 
 function isMicrophoneDevice(value: unknown): value is MicrophoneDevice {
@@ -336,6 +367,7 @@ export function isMainMessage(value: unknown): value is MainMessage {
       return typeof value["displayId"] === "number" && Number.isInteger(value["displayId"]) && value["displayId"] >= 0;
     case "listMicrophones":
     case "listCameras":
+    case "listWindows":
     case "ping":
       return true;
     default:
@@ -395,6 +427,9 @@ export function isHostMessage(value: unknown): value is HostMessage {
       return isLevel(value["peak"]) && isLevel(value["rms"]);
     case "meterStopped":
       return typeof value["error"] === "string";
+    case "windows":
+      return Array.isArray(value["windows"]) ? value["windows"].every(isListedWindow) && value["error"] === undefined
+        : typeof value["error"] === "string";
     case "microphones":
     case "cameras":
       return Array.isArray(value["devices"]) ? value["devices"].every(isMicrophoneDevice) && value["error"] === undefined

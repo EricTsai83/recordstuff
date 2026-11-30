@@ -13,6 +13,7 @@ pub mod render;
 pub mod session;
 pub mod video;
 pub mod window_fit;
+pub mod window_list;
 pub mod window_watch;
 
 use objc2::rc::Retained;
