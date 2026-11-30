@@ -174,7 +174,7 @@ export const TEST_SCOPES: readonly TestScope[] = [
   },
   {
     name: "tooling-runner",
-    covers: "the runners' shared machinery: process groups and cleanup, desktop sessions, recipes and timing, test scopes, the app launcher and interrupts",
+    covers: "the runners' shared machinery: process groups and cleanup, desktop sessions, recipes and timing, test scopes, the PR evidence check, the app launcher and interrupts",
     unit: ["scripts/lib/runner/", "scripts/start-app.test.ts", "scripts/runner-interrupt.test.ts", "tests/ui/process-"],
     ui: [],
   },
