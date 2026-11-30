@@ -326,7 +326,7 @@ const hostsDir = (): string => {
   return dir;
 };
 
-async function launch(kind: "app" | "view" | "countdown", data: string, extra: Record<string, string>, testInfo: TestInfo): Promise<Launched> {
+async function launch(kind: "app" | "view" | "countdown" | "picker", data: string, extra: Record<string, string>, testInfo: TestInfo): Promise<Launched> {
   const env = Object.fromEntries(Object.entries(scrubbedEnv()).filter((entry): entry is [string, string] => entry[1] !== undefined));
   Object.assign(env, { RECORDSTUFF_UI_ROOT: ROOT, RECORDSTUFF_UI_DATA: data, ...extra });
   const application = await _electron.launch({
@@ -346,7 +346,7 @@ async function launch(kind: "app" | "view" | "countdown", data: string, extra: R
   await Promise.race([application.context().tracing.start({ title: testInfo.titlePath.slice(1).join(" › "), snapshots: true, screenshots: false }),
     timeoutAfter(5000, "starting the trace")])
     .catch((error: unknown) => console.warn(`ui: the launch's trace could not start: ${String(error)}`));
-  return new Launched(kind === "countdown" ? "view" : kind, application, data, pid);
+  return new Launched(kind === "countdown" || kind === "picker" ? "view" : kind, application, data, pid);
 }
 
 export interface Fixtures {
@@ -357,6 +357,8 @@ export interface Fixtures {
   launchView: (options?: { mode?: "panel" | "components"; env?: Record<string, string> }) => Promise<{ launched: Launched; page: Page }>;
   /** Launches the countdown host; resolves once the production overlay is constructed. */
   launchCountdown: () => Promise<Launched>;
+  /** Launches the window picker host (plan 103, step 3); resolves once the production picker is constructed. */
+  launchPicker: () => Promise<Launched>;
   /** Every launch this test made, for tests that inspect teardown. */
   launches: Launched[];
 }
@@ -390,6 +392,16 @@ const launchers = base.extend<Fixtures>({
       launches.push(launched);
       launched.ownership.read(await processTableRows());
       await expect.poll(() => launched.evaluate(h => h.ready === true), { message: "countdown host ready" }).toBe(true);
+      return launched;
+    });
+  },
+  launchPicker: async ({ launches }, use, testInfo) => {
+    await use(async () => {
+      const data = fs.mkdtempSync(path.join(os.tmpdir(), "recordstuff-ui-picker-"));
+      const launched = await launch("picker", data, {}, testInfo);
+      launches.push(launched);
+      launched.ownership.read(await processTableRows());
+      await expect.poll(() => launched.evaluate(h => h.ready === true), { message: "picker host ready" }).toBe(true);
       return launched;
     });
   },

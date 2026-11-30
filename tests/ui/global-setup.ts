@@ -60,7 +60,8 @@ async function compileHosts(root: string, hosts: string): Promise<void> {
     build: {
       outDir: hosts, emptyOutDir: false, minify: false, sourcemap: "inline", target: "node24",
       lib: {
-        entry: { "app-host": path.join(__dirname, "hosts/app-host.ts"), "view-host": path.join(__dirname, "hosts/view-host.ts"), "countdown-host": path.join(__dirname, "hosts/countdown-host.ts") },
+        entry: { "app-host": path.join(__dirname, "hosts/app-host.ts"), "view-host": path.join(__dirname, "hosts/view-host.ts"), "countdown-host": path.join(__dirname, "hosts/countdown-host.ts"),
+          "picker-host": path.join(__dirname, "hosts/picker-host.ts") },
         formats: ["cjs"], fileName: (_format, name) => `${name}.cjs`,
       },
       rollupOptions: { external: ["electron", /^node:/] },

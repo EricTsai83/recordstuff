@@ -15,7 +15,7 @@ import { RecordingResultStore } from "./recording/recording-result-store";
 import { RecordingResults } from "./recording/recording-result";
 import { SettingsWindowState } from "./settings/settings-window-state";
 import { DisplayMedia } from "./display/display-media";
-import { isDisplayInfo, type DisplayInfo } from "../shared/display";
+import { isDisplayInfo, type DisplayInfo, type WindowInfo } from "../shared/display";
 import { SHOW_SYSTEM_UI, systemUiCrop } from "../shared/system-ui";
 import { parseEditableDescription } from "../shared/editable";
 import {
@@ -53,6 +53,11 @@ import { CountdownOverlay } from "./recording/countdown-overlay";
 import { ensureWritableDir } from "./recording/file-writer";
 import { KeepAwake } from "./recording/keep-awake";
 import { DeviceLists } from "./app/device-lists";
+import { SourceResolver } from "./recording/source-resolver";
+import { WindowPicker } from "./recording/window-picker";
+import { openPickerOverlays } from "./recording/picker-overlay";
+import { windowInfos } from "./recording/window-list";
+import { pickerWords } from "../shared/picker";
 import { createOutputFolderOpener, isSameFolder } from "./library/output-folder";
 import { createUncaughtExceptionHandler } from "./app/fault-dialog";
 import { createFileLogger, flushBeforeExit } from "./lib/log";
@@ -726,6 +731,30 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     changed: () => refreshUi(),
     log,
   });
+  // Plan 103: the windows on screen, never while a session runs, without RecordStuff's own and in Electron's coordinates;
+  // the source resolver every start asks (steps 4 and 5 call it), and the picker that chooses a window (step 3).
+  const pickingAllowed = (): boolean => preferencesUnlocked(recorder.state);
+  const listWindows = async (): Promise<WindowInfo[]> => windowInfos(await host.listWindows(pickingAllowed), {
+    ownPids: new Set([process.pid, ...app.getAppMetrics().map((metric) => metric.pid)]),
+    ...(process.platform === "win32" ? { toDip: (rect: Electron.Rectangle) => screen.screenToDipRect(null, rect) } : {}),
+  });
+  const sources = new SourceResolver({ source: () => settings.source, saveSource: (source) => settings.setSource(source), listWindows, allowed: pickingAllowed, log });
+  const picker = new WindowPicker({
+    listWindows,
+    allowed: pickingAllowed,
+    displays: () => screen.getAllDisplays().map((display) => ({ id: String(display.id), bounds: display.bounds })),
+    openOverlays: (views, events) => openPickerOverlays({
+      preloadPath: path.join(__dirname, "../preload/picker.js"),
+      devUrl: !app.isPackaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("picker.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
+      htmlPath: path.join(__dirname, "../renderer/picker.html"),
+      platform: process.platform,
+      pointerDisplayId: () => String(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id),
+      log,
+    }, views, events),
+    words: () => pickerWords(settings.language),
+    choose: (window) => sources.choose(window),
+    log,
+  });
   /** Why the last Live preview could not start (plan 075, D20), until the next one begins. */
   let previewFailure: ErrorCode | undefined;
   /** Whether the Recording Studio is open in a window in sight, which a Live preview lasts as long as. */
@@ -1294,6 +1323,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       case "state": {
         const before = lastState;
         lastState = event.state.type;
+        // A recording started some other way (the shortcut, the tray): picking a window gives way (plan 103, step 3).
+        if (!preferencesUnlocked(event.state)) picker.recordingStarted();
         // renderUi below draws the cleared line.
         quit.clearDeferred(false);
         // A recording starts, from the tray, the shortcut or the Studio itself: with the switch on, the Studio opens
@@ -1404,6 +1435,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   });
 
   const displayChanged = (): void => {
+    // The picker's overlays no longer cover the screens (plan 103, step 3).
+    picker.displaysChanged();
     if (displayMedia.topologyChanged(screen.getAllDisplays().map((d) => String(d.id)))) recorder.displayRemoved();
     if (settled()) refreshUi();
   };

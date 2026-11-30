@@ -67,8 +67,8 @@ const nativeEngine = (): Plugin => {
   };
 };
 
-// Main with the native engine's host process, one preload per renderer, and three renderer entries (settings panel,
-// countdown overlay, fullscreen video).
+// Main with the native engine's host process, one preload per renderer, and the renderer entries (settings panel,
+// countdown overlay, fullscreen video, camera preview, and the window picker of plan 103).
 export default defineConfig({
   // electron-vite externalizes dependencies by default (`build.externalizeDeps`).
   main: {
@@ -92,6 +92,7 @@ export default defineConfig({
         input: {
           settings: resolve(__dirname, "src/preload/settings.ts"),
           countdown: resolve(__dirname, "src/preload/countdown.ts"),
+          picker: resolve(__dirname, "src/preload/picker.ts"),
           video: resolve(__dirname, "src/preload/video.ts"),
           // Plan 075 step 2's preview page, opened only behind its development switch.
           "camera-preview": resolve(__dirname, "src/preload/camera-preview.ts"),
@@ -106,6 +107,7 @@ export default defineConfig({
         input: {
           settings: resolve(__dirname, "src/renderer/settings.html"),
           countdown: resolve(__dirname, "src/renderer/countdown.html"),
+          picker: resolve(__dirname, "src/renderer/picker.html"),
           video: resolve(__dirname, "src/renderer/video.html"),
           "camera-preview": resolve(__dirname, "src/renderer/camera-preview.html"),
         },
