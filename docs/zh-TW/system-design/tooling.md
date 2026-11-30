@@ -9,6 +9,7 @@
 | 指令 | 用途 |
 | --- | --- |
 | pnpm install | 安裝依賴 |
+| `pnpm setup:worktree` | 在新的 git worktree 中最先執行（[AGENTS.md](../../../AGENTS.md#worktrees)）：`pnpm install --frozen-lockfile`，再以主目錄 Cargo 輸出的 copy-on-write 複本（APFS `cp -c`：9 GB 約 20 秒，檔案改寫前不另佔空間；其他檔案系統則由第一次建置編譯）作為 worktree 自己的原生引擎 Cargo 輸出，所以任何 worktree 都不必從零重新編譯，也不與其他 worktree 共用建置資料夾；`.worktree-setup/` 中的標記讓第二次執行等待進行中的那一次。T3 Code 建立 worktree 時由 `t3.json` 執行 |
 | pnpm dev | 熱重載；授權對象可能歸於啟動的終端機／編輯器 |
 | pnpm start | build 後透過 macOS open 開啟 Electron.app，供音訊測試 |
 | pnpm start:app | 建置、自簽、驗證、開啟 RecordStuff.app；印出各階段耗時，並記錄 bundle 的 runtime 輸入 |
