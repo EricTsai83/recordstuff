@@ -1,26 +1,13 @@
 /**
- * What every pull request's description must say (plans/RULES.md, "Planning and delivery"; the maintainer's decision,
- * 2026-12-01): each stage's skill used or skipped with a reason, the checks run on the final revision, the risk that
- * decides who merges, whether desktop
- * or live rounds ran after the last review fix, and what was not verified. .github/pull_request_template.md is the
- * shape; the PR evidence workflow runs this on every pull request, for any agent or person who filed it.
+ * What every pull request's description must say (AGENTS.md, "Plans, skills and delivery"; the maintainer's decisions
+ * of 2026-12-01, kept short for a single maintainer): the skills used, with a reason for any skipped, the checks run on
+ * the final revision, the risk that decides who merges, and what was not verified. .github/pull_request_template.md is
+ * the shape; the PR evidence workflow runs this on every pull request, for any agent or person who filed it.
  */
 
-/** One line per stage of the plan rules' table; an implementation-and-review skill of either direction counts. */
-export const STAGES = [
-  "in-your-own-words",
-  "architect",
-  "statechart",
-  "implement-review",
-  "interrogate",
-  "file-pr",
-  "babysit-pr",
-  "native-acceptance",
-] as const;
+const SECTIONS = ["Skills", "Checks", "Risk", "Not verified"] as const;
 
-const SECTIONS = ["Skills", "Checks", "Risk", "Order", "Not verified"] as const;
-
-/** The section's text under `## <name>`, up to the next `## `, without HTML comments; undefined when absent. */
+/** The section's text under `## <name>`, up to the next `## `; undefined when absent. */
 function section(body: string, name: string): string | undefined {
   const lines = body.split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${name.toLowerCase()}`);
@@ -38,41 +25,29 @@ const REASON = /^\s*(?:—|–|-|:)\s*(\S.*)$/;
 export function evidenceProblems(rawBody: string | null | undefined): string[] {
   const body = (rawBody ?? "").replace(/<!--[\s\S]*?-->/g, "");
   const problems: string[] = [];
-  for (const name of SECTIONS) {
-    if (section(body, name) === undefined) problems.push(`missing the "## ${name}" section (.github/pull_request_template.md)`);
+  const empty = (name: string, hint: string): void => {
+    const text = section(body, name);
+    if (text === undefined) problems.push(`missing the "## ${name}" section (.github/pull_request_template.md)`);
+    else if (meaningful(text).length === 0) problems.push(`${name}: ${hint}`);
+  };
+  empty("Skills", "list the skills used, and give a reason for any stage skill skipped");
+  empty("Checks", "list each check run on the final revision and its result");
+  empty("Risk", 'answer "Risk:" with low, medium or high and why');
+  empty("Not verified", 'list what the testing policy asks for that did not run, and why, or write "none"');
+  for (const line of meaningful(section(body, "Skills") ?? "")) {
+    const skip = /\bskipped\b(.*)$/i.exec(line);
+    if (skip && !REASON.test(skip[1] ?? "")) problems.push(`Skills: "${line.replace(/^[-*]\s*/, "")}" is skipped without a reason (write "skipped — <why>")`);
   }
-  const skills = section(body, "Skills");
-  if (skills !== undefined) {
-    for (const stage of STAGES) {
-      const line = meaningful(skills).find((text) => text.replace(/^[-*]\s*/, "").toLowerCase().startsWith(`${stage}:`));
-      if (!line) { problems.push(`Skills: no line for ${stage} (write "- ${stage}: used" or "- ${stage}: skipped — <why>")`); continue; }
-      const answer = line.replace(/^[-*]\s*/, "").slice(stage.length + 1).trim();
-      if (/^used\b/i.test(answer)) continue;
-      if (/^skipped\b/i.test(answer)) {
-        if (!REASON.test(answer.slice("skipped".length))) problems.push(`Skills: ${stage} is skipped without a reason (write "skipped — <why>")`);
-        continue;
-      }
-      problems.push(`Skills: ${stage} says neither "used" nor "skipped — <why>"`);
-    }
-  }
-  const checks = section(body, "Checks");
-  if (checks !== undefined && meaningful(checks).length === 0) problems.push("Checks: list each check run on the final revision and its result");
   // Who merges follows from it (AGENTS.md, 2026-12-01): the agent for low or medium, the maintainer's approval for high.
   const risk = section(body, "Risk");
-  if (risk !== undefined) {
-    // Trimmed first, as the Skills lines are, so an indented bullet reads the same (review pass 1, F2).
+  if (risk !== undefined && meaningful(risk).length > 0) {
+    // Trimmed first, so an indented bullet reads the same.
     const line = meaningful(risk).find((text) => /^[-*]?\s*risk:/i.test(text)) ?? "";
     const answer = line.replace(/^[-*]?\s*risk:\s*/i, "").trim();
     const level = /^(low|medium|high)\b/i.exec(answer)?.[1];
     if (!level || !REASON.test(answer.slice(level.length))) problems.push('Risk: answer "Risk:" with low, medium or high and why (for example "Risk: medium — touches the capture protocol, no user path yet")');
   }
-  const order = section(body, "Order");
-  if (order !== undefined) {
-    const answer = /after the last review fix:\s*(.*)$/im.exec(order)?.[1]?.trim() ?? "";
-    if (!/^(yes|n\/a)\b/i.test(answer) && !(/^no\b/i.test(answer) && REASON.test(answer.slice(2))))
-      problems.push('Order: answer "Desktop or live rounds ran after the last review fix:" with yes, n/a, or "no — <why>"');
-  }
-  const unverified = section(body, "Not verified");
-  if (unverified !== undefined && meaningful(unverified).length === 0) problems.push('Not verified: list what the testing policy asks for that did not run, and why, or write "none"');
   return problems;
 }
+
+export { SECTIONS };
