@@ -22,3 +22,6 @@ test-results/
 
 # Cargo build output of the native capture engine (plan 076).
 native/capture/target/
+
+# pnpm setup:worktree's markers (running, done, failed).
+.worktree-setup/

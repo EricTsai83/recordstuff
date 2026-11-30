@@ -11,6 +11,13 @@
 - Automated checks do not prove screen or system-audio capture works. Report which recording behaviors were actually tested and which remain unverified.
 - Keep test and preview UI visually aligned with the app: use the production pages, components, CSS, fonts and design tokens. At matching language, theme, window size and zoom, the layout and styles must match; do not maintain a separate test design or inject styles to make a visual check pass. Demonstration data and fixture version text may differ. UI tests assert behaviour, accessibility and design-agnostic invariants only, never design values or pixel baselines, so the design can change freely. Follow the [UI alignment rules](docs/testing.md#keep-test-ui-aligned-with-the-app).
 
+## Worktrees
+
+- The main checkout is the maintainer's. An agent does not switch branches, commit or build there: each task works in its own git worktree from `origin/main`, created beside the main checkout (for example `../recordstuff-<task>`, never in `/tmp`), or the one its harness created.
+- Run `pnpm setup:worktree` in a new worktree before anything else (t3.json runs it when T3 Code creates one): it installs from the lockfile and gives the worktree its own native engine Cargo output, a copy-on-write clone of the main checkout's (seconds, no extra disk until it diverges). While `.worktree-setup/running` names a live process, wait for that setup instead of running your own install.
+- Stop only processes you started, by the pid you captured; quit RecordStuff normally. Worktrees do not separate the installed app, its settings, permissions or global shortcuts, so desktop rounds stay one at a time.
+- After the PR merges or closes, remove its worktree and local branch (`git worktree remove <path>`, `git branch -d <branch>`).
+
 ## Operating the app
 
 - RecordStuff runs in the menu bar without a normal main window; do not treat the absence of a window as a launch failure.

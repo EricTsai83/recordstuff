@@ -75,6 +75,7 @@
     "prep:edit-view": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/edit-view-prep.mts",
     "test:ui": "playwright test --project=background",
     "test:scope": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-scope.mts",
+    "setup:worktree": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/setup-worktree.mts",
     "test:ui:drills": "playwright test --project=drills"
   },
   "devDependencies": {

@@ -9,6 +9,7 @@ Use pnpm and a compatible Node version; the verification TypeScript scripts use 
 | Command | Purpose |
 | --- | --- |
 | `pnpm install` | Install dependencies |
+| `pnpm setup:worktree` | In a new git worktree, before anything else ([AGENTS.md](../../AGENTS.md#worktrees)): `pnpm install --frozen-lockfile`, then the worktree's own native engine Cargo output, seeded with a copy-on-write clone of the main checkout's (APFS `cp -c`: about 20 s for 9 GB, no extra disk until files diverge; elsewhere the first build compiles it), so no worktree rebuilds from nothing and none shares a folder another worktree builds into; markers in `.worktree-setup/` make a second run wait for one in progress. `t3.json` runs it when T3 Code creates a worktree |
 | `pnpm dev` | electron-vite hot reload; capture permission identity may belong to the launching terminal/editor |
 | `pnpm start` | Build and launch development Electron.app through macOS open; suitable for audio experiments |
 | `pnpm start:app` | Build, self-sign, verify, and open RecordStuff.app; prints each phase's duration and records the bundle's runtime inputs |
