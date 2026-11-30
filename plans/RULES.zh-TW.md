@@ -30,8 +30,8 @@
 | 實作與審查 | 實作加審查 skill，例如 [`claude-implement-with-gpt6-1-sol-review`](../.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md) | 每個實作步驟。 |
 |  | [`interrogate`](../.agents/skills/interrogate/SKILL.md) | 碰到高風險的部分（擷取、協定、檔案生命週期）時由代理判斷執行。 |
 |  | [`council`](../.agents/skills/council/SKILL.md) | 只在維護者或計畫要求時使用；代理可以提議。 |
-| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 從 plan 103 起，每個可驗證的步驟一個 pull request，盯到 CI 通過；只有維護者合併。 |
+| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 從 plan 103 起，每個可驗證的步驟一個 pull request，盯到 CI 通過；中低風險的 PR 由 agent 自行合併，高風險的先請維護者同意；一次只合併一個、只合併到 CI 通過的 `main` 上，合併後盯到 `main` 那次 CI 跑完（[AGENTS.md](../AGENTS.md#plans-skills-and-delivery)，2026-12-01）。 |
 
 沒標「必做」的 skill 只在條件成立時使用；計畫可以要求更多。使用方式是讀該 skill 的 `SKILL.md` 並照做：代理不會自動載入這些 skill，何時使用由本表決定。儲存庫自己的 skill（例如 [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md)）維持各自的觸發條件。
 
-每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄），寫在 [PR 範本](../.github/pull_request_template.md)的各段中；PR evidence workflow 會在每個 pull request 上檢查（維護者 2026-12-01 的決定）：上表每個階段寫 `used` 或 `skipped — <理由>`、最終版本上跑過的檢查、桌面或實機回合是否在最後一個審查修正之後才跑，以及哪些沒有驗證。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。
+每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄），寫在 [PR 範本](../.github/pull_request_template.md)的各段中；PR evidence workflow 會在每個 pull request 上檢查（維護者 2026-12-01 的決定）：用了哪些 skill，上表考慮過但沒用的階段寫一句理由；最終版本上跑過的檢查，桌面或實機回合要在最後一個審查修正之後跑才算數；決定由誰合併的風險（低、中或高，附理由）；以及哪些沒有驗證。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。

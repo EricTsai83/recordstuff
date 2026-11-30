@@ -1,27 +1,20 @@
 <!--
 Open with the problem in plain words, then the solution (the file-pr skill); no implementation inventory first.
-The four sections below are checked by .github/workflows/pr-evidence.yml (plans/RULES.md, "Planning and delivery").
+The four sections below are checked by .github/workflows/pr-evidence.yml (AGENTS.md, "Plans, skills and delivery").
 -->
 
 ## Skills
 
-<!-- One line per stage: `used` (with a note if useful) or `skipped — <why>`. -->
-- in-your-own-words: 
-- architect: 
-- statechart: 
-- implement-review: 
-- interrogate: 
-- file-pr: 
-- babysit-pr: 
-- native-acceptance: 
+<!-- The skills used, and one line `<skill>: skipped — <why>` for a stage skill you weighed and left out. -->
 
 ## Checks
 
-<!-- Each check run on the final revision, with its result (docs/testing.md). -->
+<!-- Each check run on the final revision, with its result (docs/testing.md). A desktop or live round counts only if it ran after the last review fix. -->
 
-## Order
+## Risk
 
-- Desktop or live rounds ran after the last review fix: 
+<!-- `low — <why>`, `medium — <why>` (the agent merges once green) or `high — <why>` (the maintainer approves first); see AGENTS.md. -->
+- Risk:
 
 ## Not verified
 
