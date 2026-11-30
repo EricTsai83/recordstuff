@@ -8,7 +8,7 @@
  * while media arrives) and `writeError`. A crash in native code ends this process only;
  * main sees it exit, fails the session and keeps what was written, which is a readable fragmented MP4.
  */
-import { MEDIA_COMPONENTS_MISSING_EXIT, OUTPUT_MIME_TYPE, isMainMessage, type CameraChoice, type HostErrorCode, type HostMessage, type MainMessage, type MicrophoneDevice, type NativeStart, type HealthSample } from "../../shared/protocol";
+import { MEDIA_COMPONENTS_MISSING_EXIT, OUTPUT_MIME_TYPE, isMainMessage, type CameraChoice, type HostErrorCode, type HostMessage, type MainMessage, type MicrophoneDevice, type NativeStart, type HealthSample, type ListedWindow } from "../../shared/protocol";
 import { cameraPreviewOn, PREVIEW_PORT_MESSAGE } from "../../shared/camera-preview";
 import { isStudioDrawn, isStudioPreviewDiagnostics, isStudioRate, isStudioViewMessage, STUDIO_DIAGNOSTICS_MS, STUDIO_STALL_ENV, studioStallOf, type StudioDiagnosticsRequest, type StudioStallRequest } from "../../shared/studio-port";
 import { DIAGNOSTICS_ENV, PIPELINE_SCHEMA } from "../../shared/pipeline-histogram";
@@ -75,6 +75,8 @@ interface NativeCapture {
   finish(): Promise<FinishReport>;
   cancel(): Promise<void>;
   microphones(): Promise<MicrophoneDevice[]>;
+  /** Plan 103, step 3: the windows on screen a person can pick, front to back. */
+  windows?(): Promise<ListedWindow[]>;
   /** Plan 075: the cameras. */
   cameras?(): Promise<MicrophoneDevice[]>;
   /** Plan 075: the camera's bubble and whether it is shown, from the next frame on; false without a camera. */
@@ -337,6 +339,9 @@ export class NativeHost {
       case "listCameras":
         void this.listCameras();
         return;
+      case "listWindows":
+        void this.listWindows();
+        return;
       case "cameraLayout":
         this.cameraLayout(message.sessionId, message.camera, message.hidden);
         return;
@@ -505,6 +510,25 @@ export class NativeHost {
   }
 
   /** The audio inputs, for the Settings device menu (plan 074). Never while a session holds the engine. */
+  /** The windows a person can pick (plan 103, step 3); never while a session holds the engine, as for the devices. */
+  private async listWindows(): Promise<void> {
+    if (this.session) {
+      this.send({ type: "windows", error: "a recording is in progress" });
+      return;
+    }
+    if (!this.capture.windows) {
+      this.send({ type: "windows", error: "this engine cannot list windows" });
+      return;
+    }
+    try {
+      const windows = await this.capture.windows();
+      this.send({ type: "windows", windows: windows.map(({ id, pid, appId, appName, appPath, title, x, y, width, height, order }) =>
+        ({ id, pid, appId, appName, appPath, title, x, y, width, height, order })) });
+    } catch (cause) {
+      this.send({ type: "windows", error: engineFailure(cause).detail });
+    }
+  }
+
   private async listMicrophones(): Promise<void> {
     if (this.session) {
       this.send({ type: "microphones", error: "a recording is in progress" });

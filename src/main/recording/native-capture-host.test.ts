@@ -308,6 +308,29 @@ describe("NativeCaptureHost", () => {
     await expect(crashed).rejects.toThrow("exited with 3");
   });
 
+  it("lists the windows from a process of its own the same way, and not once a recording started (plan 103, step 3)", async () => {
+    const ctx = setup();
+    const listed = ctx.host.listWindows();
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    expect(child.sent).toEqual([{ type: "listWindows" }]);
+    // Another listing's answer is not this one's.
+    child.deliver({ type: "microphones", devices: [] });
+    child.deliver({ type: "windows", windows: [{ id: 4321, pid: 777, appId: "com.google.Chrome", appName: "Google Chrome", appPath: "/Applications/Google Chrome.app", title: "Spec", x: 0, y: 30, width: 800, height: 600, order: 0 }] });
+    await expect(listed).resolves.toEqual([{ id: 4321, pid: 777, appId: "com.google.Chrome", appName: "Google Chrome", appPath: "/Applications/Google Chrome.app", title: "Spec", x: 0, y: 30, width: 800, height: 600, order: 0 }]);
+    expect(child.killed).toBe(true);
+
+    const refused = ctx.host.listWindows();
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    ctx.children.at(-1)!.deliver({ type: "windows", error: "a recording is in progress" });
+    await expect(refused).rejects.toThrow("a recording is in progress");
+
+    const late = ctx.host.listWindows(() => false);
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    await expect(late).rejects.toThrow("a recording started before the windows were listed");
+    expect(ctx.children.at(-1)!.sent).toEqual([]);
+  });
+
   it("rejects a listing whose process cannot start, rather than throwing into its caller", async () => {
     const host = new NativeCaptureHost({ entryPath: "/out/main/native-host-process.js", addonPath: "/out/native/recordstuff-capture.node",
       resolveDisplay: async () => undefined, ownPids: () => [], systemUi: () => ({ hide: SHOW_SYSTEM_UI }), log: () => {},

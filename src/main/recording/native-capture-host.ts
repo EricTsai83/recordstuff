@@ -22,13 +22,16 @@
 import { utilityProcess, type UtilityProcess } from "electron";
 import { recordedPosition } from "../../shared/camera-layout";
 import { PREVIEW_PORT_MESSAGE } from "../../shared/camera-preview";
-import { HostStartError, MEDIA_COMPONENTS_MISSING_EXIT, isHostMessage, type EngineFileReport, type HostMessage, type MainMessage, type MicrophoneDevice, type CameraChoice, type CameraDevice, type ScreenAccess } from "../../shared/protocol";
+import { HostStartError, MEDIA_COMPONENTS_MISSING_EXIT, isHostMessage, type EngineFileReport, type HostMessage, type ListedWindow, type MainMessage, type MicrophoneDevice, type CameraChoice, type CameraDevice, type ScreenAccess } from "../../shared/protocol";
 import type { QualitySettings } from "../../shared/quality";
 import type { PixelRect, SystemUiChoice } from "../../shared/system-ui";
 import { volumeDb, type AudioVolume } from "../../shared/audio-volume";
 import type { RecorderHost, SessionCamera, SessionCapture } from "./recorder";
 import { FileWriteError } from "./file-writer";
 import { pipeLines } from "../lib/pipe-lines";
+
+type ListKind = "microphones" | "cameras" | "windows";
+const LIST_REQUESTS = { microphones: "listMicrophones", cameras: "listCameras", windows: "listWindows" } as const satisfies Record<ListKind, MainMessage["type"]>;
 
 /** A window recording hides none of the system's chrome (plan 103, D15). */
 const NO_SYSTEM_UI: SystemUiChoice = { menuBar: false, dock: false, desktop: false };
@@ -273,12 +276,22 @@ export class NativeCaptureHost implements RecorderHost {
     return this.list("cameras", "the cameras", allowed);
   }
 
-  private list(kind: "microphones" | "cameras", what: string, allowed: () => boolean): Promise<MicrophoneDevice[]> {
+  /**
+   * The windows on screen a person can pick (plan 103, step 3), front to back, the same way: never while a session runs,
+   * and their frames as the engine gives them (src/main/recording/window-list.ts converts them).
+   */
+  listWindows(allowed: () => boolean = () => true): Promise<ListedWindow[]> {
+    return this.list("windows", "the windows", allowed);
+  }
+
+  private list(kind: "microphones" | "cameras", what: string, allowed: () => boolean): Promise<MicrophoneDevice[]>;
+  private list(kind: "windows", what: string, allowed: () => boolean): Promise<ListedWindow[]>;
+  private list(kind: ListKind, what: string, allowed: () => boolean): Promise<MicrophoneDevice[] | ListedWindow[]> {
     // Forked inside the promise: a process that cannot start rejects this listing, never throws into its caller.
-    return new Promise<MicrophoneDevice[]>((resolve, reject) => {
+    return new Promise<MicrophoneDevice[] | ListedWindow[]>((resolve, reject) => {
       const child = this.spawn(`capture host (${kind})`);
       let settled = false;
-      const done = (result: MicrophoneDevice[] | Error): void => {
+      const done = (result: MicrophoneDevice[] | ListedWindow[] | Error): void => {
         if (settled) return;
         settled = true;
         clearTimeout(bound);
@@ -295,10 +308,11 @@ export class NativeCaptureHost implements RecorderHost {
       child.on("message", (data: unknown) => {
         if (!isHostMessage(data)) return;
         if (data.type === "ready") {
-          if (allowed()) child.postMessage({ type: kind === "microphones" ? "listMicrophones" : "listCameras" } satisfies MainMessage);
+          if (allowed()) child.postMessage({ type: LIST_REQUESTS[kind] } satisfies MainMessage);
           else done(new Error(`a recording started before ${what} were listed`));
         }
-        else if (data.type === kind) done("devices" in data ? data.devices : new Error(data.error));
+        else if (data.type === "windows" && kind === "windows") done("windows" in data ? data.windows : new Error(data.error));
+        else if ((data.type === "microphones" || data.type === "cameras") && data.type === kind) done("devices" in data ? data.devices : new Error(data.error));
       });
     });
   }

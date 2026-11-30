@@ -97,6 +97,25 @@ pub struct CameraInfo {
     pub default: bool,
 }
 
+/// A window on screen a person can pick to record (plan 103, step 3), front to back (`order` 0 is frontmost). Its frame
+/// is in points with a top-left origin on macOS and in physical pixels on Windows, which main converts.
+#[napi(object)]
+pub struct WindowInfo {
+    /// CGWindowID on macOS, the HWND on Windows, as recorded through `CaptureSource.windowId`.
+    pub id: f64,
+    pub pid: i32,
+    /// Its app: the bundle ID on macOS, the executable's path on Windows.
+    pub app_id: String,
+    pub app_name: String,
+    pub app_path: String,
+    pub title: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub order: u32,
+}
+
 #[napi(object)]
 pub struct MicrophoneInfo {
     pub id: String,
@@ -561,6 +580,12 @@ impl NativeCapture {
         AsyncTask::new(CamerasTask)
     }
 
+    /// The windows on screen a person can pick to record (plan 103, step 3), front to back; never asked while a session runs.
+    #[napi(ts_return_type = "Promise<WindowInfo[]>")]
+    pub fn windows(&self) -> AsyncTask<WindowsTask> {
+        AsyncTask::new(WindowsTask)
+    }
+
     /// The audio input devices, for choosing the microphone.
     #[napi(ts_return_type = "Promise<MicrophoneInfo[]>")]
     pub fn microphones(&self) -> AsyncTask<MicrophonesTask> {
@@ -829,6 +854,41 @@ impl Task for CamerasTask {
         #[cfg(windows)]
         {
             Ok(win::camera::list().into_iter().map(|c| CameraInfo { id: c.id, name: c.name, default: c.default }).collect())
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Ok(Vec::new())
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+pub struct WindowsTask;
+
+impl Task for WindowsTask {
+    type Output = Vec<WindowInfo>;
+    type JsValue = Vec<WindowInfo>;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            Ok(platform::window_list::list()
+                .into_iter()
+                .map(|w| WindowInfo {
+                    id: w.id as f64,
+                    pid: w.pid,
+                    app_id: w.app_id,
+                    app_name: w.app_name,
+                    app_path: w.app_path,
+                    title: w.title,
+                    x: w.frame.x,
+                    y: w.frame.y,
+                    width: w.frame.width,
+                    height: w.frame.height,
+                    order: w.order,
+                })
+                .collect())
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         Ok(Vec::new())

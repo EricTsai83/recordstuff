@@ -108,6 +108,32 @@ describe("the camera (plan 075)", () => {
     expect(logs).toContainEqual(expect.stringMatching(/^camera layout: .*"x":0.*, hidden$/));
   });
 
+  it("lists the windows, never while a session holds the engine, and says when this engine cannot (plan 103, step 3)", async () => {
+    const port = new Port();
+    const fake = fakeEngine();
+    const windows = vi.fn(async () => [{ ...{ id: 4321, pid: 777, appId: "com.google.Chrome", appName: "Google Chrome", appPath: "/Applications/Google Chrome.app", title: "Spec", x: 0, y: 30, width: 800, height: 600, order: 0 }, extra: 1 }]);
+    new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windows }));
+    port.deliver({ type: "listWindows" });
+    await flush();
+    expect(port.sent.at(-1)).toEqual({ type: "windows", windows: [{ id: 4321, pid: 777, appId: "com.google.Chrome", appName: "Google Chrome", appPath: "/Applications/Google Chrome.app", title: "Spec", x: 0, y: 30, width: 800, height: 600, order: 0 }] });
+    windows.mockRejectedValueOnce(new Error("capture_failed|the window server did not answer"));
+    port.deliver({ type: "listWindows" });
+    await flush();
+    expect(port.sent.at(-1)).toEqual({ type: "windows", error: "the window server did not answer" });
+    port.deliver({ type: "start", sessionId: "s1", quality: DEFAULT_QUALITY, native });
+    await flush();
+    port.deliver({ type: "listWindows" });
+    await flush();
+    expect(port.sent.at(-1)).toEqual({ type: "windows", error: "a recording is in progress" });
+    expect(windows).toHaveBeenCalledTimes(2);
+
+    const older = new Port();
+    new NativeHost(older, fake.factory);
+    older.deliver({ type: "listWindows" });
+    await flush();
+    expect(older.sent.at(-1)).toEqual({ type: "windows", error: "this engine cannot list windows" });
+  });
+
   it("lists the cameras, never while a session holds the engine", async () => {
     const port = new Port();
     const fake = fakeEngine();

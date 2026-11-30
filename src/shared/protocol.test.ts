@@ -139,6 +139,16 @@ describe("isMainMessage", () => {
 });
 
 describe("isHostMessage", () => {
+  it("accepts the window list and its refusal, and refuses malformed windows (plan 103, step 3)", () => {
+    const window = { id: 4321, pid: 777, appId: "com.google.Chrome", appName: "Google Chrome", appPath: "/Applications/Google Chrome.app", title: "Spec", x: 0, y: 30, width: 800, height: 600, order: 0 };
+    expect(isMainMessage({ type: "listWindows" })).toBe(true);
+    expect(isHostMessage({ type: "windows", windows: [window] })).toBe(true);
+    expect(isHostMessage({ type: "windows", windows: [] })).toBe(true);
+    expect(isHostMessage({ type: "windows", error: "a recording is in progress" })).toBe(true);
+    for (const bad of [{ ...window, id: 0 }, { ...window, appId: "" }, { ...window, width: 0 }, { ...window, x: Number.NaN }, { ...window, order: -1 }, { ...window, title: 3 }])
+      expect(isHostMessage({ type: "windows", windows: [bad] }), JSON.stringify(bad)).toBe(false);
+    expect(isHostMessage({ type: "windows" })).toBe(false);
+  });
   it("accepts the recorded window's close and a window unavailable at the start, and refuses malformed ones (plan 103)", () => {
     for (const type of ["sourceClosed", "windowUnavailable"]) {
       expect(isHostMessage({ type, sessionId: "a", detail: "the window is gone" })).toBe(true);

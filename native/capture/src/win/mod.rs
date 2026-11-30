@@ -13,6 +13,7 @@ pub mod hardware;
 mod mft;
 pub mod session;
 pub mod video;
+pub mod window_list;
 
 /// The audio inputs, for choosing the microphone.
 pub mod microphone {
