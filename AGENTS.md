@@ -32,6 +32,6 @@
 - Every plan step, in this order (the maintainer's decision, 2026-11-30):
   1. Before changing data shapes, protocol or IPC messages, or stored settings: [`architect`](.agents/skills/architect/SKILL.md) (add [`statechart`](.agents/skills/statechart/SKILL.md) for a flow with racing events).
   2. Implement with [`claude-implement-with-gpt6-1-sol-review`](.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md).
-  3. Deliver with `file-pr`, then `babysit-pr`; the PR body names the skills used and the checks run.
+  3. Deliver with `file-pr`, then `babysit-pr`. The PR body follows [the PR template](.github/pull_request_template.md): every stage's skill `used` or `skipped — <why>`, the checks run on the final revision, whether desktop or live rounds ran after the last review fix, and what was not verified. The PR evidence check fails a PR without them; fix the body, not the check.
   4. Before any desktop round: the “好了” handoff, then [native acceptance](.agents/skills/native-acceptance/SKILL.md).
 - From the implementation of plan 103 on (the maintainer's decision, 2026-11-29), plan work is delivered by pull request: a branch from `main` per verifiable step, filed with the [`file-pr`](.agents/skills/file-pr/SKILL.md) skill and watched through CI with [`babysit-pr`](.agents/skills/babysit-pr/SKILL.md). Only the maintainer merges; an agent merges a PR only when told to for that PR. Plan documents and process changes may still be committed on `main` when the maintainer asks.

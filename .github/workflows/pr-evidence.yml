@@ -1,0 +1,28 @@
+name: PR evidence
+# Every pull request's description says which stage skills were used or skipped and why, the checks run on the final
+# revision, whether desktop or live rounds ran after the last review fix, and what was not verified (plans/RULES.md,
+# "Planning and delivery"; the maintainer's decision, 2026-12-01). It catches a step whose evidence was left out, for
+# whichever agent or person filed it. Editing the description runs it again. Nothing is built, checked out beyond the
+# script, or given write access; the description reaches the script through the environment, never the shell.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.21.0
+      - name: Check the description
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pr-evidence.mts
