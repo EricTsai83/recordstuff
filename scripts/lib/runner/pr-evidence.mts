@@ -1,6 +1,7 @@
 /**
  * What every pull request's description must say (plans/RULES.md, "Planning and delivery"; the maintainer's decision,
- * 2026-12-01): each stage's skill used or skipped with a reason, the checks run on the final revision, whether desktop
+ * 2026-12-01): each stage's skill used or skipped with a reason, the checks run on the final revision, the risk that
+ * decides who merges, whether desktop
  * or live rounds ran after the last review fix, and what was not verified. .github/pull_request_template.md is the
  * shape; the PR evidence workflow runs this on every pull request, for any agent or person who filed it.
  */
@@ -17,7 +18,7 @@ export const STAGES = [
   "native-acceptance",
 ] as const;
 
-const SECTIONS = ["Skills", "Checks", "Order", "Not verified"] as const;
+const SECTIONS = ["Skills", "Checks", "Risk", "Order", "Not verified"] as const;
 
 /** The section's text under `## <name>`, up to the next `## `, without HTML comments; undefined when absent. */
 function section(body: string, name: string): string | undefined {
@@ -56,6 +57,15 @@ export function evidenceProblems(rawBody: string | null | undefined): string[] {
   }
   const checks = section(body, "Checks");
   if (checks !== undefined && meaningful(checks).length === 0) problems.push("Checks: list each check run on the final revision and its result");
+  // Who merges follows from it (AGENTS.md, 2026-12-01): the agent for low or medium, the maintainer's approval for high.
+  const risk = section(body, "Risk");
+  if (risk !== undefined) {
+    // Trimmed first, as the Skills lines are, so an indented bullet reads the same (review pass 1, F2).
+    const line = meaningful(risk).find((text) => /^[-*]?\s*risk:/i.test(text)) ?? "";
+    const answer = line.replace(/^[-*]?\s*risk:\s*/i, "").trim();
+    const level = /^(low|medium|high)\b/i.exec(answer)?.[1];
+    if (!level || !REASON.test(answer.slice(level.length))) problems.push('Risk: answer "Risk:" with low, medium or high and why (for example "Risk: medium — touches the capture protocol, no user path yet")');
+  }
   const order = section(body, "Order");
   if (order !== undefined) {
     const answer = /after the last review fix:\s*(.*)$/im.exec(order)?.[1]?.trim() ?? "";

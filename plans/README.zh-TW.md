@@ -2,7 +2,7 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md)
 
-更新：2026-11-29。本索引只列未完成的計畫、順序與硬性相依。執行計畫時如何撰寫給維護者的回覆與提問，以及計畫如何撰寫與交付（每個階段用的 skill；從 103 起每個步驟一個 pull request，由維護者合併），見[計畫執行規則](RULES.zh-TW.md)。計畫完成即移除；結案紀錄保留在[驗證紀錄](../docs/zh-TW/verification/README.md)，耐久結論寫入[系統設計](../docs/zh-TW/system-design/README.md)。限制佇列範圍的既定決策，例如不做更新器、macOS 不做解除安裝器、不為體積而原生重寫，以及實機只驗證 macOS、Windows x64 安裝檔只經 CI 檢查即發布，記錄於[設計決策](../docs/zh-TW/system-design/decisions.md)，此處不重複。已結案的 034 移交給 035 N17 的 Windows 系統匣驗收仍未結案：沒有 Windows 機器，已結案的 064 保留它未結案，每份發布紀錄都將它列為未測試。發布依[發布自動化](../docs/zh-TW/system-design/releases.md)：tag 就是版本，CI 會把每次發布回寫到 main。
+更新：2026-11-29。本索引只列未完成的計畫、順序與硬性相依。執行計畫時如何撰寫給維護者的回覆與提問，以及計畫如何撰寫與交付（每個階段用的 skill；從 103 起每個步驟一個 pull request，中低風險由 agent 合併，高風險由維護者同意），見[計畫執行規則](RULES.zh-TW.md)。計畫完成即移除；結案紀錄保留在[驗證紀錄](../docs/zh-TW/verification/README.md)，耐久結論寫入[系統設計](../docs/zh-TW/system-design/README.md)。限制佇列範圍的既定決策，例如不做更新器、macOS 不做解除安裝器、不為體積而原生重寫，以及實機只驗證 macOS、Windows x64 安裝檔只經 CI 檢查即發布，記錄於[設計決策](../docs/zh-TW/system-design/decisions.md)，此處不重複。已結案的 034 移交給 035 N17 的 Windows 系統匣驗收仍未結案：沒有 Windows 機器，已結案的 064 保留它未結案，每份發布紀錄都將它列為未測試。發布依[發布自動化](../docs/zh-TW/system-design/releases.md)：tag 就是版本，CI 會把每次發布回寫到 main。
 
 ## 順序與狀態
 

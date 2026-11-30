@@ -19,6 +19,11 @@ The four sections below are checked by .github/workflows/pr-evidence.yml (plans/
 
 <!-- Each check run on the final revision, with its result (docs/testing.md). -->
 
+## Risk
+
+<!-- `low — <why>`, `medium — <why>` (the agent merges once green) or `high — <why>` (the maintainer approves first); see AGENTS.md. -->
+- Risk:
+
 ## Order
 
 - Desktop or live rounds ran after the last review fix: 

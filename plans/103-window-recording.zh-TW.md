@@ -131,4 +131,4 @@ RecordStuff 錄的是整個螢幕：主要螢幕，或在錄影設定、錄影�
 
 ## 執行與結案約定
 
-依[計畫索引](README.zh-TW.md)處理順序、決策點、桌面交接與結案。步驟 0 有任何失敗，計畫就暫停等維護者決定。從步驟 1 起，每個步驟依[計畫執行規則](RULES.zh-TW.md#規劃與交付流程)各自以一個從 `main` 開出的 pull request 交付，由維護者合併；步驟 0 的發現放進第一個 pull request。除非另外要求，本計畫不包含發布。
+依[計畫索引](README.zh-TW.md)處理順序、決策點、桌面交接與結案。步驟 0 有任何失敗，計畫就暫停等維護者決定。從步驟 1 起，每個步驟依[計畫執行規則](RULES.zh-TW.md#規劃與交付流程)各自以一個從 `main` 開出的 pull request 交付，中低風險由 agent 合併，高風險經維護者同意後合併（[AGENTS.md](../AGENTS.md#plans-skills-and-delivery)，2026-12-01）；步驟 0 的發現放進第一個 pull request。除非另外要求，本計畫不包含發布。

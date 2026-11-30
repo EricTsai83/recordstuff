@@ -131,4 +131,4 @@ Focused scopes for recording, tray, Studio, recording settings and countdown ([t
 
 ## Execution and closure contract
 
-Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. A failure in step 0 pauses the plan for the maintainer. Each step from step 1 on is delivered as its own pull request from `main` under the [plan rules](RULES.md#planning-and-delivery-workflow) and merged by the maintainer; step 0's findings go into the first one. No release is part of this plan unless requested.
+Follow the [plan index](README.md) for order, decision points, desktop handoff and closure. A failure in step 0 pauses the plan for the maintainer. Each step from step 1 on is delivered as its own pull request from `main` under the [plan rules](RULES.md#planning-and-delivery-workflow), merged by the agent when low or medium risk and by the maintainer's approval when high ([AGENTS.md](../AGENTS.md#plans-skills-and-delivery), 2026-12-01); step 0's findings go into the first one. No release is part of this plan unless requested.
