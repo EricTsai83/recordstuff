@@ -68,3 +68,21 @@ export function writeAppSettings(settings: Record<string, unknown>, file: string
     fs.rmSync(temporary, { force: true });
   }
 }
+
+/**
+ * The settings a round that seeded `keys` leaves behind: each seeded key as `original` had it, everything the app saved
+ * meanwhile kept. A version 5 file the app rewrote as version 6 during the round (plan 103) keeps its display as the
+ * `source` version 6 reads, the obsolete `display` going with it; otherwise the user's display would quietly become the
+ * primary.
+ */
+export function restoredSettings(original: Record<string, unknown>, current: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const next = { ...current };
+  for (const key of keys) {
+    if (key in original) next[key] = original[key]; else delete next[key];
+  }
+  if (keys.includes("source") && next["version"] === 6 && !("source" in original)) {
+    next["source"] = original["display"] ?? { kind: "primary" };
+    delete next["display"];
+  }
+  return next;
+}

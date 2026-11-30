@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MessageBoxOptions } from "electron";
 import { createOutputFolderOpener, isSameFolder, nodeOutputFolderFs, type OutputFolderFs } from "./output-folder";
-import { SettingsStore } from "../settings/settings";
+import { SETTINGS_VERSION, SettingsStore } from "../settings/settings";
 import type { Language } from "../../shared/i18n";
 
 let root: string;
@@ -32,7 +32,7 @@ async function harness(options: {
   const defaultOutputDir = path.join(home, "Movies", "RecordStuff");
   const settingsFile = path.join(root, "settings.json");
   if (options.custom !== undefined || options.language !== undefined) {
-    await fs.writeFile(settingsFile, JSON.stringify({ version: 4, outputDir: options.custom ?? defaultOutputDir,
+    await fs.writeFile(settingsFile, JSON.stringify({ version: SETTINGS_VERSION, outputDir: options.custom ?? defaultOutputDir,
       quality: { videoQuality: "standard", resolutionCap: "source", frameRate: 30 }, language: options.language ?? "en",
       hotkey: { enabled: true, accelerator: "CommandOrControl+Shift+1" } }));
   }

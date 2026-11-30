@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { matrixSourceSettings, matrixSourceSize, type MatrixDisplay } from "./matrix-source.mts";
 import { parseSettings, SETTINGS_VERSION } from "../../../src/main/settings/settings";
+import { displayPreferenceOf } from "../../../src/shared/display";
 
 const primary: MatrixDisplay = { id: "3", bounds: { x: 0, y: 0, width: 1920, height: 1080 },
   workArea: { x: 0, y: 0, width: 1920, height: 1050 }, scaleFactor: 1 };
 
 describe("matrix's independent recording source", () => {
   it("matches production settings migration, validation and defaults", () => {
-    expect(SETTINGS_VERSION).toBe(5);
+    expect(SETTINGS_VERSION).toBe(6);
     const cases = [
+      { version: 6, outputDir: "/tmp/out", source: { kind: "display", id: "2", label: "Portrait" }, hideDock: true },
+      { version: 6, outputDir: "/tmp/out", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title: "Spec" } },
+      { version: 6, outputDir: "/tmp/out", source: { kind: "display", id: "bad", label: "Invalid" } },
+      { version: 6, outputDir: "/tmp/out", display: { kind: "display", id: "2", label: "Ignored" } },
       { version: 5, outputDir: "/tmp/out", hideMenuBar: true, hideDock: false },
       { version: 4, outputDir: "/tmp/out", hideSystemUi: true, hideDock: false },
       { version: 4, outputDir: "/tmp/out", hideSystemUi: "bad", hideMenuBar: true },
@@ -19,7 +24,7 @@ describe("matrix's independent recording source", () => {
     ].map(v => JSON.stringify(v)).concat("malformed", "null", "[]");
     for (const text of cases) {
       const parsed = parseSettings(text, "darwin")?.settings;
-      const expected = parsed ? { display: parsed.display, hideMenuBar: parsed.hideMenuBar,
+      const expected = parsed ? { display: displayPreferenceOf(parsed.source), hideMenuBar: parsed.hideMenuBar,
         hideDock: parsed.hideDock, hideDesktop: parsed.hideDesktop } : {};
       expect(matrixSourceSettings(text)).toEqual(expected);
     }

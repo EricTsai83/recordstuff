@@ -30,6 +30,9 @@ import type { RecorderHost, SessionCamera, SessionCapture } from "./recorder";
 import { FileWriteError } from "./file-writer";
 import { pipeLines } from "../lib/pipe-lines";
 
+/** A window recording hides none of the system's chrome (plan 103, D15). */
+const NO_SYSTEM_UI: SystemUiChoice = { menuBar: false, dock: false, desktop: false };
+
 export interface NativeCaptureHostOptions {
   /** The built native-host-process.js. */
   entryPath: string;
@@ -210,11 +213,13 @@ export class NativeCaptureHost implements RecorderHost {
       this.excluding = true;
       this.exclusions += 1;
     }
-    const systemUi = this.options.systemUi(display);
+    // Hiding the menu bar, the Dock and the desktop, and the crop their strips need, are the display's alone (plan 103, D15).
+    const systemUi = capture?.window ? { hide: NO_SYSTEM_UI } : this.options.systemUi(display);
     this.post({ type: "start", sessionId, quality, native: {
       displayId: Number(display), ...(displayPoint ? { displayPoint } : {}), recordingPath,
       ownPids: this.options.ownPids(), systemUi: systemUi.hide, ...(systemUi.crop ? { crop: systemUi.crop } : {}),
-      ...(capture?.systemAudio === false ? { systemAudio: false } : {}),
+      ...(capture?.window ? { window: { id: capture.window.id, pid: capture.window.pid } } : {}),
+      ...(capture?.systemAudio !== undefined ? { systemAudio: capture.systemAudio } : {}),
       ...(capture?.microphone ? { microphone: capture.microphone } : {}),
       ...(capture?.camera ? { camera: cameraChoice(capture.camera, display) } : {}),
       // The recorder's choice for the session (plan 087), read once when it began, so its controls match its file.

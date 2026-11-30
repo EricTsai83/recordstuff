@@ -2,6 +2,51 @@ import { translate as t, type Language } from "./i18n";
 
 export type DisplayPreference = { kind: "primary" } | { kind: "display"; id: string; label: string };
 export const DEFAULT_DISPLAY_PREFERENCE: DisplayPreference = { kind: "primary" };
+/**
+ * The app a window belongs to (plan 103, D5): its bundle ID on macOS, its executable's path on Windows, and its name as
+ * shown when it was chosen.
+ */
+export interface WindowApp { id: string; name: string }
+/**
+ * What a recording shows, as settings keep it (plan 103): a display, or a window remembered by its app and title. The
+ * window this run chose, by its id, lives only in main's source resolver (source-resolver.ts).
+ */
+export type RecordingSource = DisplayPreference | { kind: "window"; app: WindowApp; title: string };
+export const DEFAULT_RECORDING_SOURCE: RecordingSource = DEFAULT_DISPLAY_PREFERENCE;
+/** Bounds a hand-edited file: longer than any app's id, path or window title in practice. */
+const MAX_SOURCE_TEXT = 1024;
+function isSourceText(value: unknown, empty: boolean): value is string {
+  return typeof value === "string" && value.length <= MAX_SOURCE_TEXT && (empty || value.length > 0);
+}
+export function isRecordingSource(value: unknown): value is RecordingSource {
+  if (isDisplayPreference(value)) return true;
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  const app = v["app"] as Record<string, unknown> | null | undefined;
+  return v["kind"] === "window" && typeof app === "object" && app !== null && isSourceText(app["id"], false)
+    && isSourceText(app["name"], true) && isSourceText(v["title"], true);
+}
+/**
+ * A window on screen as the engine lists it (plan 103, step 3), front to back: the picker finds the one under the
+ * pointer by `frame` and `order`, and the source resolver matches a remembered window by `app.id` and `title`. Only
+ * windows on screen are listed; a minimized one is not (D18).
+ */
+export interface WindowInfo {
+  /** CGWindowID on macOS, the HWND on Windows. */
+  id: number;
+  /** The owning process. */
+  pid: number;
+  app: WindowApp & { path: string };
+  title: string;
+  /** In the desktop's logical coordinates. */
+  frame: { x: number; y: number; width: number; height: number };
+  /** 0 is frontmost. */
+  order: number;
+}
+/** The display a display-based choice (the picker, the camera's position, the preview) reads: a window's is the primary until it is resolved. */
+export function displayPreferenceOf(source: RecordingSource): DisplayPreference {
+  return source.kind === "window" ? DEFAULT_DISPLAY_PREFERENCE : source;
+}
 export interface DisplayInfo {
   id: string;
   label: string;
