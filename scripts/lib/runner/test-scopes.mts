@@ -89,6 +89,12 @@ export const TEST_SCOPES: readonly TestScope[] = [
     ui: [{ file: "countdown.spec.ts" }],
   },
   {
+    name: "picker",
+    covers: "the window picker of plan 103: its overlays, page, hit-testing, state machine and words",
+    unit: ["src/shared/picker.test.ts", "src/renderer/picker/", "src/main/recording/window-picker.test.ts", "src/preload/channels.test.ts"],
+    ui: [{ file: "picker.spec.ts" }],
+  },
+  {
     name: "shortcut",
     covers: "the recording shortcut: its editor, registration, refusals and entry, and the Keyboard Shortcuts tab with its catalog",
     unit: [`${PAGE}settings-shortcut-`, `${PAGE}settings.test.ts`, `${PAGE}settings-close.test.ts`, `${PAGE}settings-tab-memory.test.ts`, "src/main/shortcuts/", "src/shared/hotkey.test.ts",

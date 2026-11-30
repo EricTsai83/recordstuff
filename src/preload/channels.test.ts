@@ -3,6 +3,7 @@ import { COUNTDOWN_VALUE_CHANNEL } from "../shared/countdown";
 import { SETTINGS_CHANNELS } from "../shared/settings-panel";
 import { VIDEO_CHANNELS } from "../shared/video-player";
 import { CAMERA_PREVIEW_PORT_CHANNEL } from "../shared/camera-preview";
+import { PICKER_CANCEL_CHANNEL, PICKER_PICK_CHANNEL, PICKER_READY_CHANNEL, PICKER_SHOW_CHANNEL } from "../shared/picker";
 
 /** Each sandboxed preload spells its channels out; these pin them to the constants main uses. */
 const electron = vi.hoisted(() => ({ used: new Set<string>(), exposed: {} as Record<string, any>,
@@ -11,6 +12,7 @@ vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: (key: string, api: unknown) => { electron.exposed[key] = api; } },
   ipcRenderer: {
     invoke: async (channel: string) => { electron.used.add(channel); },
+    send: (channel: string) => { electron.used.add(channel); },
     on: (channel: string, listener: (event: { ports: unknown[] }) => void) => { electron.used.add(channel); electron.listeners.set(channel, listener); },
     removeListener: (channel: string) => { electron.used.add(channel); },
   },
@@ -65,4 +67,14 @@ it("camera preview preload passes the port main sends on its channel into the pa
   electron.listeners.get(CAMERA_PREVIEW_PORT_CHANNEL)?.({ ports: [port] });
   expect(posted).toEqual([[CAMERA_PREVIEW_PORT_CHANNEL, "*", [port]]]);
   vi.unstubAllGlobals();
+});
+
+it("picker preload uses exactly the picker's channels (plan 103, step 3)", async () => {
+  await import("./picker");
+  const bridge = electron.exposed.picker;
+  bridge.onShow(() => {})();
+  bridge.pick(4321);
+  bridge.cancel();
+  bridge.ready();
+  expect([...electron.used].sort()).toEqual([PICKER_CANCEL_CHANNEL, PICKER_PICK_CHANNEL, PICKER_READY_CHANNEL, PICKER_SHOW_CHANNEL].sort());
 });

@@ -1,0 +1,44 @@
+/*
+ * The window picker (plan 103, step 3, D3): over the person's own screen, so nothing but the outline of the window
+ * under the pointer and its label is drawn; the rest stays clear. Colours, type and radii are the app's (ui.css).
+ */
+:root,
+html,
+body,
+#root {
+  background: transparent;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.picker-outline {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--recording);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.picker-label {
+  position: absolute;
+  max-width: min(28rem, calc(100% - 1rem));
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.picker-label .picker-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-label .picker-hint {
+  color: var(--muted-foreground);
+}

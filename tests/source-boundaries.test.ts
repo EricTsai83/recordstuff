@@ -34,6 +34,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   "renderer/components": ["renderer/lib"],
   "renderer/player": ["renderer/components", "renderer/lib", "shared"],
   "renderer/countdown": RENDERER_SHARED,
+  "renderer/picker": ["renderer/lib", "shared"],
   "renderer/settings": RENDERER_SHARED,
   "renderer/video": RENDERER_SHARED,
   // Plan 075 step 2's preview page, a measurement harness behind a development switch.
