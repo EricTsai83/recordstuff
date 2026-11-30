@@ -34,4 +34,4 @@
 
 沒標「必做」的 skill 只在條件成立時使用；計畫可以要求更多。使用方式是讀該 skill 的 `SKILL.md` 並照做：代理不會自動載入這些 skill，何時使用由本表決定。儲存庫自己的 skill（例如 [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md)）維持各自的觸發條件。
 
-每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄）。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。
+每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄），寫在 [PR 範本](../.github/pull_request_template.md)的各段中；PR evidence workflow 會在每個 pull request 上檢查（維護者 2026-12-01 的決定）：上表每個階段寫 `used` 或 `skipped — <理由>`、最終版本上跑過的檢查、桌面或實機回合是否在最後一個審查修正之後才跑，以及哪些沒有驗證。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。
