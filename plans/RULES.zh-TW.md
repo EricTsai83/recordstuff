@@ -30,7 +30,7 @@
 | 實作與審查 | 實作加審查 skill，例如 [`claude-implement-with-gpt6-1-sol-review`](../.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md) | 每個實作步驟。 |
 |  | [`interrogate`](../.agents/skills/interrogate/SKILL.md) | 碰到高風險的部分（擷取、協定、檔案生命週期）時由代理判斷執行。 |
 |  | [`council`](../.agents/skills/council/SKILL.md) | 只在維護者或計畫要求時使用；代理可以提議。 |
-| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 從 plan 103 起，每個可驗證的步驟一個 pull request，盯到 CI 通過；中低風險的 PR 由 agent 自行合併，高風險的先請維護者同意（[AGENTS.md](../AGENTS.md#plans-skills-and-delivery)，2026-12-01）。 |
+| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 從 plan 103 起，每個可驗證的步驟一個 pull request，盯到 CI 通過；中低風險的 PR 由 agent 自行合併，高風險的先請維護者同意；一次只合併一個、只合併到 CI 通過的 `main` 上，合併後盯到 `main` 那次 CI 跑完（[AGENTS.md](../AGENTS.md#plans-skills-and-delivery)，2026-12-01）。 |
 
 沒標「必做」的 skill 只在條件成立時使用；計畫可以要求更多。使用方式是讀該 skill 的 `SKILL.md` 並照做：代理不會自動載入這些 skill，何時使用由本表決定。儲存庫自己的 skill（例如 [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md)）維持各自的觸發條件。
 

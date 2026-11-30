@@ -30,7 +30,7 @@ Added on 2026-11-29 at the maintainer's request. A plan is written when [AGENTS.
 | Implement and review | an implement-with-review skill, such as [`claude-implement-with-gpt6-1-sol-review`](../.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md) | Every implementation step. |
 |  | [`interrogate`](../.agents/skills/interrogate/SKILL.md) | At the agent's judgment for a high-risk boundary (capture, the protocol, the file lifecycle). |
 |  | [`council`](../.agents/skills/council/SKILL.md) | Only when the maintainer or the plan asks; the agent may propose it. |
-| Deliver | [`file-pr`](../.agents/skills/file-pr/SKILL.md), then [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | From plan 103 on, one pull request per verifiable step, watched until CI passes; the agent merges a low- or medium-risk PR itself and asks the maintainer for a high-risk one ([AGENTS.md](../AGENTS.md#plans-skills-and-delivery), 2026-12-01). |
+| Deliver | [`file-pr`](../.agents/skills/file-pr/SKILL.md), then [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | From plan 103 on, one pull request per verifiable step, watched until CI passes; the agent merges a low- or medium-risk PR itself and asks the maintainer for a high-risk one, one at a time and only onto a green `main`, then follows `main`'s run for the merge to the end ([AGENTS.md](../AGENTS.md#plans-skills-and-delivery), 2026-12-01). |
 
 Skills not marked required are used only when their condition holds; a plan may require more. Use a skill by reading its `SKILL.md` and following it: agents do not load these automatically, so this table decides when they apply. The repository's own skills, such as [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md), keep their own triggers.
 
