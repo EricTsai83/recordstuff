@@ -151,7 +151,8 @@ async function main(): Promise<number> {
 
   /** One case: its settings saved over the user's, a launch, a recording of `seconds` by the shortcut, the save, a quit. */
   const record = async (name: string, patch: (settings: Record<string, unknown>) => Record<string, unknown>, seconds: number): Promise<Recorded> => {
-    writeAppSettings(patch({ ...original, countdown: 0, display: { kind: "primary" } }));
+    // The primary display both as version 6 keeps it (`source`, plan 103) and as a file version 5 still on disk does.
+    writeAppSettings(patch({ ...original, countdown: 0, source: { kind: "primary" }, display: { kind: "primary" } }));
     const from = log.end();
     launchIssued = true;
     await command("open", ["-a", BUNDLE], AbortSignal.timeout(15_000));

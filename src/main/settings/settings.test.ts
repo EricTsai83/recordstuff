@@ -66,7 +66,8 @@ describe("SettingsStore", () => {
     expect(await fs.readdir(dir)).toEqual(["settings.json"]);
   });
 
-  it.each([1, 2, 3])("resets v%i at startup, keeps the original, and does not repeat after restart", async version => {
+  // Version 4 joined them when version 6 came (the maintainer's decision, 2026-11-30): only the format before the current one is read.
+  it.each([1, 2, 3, 4])("resets v%i at startup, keeps the original, and does not repeat after restart", async version => {
     const original = JSON.stringify({ version, outputDir: "/old-recordings", quality: DEFAULT_QUALITY });
     await fs.writeFile(filePath, original);
     const first = store();
@@ -166,7 +167,8 @@ describe("SettingsStore", () => {
       hotkey: DEFAULT_HOTKEY,
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
-      display: { kind: "primary" },
+      source: { kind: "primary" },
+      appAudioOnly: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().outputDir).toBe("/Volumes/External/Recordings");
@@ -275,7 +277,8 @@ describe("quality settings", () => {
       hotkey: DEFAULT_HOTKEY,
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
-      display: { kind: "primary" },
+      source: { kind: "primary" },
+      appAudioOnly: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     const second = store();
@@ -295,7 +298,8 @@ describe("quality settings", () => {
       hotkey: DEFAULT_HOTKEY,
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
-      display: { kind: "primary" },
+      source: { kind: "primary" },
+      appAudioOnly: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
   });
@@ -349,7 +353,8 @@ describe("quality settings", () => {
       hotkey: DEFAULT_HOTKEY,
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
-      display: { kind: "primary" },
+      source: { kind: "primary" },
+      appAudioOnly: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
@@ -375,7 +380,7 @@ describe("quality settings", () => {
 
 describe("parseSettings", () => {
   it("only accepts the current version with an absolute outputDir", () => {
-    for (const version of [1, 2, 3, SETTINGS_VERSION + 1])
+    for (const version of [1, 2, 3, 4, SETTINGS_VERSION + 1])
       expect(parseSettings(JSON.stringify({ ...defaultSettings("/a"), version }))).toBeUndefined();
     expect(parseSettings(JSON.stringify(defaultSettings("/a")))).toEqual({ settings: defaultSettings("/a"), warnings: [] });
     for (const text of ["null", "[]", JSON.stringify({ version: SETTINGS_VERSION, outputDir: "" })])
@@ -449,7 +454,8 @@ describe("hotkey settings (plan 016)", () => {
       hotkey: custom,
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
-      display: { kind: "primary" },
+      source: { kind: "primary" },
+      appAudioOnly: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().hotkey).toEqual(custom);
@@ -566,17 +572,75 @@ describe("display preference storage", () => {
     const display = { kind: "display", id: "999", label: "" } as const;
     await settings.setDisplay(display); await settings.setNotifications(false);
     expect(store().display).toEqual(display);
+    expect(store().source).toEqual(display);
     await settings.setDisplay({ kind: "primary" }); expect(store().display).toEqual({ kind: "primary" });
   });
-  it("defaults missing display in the current format", () => {
-    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT }))?.settings.display).toEqual({ kind: "primary" });
+  it("defaults a missing source in the current format", () => {
+    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT }))?.settings.source).toEqual({ kind: "primary" });
   });
   it("warns about invalid data and rejects invalid saves", async () => {
-    const result = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, display: { kind: "display", id: "-1", label: "bad" } }));
-    expect(result?.settings.display).toEqual({ kind: "primary" });
-    expect(result?.warnings).toContain("display is invalid: using primary display");
+    const result = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { kind: "display", id: "-1", label: "bad" } }));
+    expect(result?.settings.source).toEqual({ kind: "primary" });
+    expect(result?.warnings).toContain("source is invalid: using primary display");
     const settings = store(); await expect(settings.setDisplay({ kind: "display", id: "", label: "" })).rejects.toThrow();
     expect(settings.display).toEqual({ kind: "primary" });
+  });
+});
+
+describe("recording source (plan 103)", () => {
+  const chrome = { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec — Docs" } as const;
+
+  it("round-trips a remembered window, whose display reads as the primary, and a display chosen after it replaces it", async () => {
+    const settings = store();
+    await settings.setSource(chrome);
+    expect(store().source).toEqual(chrome);
+    expect(store().display).toEqual({ kind: "primary" });
+    await settings.setDisplay({ kind: "display", id: "2", label: "BenQ" });
+    expect(store().source).toEqual({ kind: "display", id: "2", label: "BenQ" });
+  });
+
+  it("refuses a window without its app's id, and writes back only the source's own fields", async () => {
+    const settings = store();
+    await expect(settings.setSource({ kind: "window", app: { id: "", name: "x" }, title: "t" })).rejects.toThrow("invalid recording source");
+    const parsed = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { ...chrome, app: { ...chrome.app, extra: 1 }, id: "9" } }));
+    expect(parsed?.settings.source).toEqual(chrome);
+    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { ...chrome, title: 5 } }))?.warnings)
+      .toContain("source is invalid: using primary display");
+  });
+
+  it.each([[5]])("reads version %i's display as the source, without a warning", (version) => {
+    const display = { kind: "display", id: "7", label: "LG" };
+    expect(parseSettings(JSON.stringify({ version, outputDir: DEFAULT, quality: DEFAULT_QUALITY, hotkey: DEFAULT_HOTKEY, display })))
+      .toMatchObject({ settings: { version: SETTINGS_VERSION, source: display }, warnings: [] });
+    expect(parseSettings(JSON.stringify({ version, outputDir: DEFAULT }))?.settings.source).toEqual({ kind: "primary" });
+    expect(parseSettings(JSON.stringify({ version, outputDir: DEFAULT, display: { kind: "display", id: "x", label: "" } }))?.warnings)
+      .toContain("display is invalid: using primary display");
+  });
+
+  it("ignores a display field in the current version, which keeps only the source", () => {
+    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, display: { kind: "display", id: "7", label: "LG" } }))?.settings.source)
+      .toEqual({ kind: "primary" });
+  });
+
+  it("migrates a version 5 file on disk without the reset, writing version 6 with the source and no display at the next save", async () => {
+    const display = { kind: "display", id: "7", label: "LG" };
+    const { source: _source, appAudioOnly: _app, ...v5 } = { ...defaultSettings("/old"), version: 5, display, countdown: 5 };
+    await fs.writeFile(filePath, JSON.stringify(v5));
+    const settings = store();
+    expect(settings.display).toEqual(display);
+    await settings.setNotifications(false);
+    const written = JSON.parse(await fs.readFile(filePath, "utf8"));
+    expect(written).toMatchObject({ version: 6, outputDir: "/old", source: display, appAudioOnly: false, countdown: 5, notifications: false });
+    expect(written).not.toHaveProperty("display");
+    expect(await fs.readdir(dir)).toEqual(["settings.json"]);
+  });
+
+  it("keeps App audio only off by default and round-trips it", async () => {
+    expect(store().appAudioOnly).toBe(false);
+    await store().setAppAudioOnly(true);
+    expect(store().appAudioOnly).toBe(true);
+    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, appAudioOnly: "yes" }))?.warnings)
+      .toContain("appAudioOnly is not a boolean: using off");
   });
 });
 
@@ -766,29 +830,6 @@ describe("hide menu bar, Dock and desktop (plan 076, D6; plan 099)", () => {
   it("reads a file written before the fields existed as all shown, silently, so an update records what it did before", () => {
     expect(parseSettings(JSON.stringify(current))).toMatchObject({ settings: shown, warnings: [] });
     expect(new SettingsStore({ filePath: path.join(dir, "missing.json"), defaultOutputDir: DEFAULT }).systemUi).toEqual({ menuBar: false, dock: false, desktop: false });
-  });
-
-  it("reads version 4's one switch as all three, keeping the other fields", () => {
-    const v4 = { ...current, version: 4, language: "zh-TW", countdown: 5 };
-    expect(parseSettings(JSON.stringify({ ...v4, hideSystemUi: true }))).toMatchObject({
-      settings: { version: SETTINGS_VERSION, hideMenuBar: true, hideDock: true, hideDesktop: true, language: "zh-TW", countdown: 5 }, warnings: [] });
-    expect(parseSettings(JSON.stringify({ ...v4, hideSystemUi: false }))).toMatchObject({ settings: shown, warnings: [] });
-    expect(parseSettings(JSON.stringify(v4))).toMatchObject({ settings: shown, warnings: [] });
-    expect(parseSettings(JSON.stringify({ ...v4, hideSystemUi: "on" }))).toMatchObject({ settings: shown, warnings: ["hideSystemUi is not a boolean: using off"] });
-    // The old field is not written back.
-    expect(parseSettings(JSON.stringify({ ...v4, hideSystemUi: true }))!.settings).not.toHaveProperty("hideSystemUi");
-  });
-
-  it("migrates a version 4 file on disk without the reset, writing version 5 at the next save", async () => {
-    await fs.writeFile(filePath, JSON.stringify({ ...defaultSettings("/old"), version: 4, hideMenuBar: undefined, hideDock: undefined, hideDesktop: undefined, hideSystemUi: true }));
-    const settings = store();
-    expect(settings.systemUi).toEqual({ menuBar: true, dock: true, desktop: true });
-    expect(settings.outputDir).toBe("/old");
-    await settings.setHideDock(false);
-    const written = JSON.parse(await fs.readFile(filePath, "utf8"));
-    expect(written).toMatchObject({ version: 5, outputDir: "/old", hideMenuBar: true, hideDock: false, hideDesktop: true });
-    expect(written).not.toHaveProperty("hideSystemUi");
-    expect(await fs.readdir(dir)).toEqual(["settings.json"]);
   });
 
   it.each([["hideMenuBar"], ["hideDock"], ["hideDesktop"]])("reads a non-boolean %s as off with a warning", (key) => {

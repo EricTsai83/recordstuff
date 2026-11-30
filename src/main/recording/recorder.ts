@@ -12,7 +12,7 @@ import type { RecordingFailure } from "../../shared/recording-result";
 import type { DisplayFailure } from "../../shared/display";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { HostStartError, type HostErrorCode, type HostMessage, type MicrophoneChoice, type HealthSample } from "../../shared/protocol";
+import { HostStartError, type HostErrorCode, type HostMessage, type MicrophoneChoice, type HealthSample, type WindowChoice } from "../../shared/protocol";
 import { COUNTDOWN_TIMING, type CountdownSeconds } from "../../shared/countdown";
 import { describeCapture, type CaptureReport, type QualitySettings } from "../../shared/quality";
 import { isErrorCode, type ErrorCode, type RecordingState } from "../../shared/state";
@@ -42,14 +42,32 @@ export interface RecorderWriter {
 
 /** What one session captures besides the quality (plan 074); a snapshot taken when the session begins. */
 export interface SessionCapture {
-  /** False when the session records no system audio (plan 101); absent records it. */
-  systemAudio?: false;
+  /**
+   * False when the session records no system audio (plan 101); "app" when it records only `window`'s app (plan 103,
+   * D14); absent records all of it.
+   */
+  systemAudio?: false | "app";
+  /** The window the session records instead of a display (plan 103); absent records the display. */
+  window?: WindowChoice;
   /** Present only when the microphone is on. */
   microphone?: MicrophoneChoice;
   /** Present only when the camera is on (plan 075). */
   camera?: SessionCamera;
   /** Plan 087: the screen, each sound and the camera on tracks of their own; present only for an editable recording. */
   editable?: true;
+}
+
+/** A window as a session records it (plan 103): the engine's window and owner, and whether only that app's sound is taken. */
+export interface SessionWindow extends WindowChoice {
+  appAudioOnly: boolean;
+}
+
+/** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
+function sourceCapture(session: { systemAudio: boolean; window?: SessionWindow }): Pick<SessionCapture, "systemAudio" | "window"> {
+  const window = session.window;
+  // System audio off records none, whichever source (plan 101); only a window's app can be taken alone (D14).
+  const systemAudio = !session.systemAudio ? false as const : window?.appAudioOnly ? "app" as const : undefined;
+  return { ...(systemAudio === undefined ? {} : { systemAudio }), ...(window ? { window: { id: window.id, pid: window.pid } } : {}) };
 }
 
 /** The camera setting as a session reads it (plan 075): the device and the layout, whose position the host picks for the display. */
@@ -130,6 +148,11 @@ export interface RecorderDeps {
   countdownNotice?: () => string | undefined;
   /** Whether the session records the system's sound (plan 101), read once per session like quality; absent means on. */
   systemAudio?: () => boolean;
+  /**
+   * The window the session records (plan 103), as main's source resolver resolved it, with whether only its app's sound
+   * is recorded (D14); read once per session like quality. Absent, or undefined from it, records the display.
+   */
+  window?: () => SessionWindow | undefined;
   /** Read once per session like quality (plan 074); absent means off. */
   microphone?: () => SessionMicrophone;
   /** The same for the camera (plan 075); absent, or undefined from it, means off. */
@@ -182,7 +205,8 @@ type RecorderHealth = RecordingHealth;
 
 /** What cancelled an attempt before capture began (plan 040). A cancel is not a failure. */
 /** `preview`: a Live preview let go of (plan 075, D20), never recorded. */
-export type CancelReason = "toggle" | "menu" | "quit" | "sleep" | "preview";
+/** `windowUnavailable`: the window to record went or was minimized before the recording began (plan 103, D20). */
+export type CancelReason = "toggle" | "menu" | "quit" | "sleep" | "preview" | "windowUnavailable";
 
 /**
  * The session a terminal event belongs to (plan 029). A failure's cleanup can
@@ -289,6 +313,8 @@ interface Session {
   countdownNotice?: string;
   /** Whether the session records the system's sound (plan 101), a snapshot taken when the session was created. */
   systemAudio: boolean;
+  /** The window recorded instead of a display (plan 103), a snapshot taken with `systemAudio`. */
+  window?: SessionWindow;
   /** Microphone snapshot taken when the session was created (plan 074). */
   microphone: SessionMicrophone;
   /** The engine told that the microphone stopped while recording. */
@@ -1001,6 +1027,7 @@ export class Recorder {
       countdownSound: countdownSeconds > 0 && (this.deps.countdownSound?.() ?? false),
       ...(() => { const notice = countdownSeconds > 0 ? this.deps.countdownNotice?.() : undefined; return notice ? { countdownNotice: notice } : {}; })(),
       systemAudio: this.deps.systemAudio?.() ?? true,
+      ...(() => { const window = this.deps.window?.(); return window ? { window: { id: window.id, pid: window.pid, appAudioOnly: window.appAudioOnly } } : {}; })(),
       microphone: this.deps.microphone?.() ?? { enabled: false },
       ...(() => { const camera = this.deps.camera?.(); return camera ? { camera } : {}; })(),
       ...(this.deps.editable?.() ? { editable: true } : {}),
@@ -1087,7 +1114,7 @@ export class Recorder {
     }
     try {
       const { label: _label, ...microphone } = session.microphone;
-      const capture: SessionCapture = { ...(session.systemAudio ? {} : { systemAudio: false as const }), ...(microphone.enabled ? { microphone } : {}), ...(session.camera ? { camera: session.camera } : {}),
+      const capture: SessionCapture = { ...sourceCapture(session), ...(microphone.enabled ? { microphone } : {}), ...(session.camera ? { camera: session.camera } : {}),
         ...(session.editable ? { editable: true as const } : {}) };
       await this.deps.host.start(session.id, session.quality, session.writer?.recordingPath, Object.keys(capture).length ? capture : undefined);
     } catch (cause) {
@@ -1292,6 +1319,17 @@ export class Recorder {
         if (session.finalizing) return;
         if (this.acceptsMedia(session)) this.deps.log(`recorder: session ${session.id} camera resumed: ${message.detail}`);
         this.cameraStateChanged(session, "ready");
+        return;
+      case "sourceClosed":
+        // The recorded window closed (plan 103, D12): saved as the user's own stop would, never a failure.
+        this.deps.log(`recorder: session ${session.id} recorded window closed; stopping and saving: ${message.detail}`);
+        this.stop();
+        return;
+      case "windowUnavailable":
+        // Gone before the first picture (D20): the start did not happen, which is no failure and keeps no file.
+        if (session.finalizing || !BEFORE_CAPTURE[session.phase]) return;
+        this.deps.log(`recorder: session ${session.id} window unavailable: ${message.detail}`);
+        this.cancel(session, session.cancelOnPrepared ?? "windowUnavailable");
         return;
       case "stopped":
         if (session.finalizing) return;

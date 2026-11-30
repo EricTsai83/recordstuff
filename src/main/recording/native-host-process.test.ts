@@ -588,6 +588,71 @@ describe("NativeHost", () => {
     expect(fake.engine.prepare).toHaveBeenCalledWith(expect.objectContaining({ source, systemUi }));
   });
 
+  describe("a window main chose (plan 103)", () => {
+    const start = async (extra: Partial<NativeStart>, development?: DevelopmentCapture) => {
+      const port = new Port();
+      const fake = fakeEngine();
+      const logs: string[] = [];
+      new NativeHost(port, fake.factory, (line) => logs.push(line), undefined, development);
+      port.deliver({ type: "start", sessionId: "s1", quality: DEFAULT_QUALITY, native: { ...native, ...extra } });
+      await flush();
+      return { port, logs, ...fake };
+    };
+    const window = { id: 4321, pid: 777 };
+
+    it("records the window instead of the display or main's cut (D15), a development source still winning", async () => {
+      const { engine } = await start({ window, crop: { x: 0, y: 74, width: 3456, height: 2160 } });
+      expect(engine.probe).toHaveBeenCalledWith(1, undefined, { kind: "window", windowId: 4321 });
+      expect(engine.prepare).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: "window", windowId: 4321 } }));
+      const development = { kind: "area" as const, area: { x: 0, y: 0, width: 100, height: 100 } };
+      expect((await start({ window }, { source: development })).engine.prepare).toHaveBeenCalledWith(expect.objectContaining({ source: development }));
+    });
+
+    it("takes only the window's app's sound when asked (D14), with the microphone too, and none when System audio is off", async () => {
+      const audio = async (extra: Partial<NativeStart>) => ((await start({ window, ...extra })).engine.prepare.mock.calls[0]![0] as { audio?: unknown }).audio;
+      expect(await audio({ systemAudio: "app" })).toEqual({ system: "apps", pids: [777], microphone: false });
+      expect(await audio({ systemAudio: "app", microphone: { enabled: true, deviceId: "usb-mic" } })).toEqual({ system: "apps", pids: [777], microphone: true, microphoneId: "usb-mic" });
+      expect(await audio({ systemAudio: false })).toEqual({ system: "off", microphone: false });
+      expect(await audio({}), "absent records all of the system's sound").toBeUndefined();
+    });
+
+    it("tells main the recorded window closed, which it stops and saves for", async () => {
+      const { port, emit, logs } = await start({ window });
+      emit({ kind: "sourceClosed", detail: "the window is gone" } as never);
+      expect(port.sent.at(-1)).toEqual({ type: "sourceClosed", sessionId: "s1", detail: "the window is gone" });
+      expect(logs).toContain("capture: the recorded window closed (the window is gone)");
+    });
+
+    it("tells main the window was unavailable rather than failing, when prepare refuses it or the engine says so before recording (D20)", async () => {
+      const port = new Port();
+      const fake = fakeEngine();
+      fake.engine.prepare.mockRejectedValueOnce(new Error("window_unavailable|the window is minimized"));
+      new NativeHost(port, fake.factory, () => undefined);
+      port.deliver({ type: "start", sessionId: "s1", quality: DEFAULT_QUALITY, native: { ...native, window } });
+      await flush();
+      expect(port.sent.at(-1)).toEqual({ type: "windowUnavailable", sessionId: "s1", detail: "the window is minimized" });
+      expect(port.sent.some((message) => message.type === "error" || message.type === "prepared")).toBe(false);
+      const { port: later, emit } = await start({ window });
+      emit({ kind: "captureError", code: "window_unavailable", detail: "no picture in 5 s" } as never);
+      expect(later.sent.at(-1)).toEqual({ type: "windowUnavailable", sessionId: "s1", detail: "no picture in 5 s" });
+    });
+
+    it("tells main the window was unavailable when record refuses with it, before the engine's event arrives (review pass 1, F1)", async () => {
+      const { port, engine } = await start({ window });
+      engine.record.mockImplementationOnce(() => { throw new Error("window_unavailable|the window closed before recording"); });
+      port.deliver({ type: "record", sessionId: "s1" });
+      await flush();
+      expect(port.sent.at(-1)).toEqual({ type: "windowUnavailable", sessionId: "s1", detail: "the window closed before recording" });
+      expect(port.sent.some((message) => message.type === "error" || message.type === "started")).toBe(false);
+      // Any other refusal stays a start failure.
+      const other = await start({ window });
+      other.engine.record.mockImplementationOnce(() => { throw new Error("capture_start_failed|record called twice"); });
+      other.port.deliver({ type: "record", sessionId: "s1" });
+      await flush();
+      expect(other.port.sent.at(-1)).toEqual({ type: "error", sessionId: "s1", code: "capture_start_failed", detail: "record called twice" });
+    });
+  });
+
   it("prefers a development source over main's cut", async () => {
     const port = new Port();
     const fake = fakeEngine();

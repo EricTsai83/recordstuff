@@ -28,6 +28,15 @@ describe("isMainMessage", () => {
     expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, crop: { x: 0, y: 74, width: 0, height: 1890 } } })).toBe(false);
     expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, crop: { x: 0, y: 74.5, width: 3024, height: 1890 } } })).toBe(false);
     expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, editable: true } })).toBe(true);
+    // Plan 103: a window by its id and owner, and only its app's sound, which needs the window.
+    const window = { id: 4321, pid: 777 };
+    expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, window } })).toBe(true);
+    expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, window, systemAudio: "app" } })).toBe(true);
+    expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, window, systemAudio: false } })).toBe(true);
+    expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, systemAudio: "app" } })).toBe(false);
+    expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, window, systemAudio: true } })).toBe(false);
+    for (const bad of [{ id: 0, pid: 1 }, { id: 1.5, pid: 1 }, { id: 1 }, { id: 1, pid: -1 }, null])
+      expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, window: bad } }), JSON.stringify(bad)).toBe(false);
     // Plan 101: false records no system audio; absent records it, and nothing else is accepted.
     expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, systemAudio: false } })).toBe(true);
     expect(isMainMessage({ type: "start", sessionId: "a", quality: DEFAULT_QUALITY, native: { ...native, systemAudio: true } })).toBe(false);
@@ -130,6 +139,15 @@ describe("isMainMessage", () => {
 });
 
 describe("isHostMessage", () => {
+  it("accepts the recorded window's close and a window unavailable at the start, and refuses malformed ones (plan 103)", () => {
+    for (const type of ["sourceClosed", "windowUnavailable"]) {
+      expect(isHostMessage({ type, sessionId: "a", detail: "the window is gone" })).toBe(true);
+      expect(isHostMessage({ type, sessionId: "", detail: "x" })).toBe(false);
+      expect(isHostMessage({ type, sessionId: "a" })).toBe(false);
+    }
+    // Not one of the codes of an error: a window unavailable is no failure (D20).
+    expect(isHostMessage({ type: "error", sessionId: "a", code: "window_unavailable", detail: "x" })).toBe(false);
+  });
   it("accepts the microphone's refusal, its loss and the listed inputs, and refuses malformed ones (plan 074)", () => {
     expect(isHostMessage({ type: "error", sessionId: "a", code: "microphone_unavailable", detail: "microphone: there is no audio input" })).toBe(true);
     expect(isHostMessage({ type: "error", sessionId: "a", code: "camera_unavailable", detail: "camera: no camera is connected" })).toBe(true);

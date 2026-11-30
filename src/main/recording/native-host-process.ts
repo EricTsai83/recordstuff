@@ -129,6 +129,8 @@ export interface ParentPort {
 
 export { cameraPreviewOn, cameraPrototypeOn, PREVIEW_PORT_MESSAGE } from "../../shared/camera-preview";
 
+/** The engine's code for a window gone or showing no picture before the recording began (plan 103; core/mod.rs). */
+const WINDOW_UNAVAILABLE = "window_unavailable";
 const HOST_CODES: readonly string[] = ["permission_denied", "no_display", "no_audio_track", "microphone_unavailable", "camera_unavailable", "media_components_missing", "capture_start_failed", "capture_failed"];
 const WRITE_CODES: readonly string[] = ["disk_full", "output_write_failed"];
 
@@ -526,6 +528,8 @@ export class NativeHost {
       : undefined;
     const development = this.development.audio;
     if (development) return chosen ? { ...development, ...chosen } : development;
+    // Only the recorded window's app (plan 103, D14): the validator lets "app" through only with a window.
+    if (native.systemAudio === "app" && native.window) return { system: "apps", pids: [native.window.pid], ...(chosen ?? { microphone: false }) };
     const system = native.systemAudio === false ? "off" : "all";
     if (chosen) return { system, ...chosen };
     return system === "off" ? { system, microphone: false } : undefined;
@@ -552,9 +556,11 @@ export class NativeHost {
       await this.accessCheck;
       const began = this.now();
       // napi-rs reads an absent optional object as None and refuses null, so the point is left out on macOS.
-      // A development source wins; otherwise the display without the strips a hidden menu bar or Dock keeps (plan 099),
-      // which is the engine's area of it: the display's filter, cut by `sourceRect`, its size the cropped one.
-      const chosen = this.development.source ?? (native.crop ? { kind: "area" as const, area: native.crop } : undefined);
+      // A development source wins; then the window main chose (plan 103), which no crop applies to (D15); otherwise the
+      // display without the strips a hidden menu bar or Dock keeps (plan 099), which is the engine's area of it: the
+      // display's filter, cut by `sourceRect`, its size the cropped one.
+      const chosen: CaptureSource | undefined = this.development.source
+        ?? (native.window ? { kind: "window", windowId: native.window.id } : native.crop ? { kind: "area", area: native.crop } : undefined);
       const audio = this.audio(native);
       if (this.development.source || this.development.audio) this.log(`development capture: source ${JSON.stringify(chosen ?? "display")}, audio ${JSON.stringify(audio ?? "all")}`);
       if (native.editable) this.log("editable recording (plan 087): the screen, each sound and the camera on tracks of their own");
@@ -590,7 +596,8 @@ export class NativeHost {
       if (session.cancelled) this.send({ type: "stopped", sessionId, tracksStoppedAt: Date.now() });
       else {
         const { code, detail } = engineFailure(cause);
-        this.fail(sessionId, HOST_CODES.includes(code) ? code as HostErrorCode : "capture_start_failed", detail);
+        if (code === WINDOW_UNAVAILABLE) this.windowUnavailable(sessionId, detail);
+        else this.fail(sessionId, HOST_CODES.includes(code) ? code as HostErrorCode : "capture_start_failed", detail);
       }
       return;
     }
@@ -619,8 +626,11 @@ export class NativeHost {
       this.capture.record();
       this.log(`timing: record ${(this.now() - began).toFixed(1)} ms`);
     } catch (cause) {
-      const { detail } = engineFailure(cause);
-      this.fail(sessionId, "capture_start_failed", detail);
+      const { code, detail } = engineFailure(cause);
+      // The engine hands back a failure it recorded since `prepared` (Core::record): a window gone before the recording
+      // began is no failure (plan 103, D20), whether its event or this refusal reaches main first.
+      if (code === WINDOW_UNAVAILABLE) this.windowUnavailable(sessionId, detail);
+      else this.fail(sessionId, "capture_start_failed", detail);
       return;
     }
     session.phase = "recording";
@@ -756,8 +766,12 @@ export class NativeHost {
       this.previewPort?.postMessage({ type: "levels", system: event.system,
         ...(typeof event.microphone === "number" ? { microphone: event.microphone } : {}) });
     } else if (event.kind === "sourceClosed") {
-      // The window being recorded closed (plan 103, D12). Logged until step 2 carries it to main, which stops and saves.
+      // The window being recorded closed (plan 103, D12): main stops and saves.
       this.log(`capture: the recorded window closed (${event.detail ?? ""})`);
+      this.send({ type: "sourceClosed", sessionId: session.id, detail: event.detail ?? "the recorded window closed" });
+    } else if (event.kind === "captureError" && event.code === WINDOW_UNAVAILABLE) {
+      // Before the recording began (plan 103, D20): the window went before its first picture.
+      this.windowUnavailable(session.id, event.detail ?? "the window showed no picture");
     } else if (event.kind === "captureError") {
       const code = HOST_CODES.includes(event.code ?? "") ? event.code as HostErrorCode : "capture_failed";
       this.fail(session.id, code, event.detail ?? "capture ended");
@@ -767,6 +781,13 @@ export class NativeHost {
   private stopSnapshots(): void {
     if (this.snapshots !== undefined) clearInterval(this.snapshots);
     this.snapshots = undefined;
+  }
+
+  /** The start did not happen (plan 103, D20): no failure, so main cancels rather than reports it. */
+  private windowUnavailable(sessionId: string, detail: string): void {
+    if (this.lastSessionId === sessionId && this.snapshots !== undefined) this.logDiagnostics(sessionId, "cancelled");
+    this.log(`capture: the window to record is unavailable: ${detail}`);
+    this.send({ type: "windowUnavailable", sessionId, detail });
   }
 
   private fail(sessionId: string, code: HostErrorCode, detail: string): void {

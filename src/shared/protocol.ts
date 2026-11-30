@@ -83,14 +83,29 @@ export interface NativeStart {
    * on screen. Absent is all of it.
    */
   crop?: PixelRect;
-  /** False records no system audio (plan 101): the engine captures none, rather than a muted one; absent records it. */
-  systemAudio?: false;
+  /**
+   * The window to record instead of the display (plan 103), by its id (CGWindowID on macOS, HWND on Windows) and its
+   * owner's process id; absent records the display. Its picture is letterboxed into the size it started at, and `crop`
+   * and `systemUi` do not apply (D15).
+   */
+  window?: WindowChoice;
+  /**
+   * False records no system audio (plan 101): the engine captures none, rather than a muted one. "app" records only the
+   * sound of `window`'s process (plan 103, D14), and needs `window`. Absent records all of it.
+   */
+  systemAudio?: false | "app";
   /** Mix the microphone in (plan 074); absent is off. */
   microphone?: MicrophoneChoice;
   /** Compose the camera into the frames (plan 075); absent is off. */
   camera?: CameraChoice;
   /** Plan 087: record editable (the screen, each sound and the camera on tracks of their own; macOS); absent is off. */
   editable?: boolean;
+}
+
+/** A window to record (plan 103): its id where the engine listed it, and the process that owns it. */
+export interface WindowChoice {
+  id: number;
+  pid: number;
 }
 
 /**
@@ -190,6 +205,16 @@ export type HostMessage =
   | { type: "started"; sessionId: string }
   | { type: "stopped"; sessionId: string; tracksStoppedAt?: number }
   /**
+   * The window being recorded closed (plan 103, D12): main stops and saves as for its own stop. Told once, only while
+   * recording; never after a stop or a failure.
+   */
+  | { type: "sourceClosed"; sessionId: string; detail: string }
+  /**
+   * The window to record was gone, minimized or showed no picture before the recording began (plan 103, D20): the start
+   * did not happen, which is no failure. Instead of `error`; nothing was recorded.
+   */
+  | { type: "windowUnavailable"; sessionId: string; detail: string }
+  /**
    * After `stopped`: the file is finished. The engine finishes it after capture stopped, so a slow
    * volume's save is no part of the stop; a `writeError` instead says why it could not be.
    */
@@ -250,6 +275,11 @@ function isCameraChoice(value: unknown): value is CameraChoice {
   return inRange("width", 0, 1) && inRange("height", 0, 1) && inRange("rounding", 0, 1) && inRange("x", 0, 1) && inRange("y", 0, 1);
 }
 
+function isWindowChoice(value: unknown): value is WindowChoice {
+  return isRecord(value) && Number.isSafeInteger(value["id"]) && (value["id"] as number) > 0 &&
+    Number.isSafeInteger(value["pid"]) && (value["pid"] as number) > 0;
+}
+
 function isMicrophoneChoice(value: unknown): value is MicrophoneChoice {
   return isRecord(value) && typeof value["enabled"] === "boolean" && (value["deviceId"] === undefined || isNonEmptyString(value["deviceId"]));
 }
@@ -265,7 +295,8 @@ function isNativeStart(value: unknown): value is NativeStart {
     isNonEmptyString(value["recordingPath"]) &&
     Array.isArray(value["ownPids"]) && value["ownPids"].every((pid) => typeof pid === "number" && Number.isInteger(pid)) &&
     isSystemUiChoice(value["systemUi"]) && (value["crop"] === undefined || isPixelRect(value["crop"])) &&
-    (value["systemAudio"] === undefined || value["systemAudio"] === false) &&
+    (value["window"] === undefined || isWindowChoice(value["window"])) &&
+    (value["systemAudio"] === undefined || value["systemAudio"] === false || (value["systemAudio"] === "app" && value["window"] !== undefined)) &&
     (value["microphone"] === undefined || isMicrophoneChoice(value["microphone"])) &&
     (value["camera"] === undefined || isCameraChoice(value["camera"])) &&
     (value["editable"] === undefined || typeof value["editable"] === "boolean");
@@ -345,6 +376,8 @@ export function isHostMessage(value: unknown): value is HostMessage {
       return isNonEmptyString(value["sessionId"]) &&
         (ENGINE_WRITE_ERROR_CODES as readonly unknown[]).includes(value["code"]) &&
         typeof value["detail"] === "string";
+    case "sourceClosed":
+    case "windowUnavailable":
     case "microphoneLost":
     case "microphoneResumed":
     case "cameraLost":

@@ -631,6 +631,60 @@ describe("the microphone (plan 074)", () => {
     expect(ctx.recorder.audio).toMatchObject({ sessionId: "s1", system: false, microphone: { muted: false } });
   });
 
+  describe("a window (plan 103)", () => {
+    const window = { id: 4321, pid: 777, appAudioOnly: false };
+
+    it("asks the host for the window resolved when the session began, and for its app's sound alone only with System audio on", async () => {
+      for (const [systemAudio, appAudioOnly, expected] of [
+        [true, false, { window: { id: 4321, pid: 777 } }],
+        [true, true, { systemAudio: "app", window: { id: 4321, pid: 777 } }],
+        [false, true, { systemAudio: false, window: { id: 4321, pid: 777 } }],
+      ] as const) {
+        let current: typeof window | undefined = { ...window, appAudioOnly };
+        const ctx = setup({ deps: { systemAudio: () => systemAudio, window: () => current } });
+        ctx.recorder.toggle();
+        current = undefined;
+        await flush();
+        expect(ctx.host.capturedWith).toEqual([expected]);
+      }
+    });
+
+    it("stops and saves when the recorded window closes, never a failure (D12)", async () => {
+      const logs: string[] = [];
+      const ctx = setup({ log: (line) => logs.push(line), deps: { window: () => window } });
+      await startRecording(ctx);
+      ctx.host.emit({ type: "sourceClosed", sessionId: "other", detail: "another session's" });
+      expect(ctx.recorder.state.type).toBe("recording");
+      ctx.host.emit({ type: "sourceClosed", sessionId: "s1", detail: "the window is gone" });
+      expect(ctx.recorder.state.type).toBe("stopping");
+      expect(logs).toContainEqual(expect.stringContaining("recorded window closed; stopping and saving: the window is gone"));
+      ctx.host.emit({ type: "stopped", sessionId: "s1" });
+      await flush();
+      expect(ctx.events.find((event) => event.type === "saved")).toBeDefined();
+      expect(ctx.events.some((event) => event.type === "failed")).toBe(false);
+    });
+
+    it("cancels the start when the window is unavailable before recording, keeping no file and reporting no failure (D20)", async () => {
+      const ctx = setup({ deps: { window: () => window } });
+      ctx.recorder.toggle();
+      await flush();
+      ctx.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "the window is minimized" });
+      await flush();
+      expect(ctx.events).toContainEqual(expect.objectContaining({ type: "cancelled", reason: "windowUnavailable" }));
+      expect(ctx.events.some((event) => event.type === "failed" || event.type === "failureStatus")).toBe(false);
+      expect(ctx.host.recorded).toEqual([]);
+      expect(ctx.recorder.state).toEqual({ type: "idle" });
+    });
+
+    it("ignores a window unavailable once recording, which the engine never sends then", async () => {
+      const ctx = setup({ deps: { window: () => window } });
+      await startRecording(ctx);
+      ctx.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "late" });
+      await flush();
+      expect(ctx.recorder.state.type).toBe("recording");
+    });
+  });
+
   it("snapshots the choice when the session begins, passes it without its label and names the device in the log", async () => {
     const logs: string[] = [];
     let choice = { enabled: true, deviceId: "usb", label: "USB Microphone" };

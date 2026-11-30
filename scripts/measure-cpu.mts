@@ -86,7 +86,7 @@
  * Line Tools, a locked screen) and 130/143 when interrupted. macOS only; never shipped.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { APP_LOG_PATH, APP_SETTINGS_PATH, readAppSettings, writeAppSettings, runnerArgs } from "./lib/runner/runner-env.mts";
+import { APP_LOG_PATH, APP_SETTINGS_PATH, readAppSettings, writeAppSettings, restoredSettings, runnerArgs } from "./lib/runner/runner-env.mts";
 import { INTERRUPT_EXIT, electronPattern, escapeRegExp, pgrepPids, recordStuffPids, signalPids, command } from "./lib/runner/processes.mts";
 import fs from "node:fs";
 import os from "node:os";
@@ -276,7 +276,7 @@ async function sendKeys(accelerator: string): Promise<void> {
  * values once no process can write them again; anything else the app saved meanwhile is kept. The
  * display is the primary one because the material opens there.
  */
-const SEEDED_KEYS = ["countdown", "display", "quality", "camera", "cameraDevice", "studioPreview", "editableRecording"] as const;
+const SEEDED_KEYS = ["countdown", "source", "display", "quality", "camera", "cameraDevice", "studioPreview", "editableRecording"] as const;
 let originalSettings: Buffer | undefined;
 let seeded = false;
 const readSettings = (): Record<string, unknown> => readAppSettings(SETTINGS_PATH) ?? {};
@@ -296,18 +296,15 @@ function seed(frameRate: 30 | 60): void {
   const studioSettings = studio ? { studioPreview: { rate: shownRate, view: shownView } } : {};
   // Plain recordings unless `--editable` (plan 100 step 4): an editable one's Video is prepared after it is saved, which
   // B would otherwise measure as idle.
-  writeSettings({ ...current, countdown: 0, display: { kind: "primary" }, quality, ...cameraSettings, ...studioSettings, editableRecording: editable });
+  // The primary display as version 6 keeps it (`source`, plan 103) and as a version 5 file still on disk does.
+  writeSettings({ ...current, countdown: 0, source: { kind: "primary" }, display: { kind: "primary" }, quality, ...cameraSettings, ...studioSettings, editableRecording: editable });
   seeded = true;
 }
 function restoreSettings(): string | undefined {
   if (!seeded || !originalSettings?.length) return undefined;
   if (running() !== undefined) return "RecordStuff is still running, so it could write the seeded values again";
   const original = JSON.parse(originalSettings.toString("utf8")) as Record<string, unknown>;
-  const next = readSettings();
-  for (const key of SEEDED_KEYS) {
-    if (key in original) next[key] = original[key]; else delete next[key];
-  }
-  writeSettings(next);
+  writeSettings(restoredSettings(original, readSettings(), SEEDED_KEYS));
   seeded = false;
   return undefined;
 }

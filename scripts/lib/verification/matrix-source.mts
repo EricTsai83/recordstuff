@@ -13,10 +13,11 @@ export function matrixSourceSettings(text: string): Record<string, unknown> {
   try { value = JSON.parse(text); } catch { return {}; }
   if (!value || typeof value !== "object") return {};
   const v = value as Record<string, unknown>;
-  if ((v["version"] !== 5 && v["version"] !== 4) || typeof v["outputDir"] !== "string"
+  if ((v["version"] !== 6 && v["version"] !== 5) || typeof v["outputDir"] !== "string"
     || !path.isAbsolute(v["outputDir"])) return {};
-  const hide = (key: string): boolean => (v["version"] === 4 ? v["hideSystemUi"] : v[key]) === true;
-  const d = v["display"] as { kind?: string; id?: string; label?: string } | null | undefined;
+  const hide = (key: string): boolean => v[key] === true;
+  // Version 6 keeps the recording's `source` (plan 103), a window's display being the primary until it is resolved.
+  const d = v[v["version"] === 6 ? "source" : "display"] as { kind?: string; id?: string; label?: string } | null | undefined;
   const validDisplay = d?.kind === "primary" || (d?.kind === "display" && typeof d.id === "string"
     && /^(0|[1-9]\d*)$/.test(d.id) && Number.isSafeInteger(Number(d.id)) && typeof d.label === "string");
   return { display: validDisplay ? d : { kind: "primary" },

@@ -1,5 +1,5 @@
 /**
- * Persistent preferences: output folder, recording display, hiding the menu bar, Dock and desktop from it, quality, countdown
+ * Persistent preferences: output folder, what recordings show (a display or a window), hiding the menu bar, Dock and desktop from it, quality, countdown
  * and its tick, shortcut, the menu bar icon's left click, notifications, update
  * checks, language and appearance, the recordings' file name pattern and the Recordings tab's layout.
  * See docs/system-design/desktop.md for the schema and reset rules.
@@ -10,8 +10,8 @@
  * `.2`… when that name is taken) before the first write, so a later save never
  * replaces the user's choices with defaults.
  *
- * Only the current format is read, and version 4, whose one Hide menu bar and
- * Dock switch becomes the three of plan 099. An older numeric version starts with all
+ * Only the current format and the one before it are read (the maintainer's decision, 2026-11-30; decisions.md): version
+ * 5's `display` becomes the recording's `source` (plan 103). An older numeric version starts with all
  * defaults and is rewritten once at startup, keeping the original under
  * `.reset-backup`. Failed writes retain the original and retry on launch or
  * the next save. Newer formats are never overwritten.
@@ -19,7 +19,8 @@
  */
 import { isAppearance, isLibraryLayout, isTrayClick, type Appearance, type LibraryLayout, type TrayClick } from "../../shared/appearance";
 import { DEFAULT_FILE_NAME_TEMPLATE, canonicalFileNameTemplate } from "../../shared/file-name";
-import { DEFAULT_DISPLAY_PREFERENCE, isDisplayPreference, type DisplayPreference } from "../../shared/display";
+import { DEFAULT_DISPLAY_PREFERENCE, DEFAULT_RECORDING_SOURCE, displayPreferenceOf, isDisplayPreference, isRecordingSource,
+  type DisplayPreference, type RecordingSource } from "../../shared/display";
 import { DEFAULT_CAMERA_LAYOUT, copyCameraLayout, isCameraLayout, isCameraPosition, isDisplayKey, withPosition, type CameraLayout, type CameraPosition } from "../../shared/camera-layout";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,9 +37,9 @@ import { writeFileAtomic } from "../lib/atomic-file";
 import { SerialQueue } from "../lib/serial-queue";
 import { errnoCode } from "../lib/errors";
 
-export const SETTINGS_VERSION = 5;
-/** Plan 099: read as version 5, its `hideSystemUi` becoming the three switches. */
-const MIGRATED_VERSION = 4;
+export const SETTINGS_VERSION = 6;
+/** Plan 103: read as the current version, its `display` becoming the recording's `source`. */
+const DISPLAY_VERSION = 5;
 /** Names tried for keeping an unusable file aside: `.unreadable`, then `.unreadable.1` and on. */
 export const KEPT_UNUSABLE_NAMES = 100;
 
@@ -65,7 +66,16 @@ export interface Settings {
   updates: { enabled: boolean; lastAttempt: number; notifiedVersion?: string };
   /** Whether the app sends any notification at all; the OS permission is separate. */
   notifications: boolean;
-  display: DisplayPreference;
+  /**
+   * What recordings show (plan 103): a display, or a window remembered by its app and title. Version 5 and earlier kept
+   * the display alone, as `display`.
+   */
+  source: RecordingSource;
+  /**
+   * A window recording takes only its app's sound (plan 103, D14) rather than the whole system's; off by default, and
+   * nothing to a display recording. System audio off still records none.
+   */
+  appAudioOnly: boolean;
   /**
    * Whether macOS recordings leave out the menu bar and its status items, the Dock, and desktop icons and widgets: one
    * switch each (plan 099, D1; one switch for all three in plan 076's D6). A hidden menu bar or Dock that keeps a strip
@@ -170,7 +180,9 @@ export function defaultSettings(outputDir: string): Settings {
     hotkey: DEFAULT_HOTKEY,
     updates: { enabled: true, lastAttempt: 0 },
     notifications: true,
-    display: DEFAULT_DISPLAY_PREFERENCE,
+    source: DEFAULT_RECORDING_SOURCE,
+    // Off: the whole system's sound, as a display recording has; the app alone is a choice (plan 103, D14).
+    appAudioOnly: false,
     // Off: an update must not change what existing recordings show, and what is on screen is what users expect.
     hideMenuBar: false,
     hideDock: false,
@@ -226,7 +238,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const record = parsed as Record<string, unknown>;
   const version = record["version"];
-  if (version !== SETTINGS_VERSION && version !== MIGRATED_VERSION) return undefined;
+  if (version !== SETTINGS_VERSION && version !== DISPLAY_VERSION) return undefined;
   const outputDir = record["outputDir"];
   if (typeof outputDir !== "string" || outputDir.length === 0 || !path.isAbsolute(outputDir)) {
     return undefined;
@@ -270,13 +282,11 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   };
   const notifiedVersion = field<string | undefined>("notifiedVersion", isNotifiedVersion, undefined, "updates.notifiedVersion is invalid: announcing the next newer version", u);
   const notifications = field("notifications", isBoolean, defaults.notifications, `notifications is not a boolean: using ${defaults.notifications ? "on" : "off"}`);
-  const display = field("display", isDisplayPreference, DEFAULT_DISPLAY_PREFERENCE, "display is invalid: using primary display");
-  // Version 4 had one switch for all three (plan 099): on or off, each of them follows it.
-  if (version === MIGRATED_VERSION) {
-    const hidden = record["hideSystemUi"];
-    if (hidden !== undefined && !isBoolean(hidden)) warnings.push("hideSystemUi is not a boolean: using off");
-    for (const key of ["hideMenuBar", "hideDock", "hideDesktop"]) record[key] = isBoolean(hidden) ? hidden : undefined;
-  }
+  // Version 5 kept only a display, as `display` (plan 103): the same choice, now the source. `display` is not written back.
+  const source: RecordingSource = version === SETTINGS_VERSION
+    ? field("source", isRecordingSource, DEFAULT_RECORDING_SOURCE, "source is invalid: using primary display")
+    : field("display", isDisplayPreference, DEFAULT_DISPLAY_PREFERENCE, "display is invalid: using primary display");
+  const appAudioOnly = field("appAudioOnly", isBoolean, defaults.appAudioOnly, `appAudioOnly is not a boolean: using ${defaults.appAudioOnly ? "on" : "off"}`);
   const hideMenuBar = field("hideMenuBar", isBoolean, defaults.hideMenuBar, `hideMenuBar is not a boolean: using ${defaults.hideMenuBar ? "on" : "off"}`);
   const hideDock = field("hideDock", isBoolean, defaults.hideDock, `hideDock is not a boolean: using ${defaults.hideDock ? "on" : "off"}`);
   const hideDesktop = field("hideDesktop", isBoolean, defaults.hideDesktop, `hideDesktop is not a boolean: using ${defaults.hideDesktop ? "on" : "off"}`);
@@ -312,13 +322,19 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const libraryShown = field<string | null | undefined>("libraryShown", isShown, undefined, "libraryShown is invalid: showing every recording");
   // Absent in every file written before the guide: done, so only a new install, which has no file, sees it.
   const onboardingDone = field("onboardingDone", isBoolean, true, "onboardingDone is not a boolean: the guide stays closed");
-  return { settings: { appearance, display, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
+  return { settings: { appearance, source: copySource(source), appAudioOnly, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
     updates: notifiedVersion === undefined ? updates : { ...updates, notifiedVersion }, notifications, countdown, countdownSound,
     systemAudio, microphone, ...(microphoneDevice === undefined ? {} : { microphoneDevice: { id: microphoneDevice.id, label: microphoneDevice.label } }),
     audioVolume: { system: audioVolume.system, microphone: audioVolume.microphone },
     camera, cameraLayout: copyCameraLayout(cameraLayout), ...(cameraDevice === undefined ? {} : { cameraDevice: { id: cameraDevice.id, label: cameraDevice.label } }),
     studioPreview: { rate: studioPreview.rate, view: studioPreview.view }, trayClick,
     fileNameTemplate, libraryLayout, libraryPreviewSound, libraryFavorites, ...(libraryShown === undefined ? {} : { libraryShown }), onboardingDone }, warnings };
+}
+
+/** A copy with only the source's own fields, so a hand-edited file's extras are not written back. */
+function copySource(source: RecordingSource): RecordingSource {
+  if (source.kind === "window") return { kind: "window", app: { id: source.app.id, name: source.app.name }, title: source.title };
+  return source.kind === "display" ? { kind: "display", id: source.id, label: source.label } : { kind: "primary" };
 }
 
 export class SettingsStore {
@@ -349,12 +365,28 @@ export class SettingsStore {
     if (this.resetPending) await this.save(current => current);
   }
 
-  get display(): DisplayPreference { return { ...this.settings.display }; }
+  get source(): RecordingSource { return copySource(this.settings.source); }
 
+  /** Main's source resolver saves a window chosen in the picker or the Studio (plan 103, steps 3 and 4). */
+  setSource(source: RecordingSource): Promise<void> {
+    if (!isRecordingSource(source)) return Promise.reject(new Error("invalid recording source"));
+    const snapshot = copySource(source);
+    return this.save((current) => ({ ...current, source: snapshot }));
+  }
+
+  /** The display the display-based choices read (displayPreferenceOf): the primary while a window is the source. */
+  get display(): DisplayPreference { return { ...displayPreferenceOf(this.settings.source) }; }
+
+  /** Choosing a display makes it the source, replacing a remembered window. */
   setDisplay(display: DisplayPreference): Promise<void> {
     if (!isDisplayPreference(display)) return Promise.reject(new Error("invalid display preference"));
-    const snapshot = { ...display };
-    return this.save((current) => ({ ...current, display: snapshot }));
+    return this.setSource(display);
+  }
+
+  get appAudioOnly(): boolean { return this.settings.appAudioOnly; }
+
+  setAppAudioOnly(enabled: boolean): Promise<void> {
+    return this.setSwitch("appAudioOnly", enabled, "app audio only");
   }
 
   /** The three switches of plan 099, as the recording asks for them. */
