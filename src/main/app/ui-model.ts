@@ -212,9 +212,13 @@ export interface AppContext {
    * The Studio's window grid (plan 103, D4): the windows on screen front to back with their thumbnails' addresses once
    * taken, and whether Search again runs; absent before the Studio first listed them.
    */
-  windows?: { list: readonly { id: number; pid: number; appId: string; app: string; title: string; thumbnail?: string }[]; searching: boolean;
+  windows?: { list: readonly { id: number; pid: number; appId: string; app: string; title: string; thumbnail?: string;
+      /** Where the window is, in Electron's coordinates: the Studio's stage takes its proportions (step 6, interrogate). */
+      frame?: { x: number; y: number; width: number; height: number } }[]; searching: boolean;
     /** The window chosen during this run (source-resolver.ts `chosenWindow`), which the grid checks while it is listed. */
     chosen?: { id: number; pid: number } };
+  /** The size in pixels the engine captures the window of the session in progress at (plan 103); absent without one. */
+  windowCapture?: { width: number; height: number };
   /** Record only this app's sound (plan 103, D14); absent is off. */
   appAudioOnly?: boolean;
   displayFailure?: DisplayFailure;

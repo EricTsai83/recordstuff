@@ -120,8 +120,12 @@ export function recordedPosition(layout: CameraLayout, displayId: string): Camer
  */
 export function withPosition(layout: CameraLayout, displayKey: string, position: CameraPosition): CameraLayout {
   const copy = copyCameraLayout(layout);
-  const others = copy.positions.filter((entry) => entry.display !== displayKey).slice(-(MAX_POSITIONS - 1));
-  return { ...copy, positions: [...others, { display: displayKey, x: clamp(position.x, 0, 1), y: clamp(position.y, 0, 1) }] };
+  // The windows' one place (plan 103, D16) is kept whatever displays come after it (step 6, interrogate).
+  const others = copy.positions.filter((entry) => entry.display !== displayKey);
+  const kept = others.find((entry) => entry.display === WINDOW_POSITION_KEY);
+  const displays = others.filter((entry) => entry !== kept).slice(-(MAX_POSITIONS - 1 - (kept ? 1 : 0)));
+  const trimmed = kept ? others.filter((entry) => entry === kept || displays.includes(entry)) : displays;
+  return { ...copy, positions: [...trimmed, { display: displayKey, x: clamp(position.x, 0, 1), y: clamp(position.y, 0, 1) }] };
 }
 
 /**

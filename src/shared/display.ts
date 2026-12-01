@@ -14,10 +14,25 @@ export interface WindowApp { id: string; name: string }
 export type RecordingSource = DisplayPreference | { kind: "window"; app: WindowApp; title: string };
 export const DEFAULT_RECORDING_SOURCE: RecordingSource = DEFAULT_DISPLAY_PREFERENCE;
 /** Bounds a hand-edited file: longer than any app's id, path or window title in practice. */
-const MAX_SOURCE_TEXT = 1024;
+export const MAX_SOURCE_TEXT = 1024;
 function isSourceText(value: unknown, empty: boolean): value is string {
   return typeof value === "string" && value.length <= MAX_SOURCE_TEXT && (empty || value.length > 0);
 }
+/**
+ * A window's title as settings keep it (plan 103 step 6, interrogate): cut to MAX_SOURCE_TEXT, never through a surrogate
+ * pair, since a browser's title can be several thousand characters.
+ */
+export function rememberedTitle(title: string): string {
+  if (title.length <= MAX_SOURCE_TEXT) return title;
+  const cut = title.slice(0, MAX_SOURCE_TEXT);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/** Whether a listed window's title is the one settings remember, a cut title matching the start it kept. */
+export function titleMatches(listed: string, remembered: string): boolean {
+  return listed === remembered || (remembered.length >= MAX_SOURCE_TEXT - 1 && rememberedTitle(listed) === remembered);
+}
+
 export function isRecordingSource(value: unknown): value is RecordingSource {
   if (isDisplayPreference(value)) return true;
   if (!value || typeof value !== "object") return false;

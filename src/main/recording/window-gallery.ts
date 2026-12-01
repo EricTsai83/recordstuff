@@ -39,6 +39,11 @@ export class WindowGallery {
   private versions = 0;
   private running: Promise<void> | undefined;
   private again = false;
+  /**
+   * Thumbnails a Live preview's start ended (it ends every listing, while the state stays idle): taken again once, so
+   * the grid does not stay half blank (plan 103 step 6, interrogate). A recording's start leaves listing not allowed.
+   */
+  private retried = false;
   /** Search again is running: its button reads Searching…. */
   searching = false;
 
@@ -112,7 +117,13 @@ export class WindowGallery {
       });
     } catch (cause) {
       this.deps.log(`studio: the window thumbnails stopped: ${describe(cause)}`);
+      if (this.deps.allowed() && !this.retried) {
+        this.retried = true;
+        this.again = true;
+        return;
+      }
     }
+    this.retried = false;
     if (gone || failed) this.deps.log(`studio: ${windows.length} window(s) listed; ${gone} gone and ${failed} without a thumbnail`);
   }
 

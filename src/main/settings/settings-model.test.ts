@@ -768,6 +768,23 @@ describe("the camera's preview (plan 075, step 7)", () => {
     expect(group(idle, { ...on(), language: "zh-TW" }, "studioPreviewRate")?.choices.map((c) => c.label)).toEqual(["省電", "標準", "流暢"]);
   });
 
+  it("shapes the stage like the window a window's recording records, never cut by the Hide switches (plan 103 step 6, interrogate)", () => {
+    const display = { id: "1", label: "Built-in", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true, x: 0, y: 0,
+      workArea: { x: 0, y: 38, width: 1512, height: 900 } };
+    const base: AppContext = { ...on(), platform: "darwin", displays: [display], systemUi: { menuBar: true, dock: true, desktop: false } };
+    const window: AppContext = { ...base, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
+      windows: { searching: false, list: [{ id: 5, pid: 50, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes", frame: { x: 100, y: 100, width: 500, height: 800 } }] } };
+    const stage = (ctx: AppContext) => group(idle, ctx, "cameraPreview")?.cameraPreview?.display;
+    // A display's stage is cut by the switches, as before.
+    expect(stage(base)?.height).toBeLessThan(1964);
+    // The listed window's proportions, in its display's pixels.
+    expect(stage(window)).toEqual({ width: 1000, height: 1600 });
+    // Once a session captures it, the engine's size.
+    expect(stage({ ...window, windowCapture: { width: 1002, height: 1598 } })).toEqual({ width: 1002, height: 1598 });
+    // Not listed yet: the whole display, the switches not applied.
+    expect(stage({ ...window, windows: { searching: false, list: [] } })).toEqual({ width: 3024, height: 1964 });
+  });
+
   it("sends where the bubble was let go of on the display shown at any time, and nothing out of range", () => {
     expect(settingsAction(idle, on(), "cameraPreview", "0.25,1")).toEqual({ setCameraPosition: { display: "1", x: 0.25, y: 1 } });
     // A window as the source: the windows' own place (plan 103, D16), shown and set apart from the display's.
