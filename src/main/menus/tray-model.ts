@@ -11,7 +11,7 @@
  */
 import { failureReason } from "../recording/recording-result";
 import { displayLabel, displayFailureText } from "../../shared/display";
-import { displayResolution, primaryDisplayChoosable } from "../display/display-source";
+import { displayResolution, primaryDisplayChoosable, uniqueDisplay, type DisplayResolution } from "../display/display-source";
 import type { EarlyStop } from "../../shared/session-record";
 import type { TrayClick } from "../../shared/appearance";
 import type { QuitDeferral } from "../app/quit-feedback";
@@ -41,6 +41,8 @@ export type TrayMenuItem =
       checked?: boolean;
       /** A group's heading (2026-10-26): macOS's section header, elsewhere a line that cannot be chosen. */
       header?: true;
+      /** Record screen ▸'s displays (plan 103, D2): the one submenu the tray has. */
+      submenu?: TrayMenuItem[];
     };
 export interface TrayModel {
   icon: TrayIcon;
@@ -193,9 +195,10 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
       const status = state.outputDirUnavailable ? text("Output folder unavailable")
         : !resolution.ok ? displayFailureText(resolution.detail, language)
         : ctx.display.kind === "display" ? t("Ready — {label}", language, { label: displayLabel(resolution, language) }) : text("Ready");
-      // A plain "Ready" says no more than Start recording below, so the line shows only when it says more:
-      // the chosen display, or what stops the next recording (2026-10-05). The tooltip keeps the status.
-      const plain = !state.outputDirUnavailable && resolution.ok && ctx.display.kind !== "display";
+      // A plain "Ready" says no more than Start recording below, so the line shows only when it says more: what stops
+      // the next recording (2026-10-05). Start recording names the source since plan 103 (D2), so a chosen display
+      // needs no line of its own either. The tooltip keeps the status.
+      const plain = !state.outputDirUnavailable && resolution.ok;
       const lines = plain ? [] : [status];
       if (ctx.displayFailure) lines.push(t("Last display failure: {reason}", language, { reason: displayFailureText(ctx.displayFailure, language) }));
       // Windows without Media Foundation (plan 078): nothing can encode, so the menu names why and the fix instead.
@@ -206,8 +209,11 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
           item(text("Open Optional features…"), "openOptionalFeatures"),
         ], [missing]);
       }
-      // Whenever a left click would start: the same toggle, countdown included (plan 048).
-      const actions = [item(text("Start recording"), "start", shortcutHint(ctx, "Start / stop recording with {value}"), shortcut)];
+      // Whenever a left click would start: the same toggle, countdown included (plan 048), naming what it records
+      // (plan 103, D2). A remembered window that cannot be found opens picking when chosen, so it is named all the same.
+      const source = startSourceName(ctx, resolution, language);
+      const actions = [item(source === undefined ? text("Start recording") : t("Start recording: {source}", language, { source }), "start",
+        shortcutHint(ctx, "Start / stop recording with {value}"), shortcut)];
       // With editable recordings off, one recording can be editable all the same (2026-10-25, the maintainer's
       // request): the setting stays off, and the next recording is plain again. macOS only, as the engine's tracks are.
       if (ctx.platform === "darwin" && !ctx.editableRecording) {
@@ -217,6 +223,10 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
       if (state.outputDirUnavailable) actions.push(item(text("Change output folder…"), "changeOutputDir", ctx.outputDir));
       // Likewise the way back from a chosen display that is gone, as Settings offers it.
       else if (!resolution.ok && primaryDisplayChoosable(ctx.displays)) actions.push(item(text("Use Primary display"), { setDisplay: { kind: "primary" } }));
+      // Then the other sources (D2): a window picked by click, or a display. No window is listed here: a menu has no
+      // thumbnails or highlight to tell windows with the same title apart.
+      actions.push(item(text("Record another window…"), "pickWindow", text("Click the window to record. Esc cancels.")));
+      actions.push(recordScreen(ctx, language));
       // The one preference in the menu (plan 074, the maintainer's choice): narrating is decided per recording, where
       // recordings start. Idle's only, since a session locks it as Settings does. Under a heading that says what the
       // ticks mean (2026-10-26, the maintainer's request: "Record microphone" read as an action, or as a permission), the
@@ -266,8 +276,15 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
         ...(audio && !audio.editable && audio.microphone?.muted ? [text("Microphone not recorded")] : []),
         ...(audio && !audio.editable && audio.systemMuted ? [text("System audio not recorded")] : []),
       ];
-      // `REC` beside the icon and Stop say it; the line is gone (2026-10-05).
-      return model("recording", "REC", text("Recording"), [
+      // `REC` beside the icon and Stop say it; the line is gone (2026-10-05). A window's recording names the window
+      // and the time it has recorded (plan 103, D9); choosing it brings the window's app forward on macOS (D10), which
+      // Windows does from step 5, with the countdown's own raising of the window.
+      const window = ctx.recordingWindow;
+      const windowLine: TrayMenuItem[] = window
+        ? [ctx.platform === "darwin" ? item(recordingWindowLine(window, language), "showRecordedWindow") : disabled(recordingWindowLine(window, language))]
+        : [];
+      return model("recording", "REC", window ? recordingWindowLine(window, language) : text("Recording"), [
+        ...windowLine,
         item(text("Stop"), "stop", shortcutHint(ctx, "Start / stop recording with {value}"), shortcut),
         // Hide and show the camera while a plain recording runs (plan 075, D13); no global shortcut. An editable
         // recording's camera is hidden afterwards in Edit… (plan 097, D6).
@@ -279,6 +296,40 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
     case "stopping":
       return model("busy", "", text("Saving…"), [], [text("Saving…")]);
   }
+}
+
+/** A window as the menu bar names it (plan 103): its app and title, or its app alone when it has none. */
+export function windowName(app: string, title: string, language: Language): string {
+  return title.trim() ? t("{app} — {title}", language, { app, title }) : app;
+}
+
+/** What idle's Start recording records (D2): the remembered window, or the display when it can be recorded. */
+function startSourceName(ctx: AppContext, resolution: DisplayResolution, language: Language): string | undefined {
+  const source = ctx.source ?? ctx.display;
+  if (source.kind === "window") return windowName(source.app.name || source.app.id, source.title, language);
+  // The display by the name the system gives it; one without a name leaves the item plain, as does one that is gone.
+  return resolution.ok && resolution.label.trim() ? resolution.label.trim() : undefined;
+}
+
+/** Record screen (D2): one display is recorded at once; several are a submenu, the primary first. */
+function recordScreen(ctx: AppContext, language: Language): TrayMenuItem {
+  const choosable = ctx.displays.filter((display) => uniqueDisplay(ctx.displays, display.id) !== undefined);
+  if (choosable.length <= 1) return item(t("Record screen", language), { recordDisplay: { kind: "primary" } });
+  const ordered = [...choosable].sort((a, b) => Number(b.primary) - Number(a.primary));
+  return { kind: "item", label: t("Record screen", language), enabled: true,
+    submenu: ordered.map((display) => item(displayLabel(display, language),
+      display.primary ? { recordDisplay: { kind: "primary" } } : { recordDisplay: { kind: "display", id: display.id, label: display.label } })) };
+}
+
+/** The first line while a window records (D9): the window, and the time when the menu opened. */
+function recordingWindowLine(window: NonNullable<AppContext["recordingWindow"]>, language: Language): string {
+  const name = windowName(window.app, window.title, language);
+  if (window.elapsedSeconds === undefined) return t("Recording: {window}", language, { window: name });
+  const seconds = Math.max(0, Math.floor(window.elapsedSeconds));
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const minutes = `${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+  const time = seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${minutes}` : minutes;
+  return t("Recording: {window} · {time}", language, { window: name, time });
 }
 
 /**
@@ -304,9 +355,13 @@ export function recordMenu(state: RecordingState, ctx: AppContext): TrayMenuItem
  * it reads through Accessibility with the production model for the same state.
  */
 export function menuLogText(menu: readonly TrayMenuItem[]): string {
-  return JSON.stringify(menu.map(entry => entry.kind === "separator" ? { separator: true }
+  return JSON.stringify(menuLogEntries(menu));
+}
+function menuLogEntries(menu: readonly TrayMenuItem[]): unknown[] {
+  return menu.map(entry => entry.kind === "separator" ? { separator: true }
     : { label: entry.label, enabled: entry.enabled, ...(entry.accelerator === undefined ? {} : { accelerator: entry.accelerator }),
-      ...(entry.checked === undefined ? {} : { checked: entry.checked }), ...(entry.header ? { header: true } : {}) }));
+      ...(entry.checked === undefined ? {} : { checked: entry.checked }), ...(entry.header ? { header: true } : {}),
+      ...(entry.submenu ? { submenu: menuLogEntries(entry.submenu) } : {}) });
 }
 
 export interface NotificationText {

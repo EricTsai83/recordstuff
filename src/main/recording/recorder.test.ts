@@ -12,7 +12,7 @@ import { DEFAULT_QUALITY, type CaptureReport, type QualitySettings } from "../..
 import type { RecordingState } from "../../shared/state";
 import { DEFAULT_CAMERA_LAYOUT } from "../../shared/camera-layout";
 import type { RecordingFailure } from "../../shared/recording-result";
-import { Recorder, formatTimestamp, type CountdownPresentation, type CountdownPresenter, type RecorderDeps, type RecorderEvent, type RecorderHost, type RecorderWriter, type SessionCamera, type SessionCapture } from "./recorder";
+import { Recorder, formatTimestamp, type CountdownPresentation, type CountdownPresenter, type RecorderDeps, type RecorderEvent, type RecorderHost, type RecorderWriter, type SessionCamera, type SessionCapture, type SessionWindow } from "./recorder";
 import { COUNTDOWN_TIMING } from "../../shared/countdown";
 import { SessionSentinels, type SessionSentinel } from "./session-sentinel";
 
@@ -186,8 +186,9 @@ function setup(
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
-async function startRecording(ctx: ReturnType<typeof setup>): Promise<void> {
-  ctx.recorder.toggle();
+async function startRecording(ctx: ReturnType<typeof setup>, window?: SessionWindow): Promise<void> {
+  if (window) ctx.recorder.startIfIdle(window);
+  else ctx.recorder.toggle();
   await flush();
   ctx.host.emit(prepared("s1"));
   ctx.host.emit(chunk("s1", 0));
@@ -632,7 +633,7 @@ describe("the microphone (plan 074)", () => {
   });
 
   describe("a window (plan 103)", () => {
-    const window = { id: 4321, pid: 777, appAudioOnly: false };
+    const window = { id: 4321, pid: 777, appAudioOnly: false, app: { id: "com.google.Chrome", name: "Chrome", path: "/Applications/Google Chrome.app" }, title: "Spec" };
 
     it("asks the host for the window resolved when the session began, and for its app's sound alone only with System audio on", async () => {
       for (const [systemAudio, appAudioOnly, expected] of [
@@ -640,10 +641,11 @@ describe("the microphone (plan 074)", () => {
         [true, true, { systemAudio: "app", window: { id: 4321, pid: 777 } }],
         [false, true, { systemAudio: false, window: { id: 4321, pid: 777 } }],
       ] as const) {
-        let current: typeof window | undefined = { ...window, appAudioOnly };
-        const ctx = setup({ deps: { systemAudio: () => systemAudio, window: () => current } });
-        ctx.recorder.toggle();
-        current = undefined;
+        const current = { ...window, app: { ...window.app }, appAudioOnly };
+        const ctx = setup({ deps: { systemAudio: () => systemAudio } });
+        expect(ctx.recorder.startIfIdle(current)).toBe(true);
+        // Taken when the session began: nothing changed later reaches it.
+        current.id = 1;
         await flush();
         expect(ctx.host.capturedWith).toEqual([expected]);
       }
@@ -651,8 +653,9 @@ describe("the microphone (plan 074)", () => {
 
     it("stops and saves when the recorded window closes, never a failure (D12)", async () => {
       const logs: string[] = [];
-      const ctx = setup({ log: (line) => logs.push(line), deps: { window: () => window } });
-      await startRecording(ctx);
+      const ctx = setup({ log: (line) => logs.push(line) });
+      await startRecording(ctx, window);
+      expect(ctx.recorder.recordingWindow).toMatchObject({ id: 4321, app: { name: "Chrome" }, title: "Spec" });
       ctx.host.emit({ type: "sourceClosed", sessionId: "other", detail: "another session's" });
       expect(ctx.recorder.state.type).toBe("recording");
       ctx.host.emit({ type: "sourceClosed", sessionId: "s1", detail: "the window is gone" });
@@ -665,8 +668,8 @@ describe("the microphone (plan 074)", () => {
     });
 
     it("cancels the start when the window is unavailable before recording, keeping no file and reporting no failure (D20)", async () => {
-      const ctx = setup({ deps: { window: () => window } });
-      ctx.recorder.toggle();
+      const ctx = setup();
+      ctx.recorder.startIfIdle(window);
       await flush();
       ctx.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "the window is minimized" });
       await flush();
@@ -676,9 +679,29 @@ describe("the microphone (plan 074)", () => {
       expect(ctx.recorder.state).toEqual({ type: "idle" });
     });
 
+    it("lets a display's Live preview go and starts the window anew, never recording the display (review pass 1)", async () => {
+      const logs: string[] = [];
+      let id = 0;
+      const ctx = setup({ log: (line) => logs.push(line), deps: { newSessionId: () => `s${++id}` } });
+      ctx.recorder.startPreview();
+      await flush();
+      ctx.host.emit(prepared("s1"));
+      await flush();
+      expect(ctx.recorder.startIfIdle(window)).toBe(true);
+      await flush();
+      expect(logs).toContainEqual(expect.stringContaining("Live preview shows a display; letting it go for window 4321"));
+      expect(ctx.recorder.preview).toBeUndefined();
+      // The window's own session, never the preview's.
+      expect(ctx.host.started).toEqual(["s1", "s2"]);
+      ctx.host.emit(prepared("s2"));
+      await flush();
+      expect(ctx.host.capturedWith.at(-1)).toEqual({ window: { id: 4321, pid: 777 } });
+      expect(ctx.host.recorded).not.toContain("s1");
+    });
+
     it("ignores a window unavailable once recording, which the engine never sends then", async () => {
-      const ctx = setup({ deps: { window: () => window } });
-      await startRecording(ctx);
+      const ctx = setup();
+      await startRecording(ctx, window);
       ctx.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "late" });
       await flush();
       expect(ctx.recorder.state.type).toBe("recording");

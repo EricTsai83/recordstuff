@@ -13,7 +13,7 @@ import type { CameraLayout } from "../../shared/camera-layout";
 import type { AudioVolume } from "../../shared/audio-volume";
 import type { RecordingResult, RecordingResultAction } from "../../shared/recording-result";
 import type { Appearance, LibraryLayout, TrayClick } from "../../shared/appearance";
-import type { DisplayInfo, DisplayPreference, DisplayFailure } from "../../shared/display";
+import type { DisplayInfo, DisplayPreference, DisplayFailure, RecordingSource } from "../../shared/display";
 import type { SystemUiChoice } from "../../shared/system-ui";
 import type { Language, PlainMessageKey } from "../../shared/i18n";
 import type { QualitySettings } from "../../shared/quality";
@@ -62,6 +62,12 @@ export type AppAction =
   | "start"
   /** Start recording with this one recording editable (2026-10-25), while the setting stays off; macOS only. */
   | "startEditable"
+  /** Record another window… (plan 103, D2): picking by click, then recording the window picked. */
+  | "pickWindow"
+  /** Record screen ▸ (D2): the display becomes the source and its recording starts. */
+  | { recordDisplay: DisplayPreference }
+  /** The menu bar's first line while a window records (D10): brings the recorded window's app forward. */
+  | "showRecordedWindow"
   | "stop"
   /** A Live preview in the Recording Studio (plan 075, D20), and letting it go. */
   | "startPreview"
@@ -189,6 +195,13 @@ export interface AppContext {
   historyLimit?: number;
   displays: DisplayInfo[];
   display: DisplayPreference;
+  /** What the next start records (plan 103): a display, or the window settings remember; absent is `display`. */
+  source?: RecordingSource;
+  /**
+   * The window the recording in progress records (plan 103, D9), named by the menu bar's first line, and the time it
+   * has recorded when the menu opened; absent while a display records.
+   */
+  recordingWindow?: { app: string; title: string; elapsedSeconds?: number };
   displayFailure?: DisplayFailure;
   /** The stored switches of plan 099: what of the system's chrome macOS recordings leave out; absent is all shown. */
   systemUi?: SystemUiChoice;

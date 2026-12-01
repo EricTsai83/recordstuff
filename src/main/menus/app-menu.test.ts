@@ -61,7 +61,7 @@ describe("the app menu and Dock icon (2026-10-04)", () => {
     expect(electron.focus).toHaveBeenCalledWith({ steal: true });
     // The Dock icon's menu offers the same items.
     expect((electron.dock.setMenu.mock.lastCall as unknown as [{ template: Template[] }])[0].template.map(entry => entry.label ?? entry.type))
-      .toEqual(["Start recording", "separator", "Show last recording"]);
+      .toEqual(["Start recording", "Record another window…", "Record screen", "separator", "Show last recording"]);
     menu.windowClosed();
     expect(electron.dock.hide).toHaveBeenCalledOnce();
     expect(titles(lastMenu())).toEqual(["appMenu", "Edit", "Window", "Help"]);

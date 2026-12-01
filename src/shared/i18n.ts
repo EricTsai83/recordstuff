@@ -304,6 +304,14 @@ export const ZH_TW = {
   // Gone from the menu since 2026-10-04: kept for the tray runner, which checks it stays gone (scripts/lib/acceptance/tray-driver.mts).
   "Output folder: {path}": "儲存位置：{path}",
   "Start recording": "開始錄影",
+  // Plan 103, step 4 (D2, D9): the menu bar names what a start records, and the window a recording records.
+  "Start recording: {source}": "開始錄影：{source}",
+  "Record another window…": "錄其他視窗…",
+  "Click the window to record. Esc cancels.": "點一下要錄的視窗，按 Esc 取消。",
+  "Record screen": "錄整個螢幕",
+  "{app} — {title}": "{app} — {title}",
+  "Recording: {window}": "錄影中：{window}",
+  "Recording: {window} · {time}": "錄影中：{window} · {time}",
   "Quit RecordStuff": "結束 RecordStuff",
   "RecordStuff window actions": "RecordStuff 視窗操作",
   "Hide interface": "隱藏介面",

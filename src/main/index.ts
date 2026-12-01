@@ -55,6 +55,7 @@ import { KeepAwake } from "./recording/keep-awake";
 import { DeviceLists } from "./app/device-lists";
 import { SourceResolver } from "./recording/source-resolver";
 import { WindowPicker } from "./recording/window-picker";
+import { SourceStart } from "./recording/source-start";
 import { openPickerOverlays } from "./recording/picker-overlay";
 import { windowInfos } from "./recording/window-list";
 import { pickerWords } from "../shared/picker";
@@ -688,7 +689,13 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
    */
   let exitingWithoutSaves = false;
   const quitInProgress = (): boolean => quit.requested || exitingWithoutSaves;
-  const toggle = (): void => { if (!quitInProgress()) recorder.toggle(); };
+  // From idle, and while a remembered window is found or picked, the start goes through the source start (plan 103,
+  // step 4), so the shortcut and the click find the window as the menu does; otherwise the recorder's own toggle.
+  const toggle = (): void => {
+    if (quitInProgress()) return;
+    if (starts.busy || recorder.state.type === "idle") starts.start("toggle");
+    else recorder.toggle();
+  };
   /** Settings that touch a session (quality, shortcut) change only here. */
   const settled = (): boolean => !quitInProgress() && preferencesUnlocked(recorder.state);
   const shortcuts = new AppShortcuts({
@@ -755,6 +762,22 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     choose: (window) => sources.choose(window),
     log,
   });
+  // Every start from idle (plan 103, step 4): the display at once, a remembered window found, or picking.
+  const starts = new SourceStart({
+    windowSource: () => settings.source.kind === "window",
+    resolve: () => sources.resolve(),
+    pick: () => picker.pick(),
+    cancelPick: () => picker.shortcutPressed(),
+    idle: () => !quitInProgress() && recorder.state.type === "idle",
+    begin: (entry, window) => {
+      // A Live preview prepared with settings since changed (Record screen's display among them) goes first, so Start
+      // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
+      followPreview();
+      if (entry === "editable") editable.chooseOnce();
+      return recorder.startIfIdle(window ? { id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly } : undefined);
+    },
+    log,
+  });
   /** Why the last Live preview could not start (plan 075, D20), until the next one begins. */
   let previewFailure: ErrorCode | undefined;
   /** Whether the Recording Studio is open in a window in sight, which a Live preview lasts as long as. */
@@ -805,7 +828,14 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, systemUi: settings.systemUi,
+    displays: displays(), display: settings.display, source: settings.source, systemUi: settings.systemUi,
+    // The window being recorded (plan 103, D9), and for how long when the menu is built, which is when it opens.
+    ...(() => {
+      const window = recorder.state.type === "recording" ? recorder.recordingWindow : undefined;
+      if (!window || recorder.state.type !== "recording") return {};
+      const since = Date.parse(recorder.state.startedAt);
+      return { recordingWindow: { app: window.app.name || window.app.id, title: window.title, ...(Number.isFinite(since) ? { elapsedSeconds: (Date.now() - since) / 1000 } : {}) } };
+    })(),
     ...(captureArea && recorder.previewSessionId !== undefined ? { captureArea } : {}), editableRecording: settings.editableRecording, studioOnStart: settings.studioOnStart, ...(displayMedia.failure ? { displayFailure: displayMedia.failure } : {}),
     systemAudio: settings.systemAudio,
     microphone: (() => {
@@ -1252,7 +1282,16 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       },
     },
     inputAccess: (input) => input === "microphone" ? microphoneAccess() : cameraAccess(),
-    editableOnce: () => editable.chooseOnce(),
+    startRecording: (entry) => starts.start(entry),
+    pickWindow: () => starts.pickWindow(),
+    recordDisplay: (save) => starts.recordDisplay(save),
+    // D10: on macOS the app is activated through Launch Services right after the person's click, which step 0 found
+    // works from a menu bar app, with no new permission; the exact window is not raised, nor a minimized one restored.
+    showRecordedWindow: () => {
+      const window = recorder.recordingWindow;
+      if (process.platform !== "darwin" || !window?.app.path) { log("tray: no recorded window's app to bring forward"); return; }
+      void shell.openPath(window.app.path).then((error) => log(error ? `tray: bringing ${window.app.name} forward failed: ${error}` : `tray: brought ${window.app.name} forward`));
+    },
     studioPicture: (shown) => {
       pictureHiddenFor = shown || recorder.preview ? undefined : recorder.previewSessionId;
       log(`studio: the recording's picture ${pictureHidden() ? "hidden" : "shown"}`);

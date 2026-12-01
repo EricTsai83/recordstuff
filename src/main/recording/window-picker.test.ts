@@ -59,7 +59,7 @@ describe("WindowPicker (plan 103, step 3; the statechart of 2026-12-01)", () => 
     expect(t.deps.choose).not.toHaveBeenCalled();
   });
 
-  it.each([["displaysChanged", "displays changed"], ["recordingStarted", "recording started"]] as const)("cancels on %s, while listing or with the overlays shown", async (call, reason) => {
+  it.each([["displaysChanged", "displays changed"], ["recordingStarted", "recording started"], ["shortcutPressed", "shortcut"]] as const)("cancels on %s, while listing or with the overlays shown", async (call, reason) => {
     const listing = setup();
     const early = listing.picker.pick();
     listing.picker[call]();
