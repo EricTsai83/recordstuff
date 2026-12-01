@@ -258,6 +258,34 @@ fn live_area_records_its_size() {
     }
 }
 
+#[test]
+#[ignore = "pictures a window it opens; CI's Windows job runs it"]
+fn live_window_thumbnail_pictures_a_window_of_its_own() {
+    let window = TestWindow::open();
+    std::thread::sleep(Duration::from_millis(500));
+    let began = std::time::Instant::now();
+    let picture = super::thumbnail::capture(window.hwnd, 320, 200).expect("the test's own window can be pictured");
+    summary(&format!("Windows live window thumbnail: {}x{} in {:?}", picture.width, picture.height, began.elapsed()));
+    // 800×600 (scaled by the display's DPI) fits 320×200 by its height.
+    assert!(picture.width <= 320 && picture.height == 200 && picture.width >= 200, "{}x{}", picture.width, picture.height);
+    assert_eq!(picture.bgra.len(), (picture.width * picture.height * 4) as usize);
+    // The title bar and the window's face are drawn: the picture is neither all black nor transparent.
+    assert!(picture.bgra.as_chunks::<4>().0.iter().any(|pixel| pixel[..3] != [0, 0, 0]), "the picture is all black");
+    assert!(picture.bgra.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+    drop(window);
+    // A window that is gone is told apart from a failure.
+    let gone = super::thumbnail::capture(window_gone(), 320, 200).expect_err("a destroyed window cannot be pictured");
+    assert_eq!(gone.code, crate::core::WINDOW_UNAVAILABLE);
+}
+
+/// The handle of a window that existed and is destroyed.
+fn window_gone() -> u64 {
+    let window = TestWindow::open();
+    let hwnd = window.hwnd;
+    drop(window);
+    hwnd
+}
+
 /// A plain window this test owns, shown and pumped on its own thread until dropped.
 struct TestWindow {
     hwnd: u64,

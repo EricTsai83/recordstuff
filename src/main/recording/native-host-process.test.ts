@@ -134,6 +134,47 @@ describe("the camera (plan 075)", () => {
     expect(older.sent.at(-1)).toEqual({ type: "windows", error: "this engine cannot list windows" });
   });
 
+  it("takes window thumbnails one at a time in order, says which window is gone, and none while a session holds the engine (plan 103, step 4)", async () => {
+    const port = new Port();
+    const fake = fakeEngine();
+    let inFlight = 0, most = 0;
+    const windowThumbnail = vi.fn(async (id: number, maxWidth: number, maxHeight: number) => {
+      inFlight += 1; most = Math.max(most, inFlight);
+      await flush();
+      inFlight -= 1;
+      if (id === 2) throw new Error("window_unavailable|window 2 is not available (closed?)");
+      if (id === 3) throw new Error("capture_start_failed|the screenshot did not arrive");
+      expect([maxWidth, maxHeight]).toEqual([320, 200]);
+      return { width: 2, height: 1, bgra: Buffer.from([1, 2, 3, 255, 4, 5, 6, 255]) };
+    });
+    new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowThumbnail }));
+    port.deliver({ type: "windowThumbnails", ids: [1, 2, 3], maxWidth: 320, maxHeight: 200 });
+    for (let i = 0; i < 8; i++) await flush();
+    expect(most, "one at a time").toBe(1);
+    expect(port.sent.slice(-4)).toEqual([
+      { type: "windowThumbnail", id: 1, width: 2, height: 1, bgra: new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]) },
+      { type: "windowThumbnail", id: 2, error: "window 2 is not available (closed?)", gone: true },
+      { type: "windowThumbnail", id: 3, error: "the screenshot did not arrive" },
+      { type: "windowThumbnailsDone" },
+    ]);
+    // A plain Uint8Array, never the engine's Buffer.
+    const first = port.sent.find((message) => message.type === "windowThumbnail" && "bgra" in message) as { bgra: Uint8Array };
+    expect(Buffer.isBuffer(first.bgra)).toBe(false);
+
+    port.deliver({ type: "start", sessionId: "s1", quality: DEFAULT_QUALITY, native });
+    await flush();
+    port.deliver({ type: "windowThumbnails", ids: [1], maxWidth: 320, maxHeight: 200 });
+    await flush();
+    expect(port.sent.slice(-2)).toEqual([{ type: "windowThumbnail", id: 1, error: "a recording is in progress" }, { type: "windowThumbnailsDone" }]);
+    expect(windowThumbnail).toHaveBeenCalledTimes(3);
+
+    const older = new Port();
+    new NativeHost(older, fake.factory);
+    older.deliver({ type: "windowThumbnails", ids: [5], maxWidth: 320, maxHeight: 200 });
+    await flush();
+    expect(older.sent.slice(-2)).toEqual([{ type: "windowThumbnail", id: 5, error: "this engine cannot take window thumbnails" }, { type: "windowThumbnailsDone" }]);
+  });
+
   it("lists the cameras, never while a session holds the engine", async () => {
     const port = new Port();
     const fake = fakeEngine();

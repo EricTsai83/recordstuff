@@ -203,7 +203,7 @@ pub(crate) fn window_server() {
     });
 }
 
-fn find_window(content: &SCShareableContent, window_id: u64) -> Result<Retained<SCWindow>, CaptureError> {
+pub(crate) fn find_window(content: &SCShareableContent, window_id: u64) -> Result<Retained<SCWindow>, CaptureError> {
     window_server();
     let windows = unsafe { content.windows() };
     windows

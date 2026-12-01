@@ -86,6 +86,8 @@ const RELEASE_BOUND_MS = 5000;
 const FINISH_BOUND_MS = 150_000;
 /** Listing the audio inputs: the process's start and AVFoundation's or WASAPI's answer. */
 const LIST_BOUND_MS = 8000;
+/** One window's thumbnail as the process taking them answers it (protocol.ts `windowThumbnail`). */
+export type WindowThumbnailAnswer = Extract<HostMessage, { type: "windowThumbnail" }>;
 /** Past the engine's 15 s bound on ScreenCaptureKit's content: the grant is then "unknown". */
 const ACCESS_BOUND_MS = 16_000;
 
@@ -363,6 +365,58 @@ export class NativeCaptureHost implements RecorderHost {
   /** Ends a listing in flight: a session is starting, and no input is listed while one runs (plan 074). */
   cancelListing(): void {
     this.listing?.(new Error("a recording started before the inputs were listed"));
+    this.thumbnailing?.(new Error("a recording started before the window thumbnails were taken"));
+  }
+
+  /** The window thumbnails in flight, which a newer request replaces and a session that starts ends. */
+  private thumbnailing: ((cause: Error) => void) | undefined;
+
+  /**
+   * Thumbnails of `ids` within `maxWidth`×`maxHeight` (plan 103, step 4), from a process of their own that takes them one
+   * at a time and is ended once it has answered them all, the bound passes between two answers, a newer request comes,
+   * or `cancelListing` is called. Each is handed to `onThumbnail` as it arrives, so the grid fills in; `allowed` is asked
+   * once the process is ready. Resolves when all are answered; rejects when it ends otherwise, keeping those handed.
+   */
+  windowThumbnails(ids: readonly number[], maxWidth: number, maxHeight: number, onThumbnail: (thumbnail: WindowThumbnailAnswer) => void,
+    allowed: () => boolean = () => true): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const child = this.spawn("capture host (thumbnails)");
+      let settled = false;
+      let bound: ReturnType<typeof setTimeout> | undefined;
+      const done = (cause?: Error): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(bound);
+        if (this.thumbnailing === cancel) this.thumbnailing = undefined;
+        child.kill();
+        if (cause) reject(cause);
+        else resolve();
+      };
+      // The process's start, then each thumbnail, has the listing's bound: one that hangs ends the rest.
+      const arm = (what: string): void => {
+        clearTimeout(bound);
+        bound = setTimeout(() => done(new Error(`${what} within ${LIST_BOUND_MS} ms`)), LIST_BOUND_MS);
+      };
+      const cancel = (cause: Error): void => done(cause);
+      this.thumbnailing?.(new Error("newer window thumbnails replaced them"));
+      this.thumbnailing = cancel;
+      arm("the process taking window thumbnails was not ready");
+      child.on("exit", (code) => done(new Error(`the process taking window thumbnails exited with ${code}`)));
+      child.on("message", (data: unknown) => {
+        if (settled || !isHostMessage(data)) return;
+        if (data.type === "ready") {
+          if (!allowed()) { done(new Error("a recording started before the window thumbnails were taken")); return; }
+          if (ids.length === 0) { done(); return; }
+          arm("a window thumbnail was not taken");
+          child.postMessage({ type: "windowThumbnails", ids: [...ids], maxWidth, maxHeight } satisfies MainMessage);
+        } else if (data.type === "windowThumbnail") {
+          arm("a window thumbnail was not taken");
+          onThumbnail(data);
+        } else if (data.type === "windowThumbnailsDone") {
+          done();
+        }
+      });
+    });
   }
 
   record(sessionId: string): void {

@@ -45,7 +45,9 @@ pub fn monitor(point: Option<(i32, i32)>) -> Result<HMONITOR, CaptureError> {
         Some((x, y)) => unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) },
         None => unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) },
     };
-    if !previous.is_invalid() {
+    // Only a null answer means the call failed: `is_invalid` also refuses -1, which is DPI_AWARENESS_CONTEXT_UNAWARE, a
+    // context to restore (review pass 2).
+    if !previous.0.is_null() {
         unsafe { SetThreadDpiAwarenessContext(previous) };
     }
     if monitor.is_invalid() {

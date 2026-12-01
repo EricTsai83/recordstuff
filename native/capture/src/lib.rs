@@ -116,6 +116,15 @@ pub struct WindowInfo {
     pub order: u32,
 }
 
+/// A window's thumbnail for the Studio's window grid (plan 103, step 4): `width`×`height` pixels, rows packed, four
+/// bytes a pixel in B, G, R, A order, which main encodes for the page.
+#[napi(object)]
+pub struct WindowThumbnail {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Buffer,
+}
+
 #[napi(object)]
 pub struct MicrophoneInfo {
     pub id: String,
@@ -586,6 +595,14 @@ impl NativeCapture {
         AsyncTask::new(WindowsTask)
     }
 
+    /// A thumbnail of one window (plan 103, step 4), within `maxWidth`×`maxHeight`, covered or not; never asked while a
+    /// session runs. Rejects with `window_unavailable` when the window is gone.
+    #[napi(ts_return_type = "Promise<WindowThumbnail>")]
+    pub fn window_thumbnail(&self, window_id: i64, max_width: u32, max_height: u32) -> Result<AsyncTask<WindowThumbnailTask>> {
+        let window_id = u64::try_from(window_id).map_err(|_| failure(core::WINDOW_UNAVAILABLE, format!("{window_id} is not a window id")))?;
+        Ok(AsyncTask::new(WindowThumbnailTask { window_id, max_width, max_height }))
+    }
+
     /// The audio input devices, for choosing the microphone.
     #[napi(ts_return_type = "Promise<MicrophoneInfo[]>")]
     pub fn microphones(&self) -> AsyncTask<MicrophonesTask> {
@@ -861,6 +878,30 @@ impl Task for CamerasTask {
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
         Ok(output)
+    }
+}
+
+pub struct WindowThumbnailTask {
+    window_id: u64,
+    max_width: u32,
+    max_height: u32,
+}
+
+impl Task for WindowThumbnailTask {
+    type Output = core::thumbnail::Thumbnail;
+    type JsValue = WindowThumbnail;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            platform::thumbnail::capture(self.window_id, self.max_width, self.max_height).map_err(|e| failure(e.code, e.detail))
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Err(failure("capture_start_failed", "window thumbnails need macOS or Windows"))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(WindowThumbnail { width: output.width, height: output.height, bgra: output.bgra.into() })
     }
 }
 

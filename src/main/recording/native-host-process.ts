@@ -77,6 +77,8 @@ interface NativeCapture {
   microphones(): Promise<MicrophoneDevice[]>;
   /** Plan 103, step 3: the windows on screen a person can pick, front to back. */
   windows?(): Promise<ListedWindow[]>;
+  /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
+  windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
   /** Plan 075: the cameras. */
   cameras?(): Promise<MicrophoneDevice[]>;
   /** Plan 075: the camera's bubble and whether it is shown, from the next frame on; false without a camera. */
@@ -342,6 +344,9 @@ export class NativeHost {
       case "listWindows":
         void this.listWindows();
         return;
+      case "windowThumbnails":
+        void this.windowThumbnails(message.ids, message.maxWidth, message.maxHeight);
+        return;
       case "cameraLayout":
         this.cameraLayout(message.sessionId, message.camera, message.hidden);
         return;
@@ -527,6 +532,29 @@ export class NativeHost {
     } catch (cause) {
       this.send({ type: "windows", error: engineFailure(cause).detail });
     }
+  }
+
+  /**
+   * Window thumbnails (plan 103, step 4), one at a time, since ScreenCaptureKit is no faster in parallel (step 0); each
+   * answered as it is taken, so the Studio's grid fills in. A session that starts meanwhile ends the rest.
+   */
+  private async windowThumbnails(ids: readonly number[], maxWidth: number, maxHeight: number): Promise<void> {
+    const take = this.capture.windowThumbnail?.bind(this.capture);
+    for (const id of ids) {
+      if (this.session || !take) {
+        this.send({ type: "windowThumbnail", id, error: take ? "a recording is in progress" : "this engine cannot take window thumbnails" });
+        continue;
+      }
+      try {
+        const { width, height, bgra } = await take(id, maxWidth, maxHeight);
+        // A plain Uint8Array over its own bytes, which structured cloning carries whatever the engine's Buffer pooled.
+        this.send({ type: "windowThumbnail", id, width, height, bgra: new Uint8Array(bgra) });
+      } catch (cause) {
+        const { code, detail } = engineFailure(cause);
+        this.send({ type: "windowThumbnail", id, error: detail, ...(code === "window_unavailable" ? { gone: true as const } : {}) });
+      }
+    }
+    this.send({ type: "windowThumbnailsDone" });
   }
 
   private async listMicrophones(): Promise<void> {
