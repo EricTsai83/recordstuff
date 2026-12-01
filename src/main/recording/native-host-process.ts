@@ -77,6 +77,8 @@ interface NativeCapture {
   microphones(): Promise<MicrophoneDevice[]>;
   /** Plan 103, step 3: the windows on screen a person can pick, front to back. */
   windows?(): Promise<ListedWindow[]>;
+  /** Plan 103, D6 and D10: the window restored and raised on Windows; true when it became the foreground window. */
+  raiseWindow?(windowId: number): boolean;
   /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
   windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
   /** Plan 075: the cameras. */
@@ -346,6 +348,15 @@ export class NativeHost {
         return;
       case "windowThumbnails":
         void this.windowThumbnails(message.ids, message.maxWidth, message.maxHeight);
+        return;
+      case "raiseWindow":
+        if (this.session?.id !== message.sessionId || !this.capture.raiseWindow) return;
+        try {
+          const foreground = this.capture.raiseWindow(message.windowId);
+          this.log(`window ${message.windowId}: raised${foreground ? " and in front" : "; Windows kept another window in front"}`);
+        } catch (cause) {
+          this.log(`window ${message.windowId}: not raised: ${engineFailure(cause).detail}`);
+        }
         return;
       case "cameraLayout":
         this.cameraLayout(message.sessionId, message.camera, message.hidden);

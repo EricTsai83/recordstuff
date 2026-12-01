@@ -13,7 +13,7 @@
  * digit (plan 046) is fixed when the page loads, by a query parameter.
  */
 import { BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
-import { COUNTDOWN_NOTICE_QUERY, COUNTDOWN_SOUND_QUERY, COUNTDOWN_TIMING, COUNTDOWN_VALUE_CHANNEL, overlayBounds, type CountdownValue, type Rectangle } from "../../shared/countdown";
+import { COUNTDOWN_NOTICE_QUERY, COUNTDOWN_SOUND_QUERY, COUNTDOWN_TIMING, COUNTDOWN_VALUE_CHANNEL, overlayBounds, windowOverlayBounds, type CountdownValue, type Rectangle } from "../../shared/countdown";
 import type { CountdownPresentation, CountdownPresenter } from "./recorder";
 
 export interface OverlayDisplay {
@@ -31,6 +31,8 @@ export interface CountdownOverlayOptions {
   /** The display DisplayMedia resolved for this session, when known. */
   display: () => OverlayDisplay | undefined;
   primaryDisplay: () => OverlayDisplay;
+  /** The display most of `area` is on (Electron's `getDisplayMatching`), for a window's recording (plan 103, D6). */
+  displayAt?: (area: Rectangle) => OverlayDisplay;
   platform: NodeJS.Platform;
   log: (message: string) => void;
 }
@@ -145,14 +147,19 @@ export class CountdownOverlay implements CountdownPresenter {
     this.prepare(presentation);
     const window = this.window;
     if (!window) return;
-    const resolved = this.options.display();
+    // A window's recording (plan 103, D6): the digit at the window's top-right, sized for the display it is on.
+    const recorded = presentation.window;
+    const resolved = recorded && this.options.displayAt ? this.options.displayAt(recorded) : this.options.display();
     const display = resolved ?? this.options.primaryDisplay();
     if (!resolved) this.options.log(`countdown overlay: the recorded display is unknown; using the primary display ${display.id}`);
     // Sized for this display before the first value, so the digit never draws at the primary display's size.
-    const bounds = overlayBounds(display.bounds, display.workArea, presentation.notice !== undefined);
+    const notice = presentation.notice !== undefined;
+    const bounds = recorded && this.options.displayAt ? windowOverlayBounds(recorded, display.bounds, display.workArea, notice)
+      : overlayBounds(display.bounds, display.workArea, notice);
     window.setBounds(bounds);
     const whole = display.bounds;
-    this.options.log(`countdown overlay: display ${display.id} at ${bounds.x},${bounds.y} ${bounds.width}x${bounds.height} in display bounds ${whole.x},${whole.y} ${whole.width}x${whole.height}`);
+    const at = recorded ? ` at window ${recorded.x},${recorded.y} ${recorded.width}x${recorded.height}` : "";
+    this.options.log(`countdown overlay: display ${display.id} at ${bounds.x},${bounds.y} ${bounds.width}x${bounds.height} in display bounds ${whole.x},${whole.y} ${whole.width}x${whole.height}${at}`);
     this.visible = true;
     this.send(remaining);
     if (this.loaded) window.showInactive();

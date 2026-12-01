@@ -277,12 +277,10 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
         ...(audio && !audio.editable && audio.systemMuted ? [text("System audio not recorded")] : []),
       ];
       // `REC` beside the icon and Stop say it; the line is gone (2026-10-05). A window's recording names the window
-      // and the time it has recorded (plan 103, D9); choosing it brings the window's app forward on macOS (D10), which
-      // Windows does from step 5, with the countdown's own raising of the window.
+      // and the time it has recorded (plan 103, D9); choosing it brings the window forward (D10): its app on macOS, the
+      // window itself on Windows.
       const window = ctx.recordingWindow;
-      const windowLine: TrayMenuItem[] = window
-        ? [ctx.platform === "darwin" ? item(recordingWindowLine(window, language), "showRecordedWindow") : disabled(recordingWindowLine(window, language))]
-        : [];
+      const windowLine: TrayMenuItem[] = window ? [item(recordingWindowLine(window, language), "showRecordedWindow")] : [];
       return model("recording", "REC", window ? recordingWindowLine(window, language) : text("Recording"), [
         ...windowLine,
         item(text("Stop"), "stop", shortcutHint(ctx, "Start / stop recording with {value}"), shortcut),

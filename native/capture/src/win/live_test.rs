@@ -286,6 +286,26 @@ fn window_gone() -> u64 {
     hwnd
 }
 
+#[test]
+#[ignore = "raises a window it opens; CI's Windows job runs it"]
+fn live_window_raise_restores_a_minimized_window() {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_MINIMIZE, ShowWindow};
+    let window = TestWindow::open();
+    std::thread::sleep(Duration::from_millis(300));
+    let hwnd = HWND(window.hwnd as usize as *mut std::ffi::c_void);
+    let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(unsafe { IsIconic(hwnd) }.as_bool(), "the test's window minimized");
+    let foreground = super::raise::raise(window.hwnd).expect("the test's own window can be raised");
+    std::thread::sleep(Duration::from_millis(300));
+    summary(&format!("Windows live window raise: restored, foreground {foreground}"));
+    assert!(!unsafe { IsIconic(hwnd) }.as_bool(), "the window is restored");
+    drop(window);
+    let gone = super::raise::raise(window_gone()).expect_err("a destroyed window cannot be raised");
+    assert_eq!(gone.code, crate::core::WINDOW_UNAVAILABLE);
+}
+
 /// A plain window this test owns, shown and pumped on its own thread until dropped.
 struct TestWindow {
     hwnd: u64,

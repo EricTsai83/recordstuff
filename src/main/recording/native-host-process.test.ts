@@ -175,6 +175,25 @@ describe("the camera (plan 075)", () => {
     expect(older.sent.slice(-2)).toEqual([{ type: "windowThumbnail", id: 5, error: "this engine cannot take window thumbnails" }, { type: "windowThumbnailsDone" }]);
   });
 
+  it("raises the session's window on the engine and logs whether it came in front, never for another session (plan 103, D6 and D10)", async () => {
+    const logs: string[] = [];
+    const port = new Port();
+    const fake = fakeEngine();
+    const raiseWindow = vi.fn((id: number) => { if (id === 2) throw new Error("window_unavailable|window 2 is not available (closed?)"); return id === 1; });
+    new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), raiseWindow }), (line) => logs.push(line));
+    port.deliver({ type: "raiseWindow", sessionId: "s1", windowId: 1 });
+    expect(raiseWindow, "no session yet").not.toHaveBeenCalled();
+    port.deliver({ type: "start", sessionId: "s1", quality: DEFAULT_QUALITY, native });
+    await flush();
+    port.deliver({ type: "raiseWindow", sessionId: "other", windowId: 1 });
+    port.deliver({ type: "raiseWindow", sessionId: "s1", windowId: 1 });
+    port.deliver({ type: "raiseWindow", sessionId: "s1", windowId: 3 });
+    port.deliver({ type: "raiseWindow", sessionId: "s1", windowId: 2 });
+    expect(raiseWindow.mock.calls.map(([id]) => id)).toEqual([1, 3, 2]);
+    expect(logs).toEqual(expect.arrayContaining(["window 1: raised and in front", "window 3: raised; Windows kept another window in front",
+      "window 2: not raised: window 2 is not available (closed?)"]));
+  });
+
   it("lists the cameras, never while a session holds the engine", async () => {
     const port = new Port();
     const fake = fakeEngine();

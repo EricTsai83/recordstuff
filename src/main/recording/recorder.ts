@@ -65,6 +65,8 @@ export interface SessionWindow extends WindowChoice {
   appAudioOnly: boolean;
   app: WindowApp & { path: string };
   title: string;
+  /** Where it was when the start found it, in Electron's coordinates: the countdown's digit goes at its top-right (D6). */
+  frame: { x: number; y: number; width: number; height: number };
 }
 
 /** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
@@ -115,6 +117,8 @@ export interface RecorderHost {
 export interface CountdownPresentation {
   /** A tick plays with each digit (plan 046). */
   sound: boolean;
+  /** A window's recording (plan 103, D6): the digit goes at this frame's top-right, not the display's. */
+  window?: { x: number; y: number; width: number; height: number };
   /** A line under the digit (plan 097): the problems the recording starts with, so the user can still cancel. */
   notice?: string;
 }
@@ -153,6 +157,11 @@ export interface RecorderDeps {
   countdownNotice?: () => string | undefined;
   /** Whether the session records the system's sound (plan 101), read once per session like quality; absent means on. */
   systemAudio?: () => boolean;
+  /**
+   * Brings the window a prepared start records to the front (plan 103, D6), just before its countdown or, with none, its
+   * recording: main activates its app on macOS, the session's process raises it on Windows. Absent does nothing.
+   */
+  bringForward?: (window: SessionWindow, sessionId: string) => void;
   /** Read once per session like quality (plan 074); absent means off. */
   microphone?: () => SessionMicrophone;
   /** The same for the camera (plan 075); absent, or undefined from it, means off. */
@@ -1006,6 +1015,18 @@ export class Recorder {
       session.overlay = true;
       this.present("prepare", (presenter) => presenter.prepare?.(this.presentation(session)));
     }
+    this.goOn(session);
+  }
+
+  /**
+   * A prepared start goes on: the window it records brought forward first (plan 103, D6), then the countdown or, with
+   * none, the recording.
+   */
+  private goOn(session: Session): void {
+    if (session.window && this.deps.bringForward) {
+      try { this.deps.bringForward(session.window, session.id); }
+      catch (cause) { this.deps.log(`recorder: session ${session.id} window not brought forward: ${messageOf(cause)}`); }
+    }
     if (session.countdownSeconds > 0) this.beginCountdown(session);
     else this.record(session);
   }
@@ -1016,6 +1037,8 @@ export class Recorder {
       // Start takes the preview only when it shows what this start records (plan 103): a display's preview never becomes
       // a window's recording. Another source lets it go first, as Start editable recording does with a plain preview.
       if (held.window?.id === window?.id && held.window?.pid === window?.pid) {
+        // Where the window is now, which may have moved while previewed (review pass 1 of step 5a): its digit goes there.
+        if (held.window && window) held.window = { ...held.window, frame: { ...window.frame } };
         this.promote(held);
         return;
       }
@@ -1250,8 +1273,7 @@ export class Recorder {
           else this.emit({ type: "preview" });
           return;
         }
-        if (session.countdownSeconds > 0) this.beginCountdown(session);
-        else this.record(session);
+        this.goOn(session);
         return;
       case "started": {
         // `arming` follows `prepared`, which set the report.
@@ -1382,7 +1404,8 @@ export class Recorder {
   /** Media can exist only after `record`, and not once the finalizer owns the attempt. */
   /** What the countdown's overlay shows with each digit: the tick, and the line under it. */
   private presentation(session: Session): CountdownPresentation {
-    return { sound: session.countdownSound, ...(session.countdownNotice ? { notice: session.countdownNotice } : {}) };
+    return { sound: session.countdownSound, ...(session.countdownNotice ? { notice: session.countdownNotice } : {}),
+      ...(session.window ? { window: { ...session.window.frame } } : {}) };
   }
 
   private cameraStateChanged(session: Session, state: NonNullable<Session["cameraState"]>): void {

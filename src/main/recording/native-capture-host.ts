@@ -433,6 +433,12 @@ export class NativeCaptureHost implements RecorderHost {
     this.post({ type: "stop", sessionId });
   }
 
+  /** Brings the session's window to the front, on Windows (plan 103, D6 and D10); nothing when this process does not run it. */
+  raiseWindow(sessionId: string, windowId: number): void {
+    if (!this.child || this.watching !== sessionId) return;
+    this.post({ type: "raiseWindow", sessionId, windowId });
+  }
+
   /** The session's camera from its next frame on (plan 075): the bubble at its position on the recorded display. */
   setCamera(sessionId: string, camera: SessionCamera, hidden: boolean): void {
     if (!this.child || this.watching !== sessionId || !this.display) return;

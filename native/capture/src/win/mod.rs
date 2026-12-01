@@ -11,6 +11,7 @@ pub mod compositor;
 pub mod edit;
 pub mod hardware;
 mod mft;
+pub mod raise;
 pub mod session;
 pub mod thumbnail;
 pub mod video;

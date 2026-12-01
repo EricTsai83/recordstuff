@@ -91,6 +91,10 @@ describe("isMainMessage", () => {
     expect(isHostMessage({ type: "windowThumbnail", id: 7, error: "gone", gone: false })).toBe(false);
     expect(isHostMessage({ type: "windowThumbnail", id: -1, error: "failed" })).toBe(false);
     expect(isHostMessage({ type: "windowThumbnailsDone" })).toBe(true);
+    // Raising the session's window (plan 103, D6 and D10).
+    expect(isMainMessage({ type: "raiseWindow", sessionId: "s1", windowId: 7 })).toBe(true);
+    expect(isMainMessage({ type: "raiseWindow", sessionId: "", windowId: 7 })).toBe(false);
+    expect(isMainMessage({ type: "raiseWindow", sessionId: "s1", windowId: 0 })).toBe(false);
   });
 
   it("carries a built-in input's closed lid (plan 089, D2)", () => {
