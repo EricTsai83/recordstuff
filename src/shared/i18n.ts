@@ -216,7 +216,7 @@ export const ZH_TW = {
   "Primary display": "主螢幕",
   "Follow the primary display": "跟隨主螢幕",
   "Display {id}": "螢幕 {id}",
-  "Click to record": "點一下開始錄影",
+  "Record this window": "錄這個視窗",
   "Esc to cancel": "按 Esc 取消",
   "Untitled window": "未命名視窗",
   // The Studio's window grid (plan 103, step 4, D4 and D14).

@@ -31,7 +31,7 @@ export interface PickerWindow {
 export interface PickerView {
   /** Front to back, as hit-testing reads them. */
   windows: PickerWindow[];
-  words: { click: string; browserHint: string; untitled: string; escape: string };
+  words: { record: string; browserHint: string; untitled: string; escape: string };
 }
 
 export interface PickerBridge {
@@ -77,7 +77,7 @@ export function isPickerView(value: unknown): value is PickerView {
   const v = value as Record<string, unknown>;
   const words = v["words"] as Record<string, unknown> | undefined;
   return Array.isArray(v["windows"]) && v["windows"].every(isPickerWindow) && !!words
-    && ["click", "browserHint", "untitled", "escape"].every((key) => typeof words[key] === "string");
+    && ["record", "browserHint", "untitled", "escape"].every((key) => typeof words[key] === "string");
 }
 
 function isPickerWindow(value: unknown): value is PickerWindow {
@@ -90,7 +90,7 @@ function isPickerWindow(value: unknown): value is PickerWindow {
 /** What every overlay says, in the app's language (D3). */
 export function pickerWords(language: Language): PickerView["words"] {
   return {
-    click: t("Click to record", language),
+    record: t("Record this window", language),
     escape: t("Esc to cancel", language),
     untitled: t("Untitled window", language),
     browserHint: t("To record one tab, drag it out into its own window", language),

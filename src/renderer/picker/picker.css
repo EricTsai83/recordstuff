@@ -11,34 +11,70 @@ body,
   user-select: none;
 }
 
+/* The window under the pointer: rounded as macOS windows are, with a soft glow (2026-12-01). */
 .picker-outline {
   position: absolute;
   box-sizing: border-box;
   border: 3px solid var(--recording);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--recording) 25%, transparent),
+    0 0 24px color-mix(in oklab, var(--recording) 45%, transparent);
   pointer-events: none;
 }
 
-.picker-label {
+/* The card at the window's centre: its title and app, the one button that picks it, and how to cancel. */
+.picker-card {
   position: absolute;
-  max-width: min(28rem, calc(100% - 1rem));
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  max-width: min(22rem, calc(100% - 1rem));
+  padding: 0.875rem 1.125rem;
+  border-radius: var(--radius-lg);
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: var(--shadow-lg);
   font-size: var(--text-sm);
   line-height: 1.35;
-  pointer-events: none;
+  text-align: center;
+  cursor: default;
 }
 
-.picker-label .picker-title {
+.picker-card .picker-title {
+  max-width: 100%;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.picker-label .picker-hint {
+.picker-card .picker-app,
+.picker-card .picker-hint {
   color: var(--muted-foreground);
+}
+
+.picker-card .picker-record {
+  margin: 0.375rem 0 0.125rem;
+  padding: 0.375rem 1rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--recording);
+  color: var(--destructive-foreground);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.picker-card .picker-record:hover {
+  filter: brightness(0.92);
+}
+
+.picker-card .picker-record:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.picker-card .picker-tab {
+  margin-top: 0.25rem;
+  font-size: var(--text-2xs);
 }
