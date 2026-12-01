@@ -155,7 +155,7 @@ export const windowsRetainedData = [
 
 /** RecordStuff's Recording and General tabs, in the app's order (src/main/settings/settings-model.ts). */
 export const settings = [
-  { tab: "Recording", setting: "Screen", options: "Primary or a connected display", fallback: "Primary" },
+  { tab: "Recording", setting: "Screen", options: "Primary or a connected display, or a window chosen by click or in the Recording Studio", fallback: "Primary" },
   { tab: "Recording", setting: "Hide menu bar", options: "On / Off; leaves the menu bar and its icons out of recordings, and the strip it keeps at the top", fallback: "Off" },
   { tab: "Recording", setting: "Hide Dock", options: "On / Off; leaves the Dock out of recordings, and its strip when it stays on screen", fallback: "Off" },
   { tab: "Recording", setting: "Hide desktop icons and widgets", options: "On / Off; leaves desktop icons and widgets out of recordings", fallback: "Off" },
