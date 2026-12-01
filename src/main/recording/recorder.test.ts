@@ -766,6 +766,17 @@ describe("the microphone (plan 074)", () => {
       expect(cancelled.some((event) => "reason" in event && event.reason === "windowUnavailable")).toBe(false);
     });
 
+    it("goes on recording a window when a display is removed, which only ends a display's recording (step 6, interrogate)", async () => {
+      const logs: string[] = [];
+      const ctx = setup({ log: (line) => logs.push(line) });
+      await startRecording(ctx, window);
+      ctx.recorder.displayRemoved();
+      await flush();
+      expect(ctx.recorder.state.type).toBe("recording");
+      expect(ctx.events.some((event) => event.type === "failed" || event.type === "displayFailed")).toBe(false);
+      expect(logs).toContainEqual(expect.stringContaining("a display was removed; the window it records goes on"));
+    });
+
     it("ignores a window unavailable once recording, which the engine never sends then", async () => {
       const ctx = setup();
       await startRecording(ctx, window);

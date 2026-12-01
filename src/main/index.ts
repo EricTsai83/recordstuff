@@ -793,7 +793,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
    */
   const bringForward = (window: { id: number; app: { name: string; path: string } }, sessionId: string): void => {
     if (process.platform === "win32") { host.raiseWindow(sessionId, window.id); return; }
-    if (process.platform !== "darwin" || !window.app.path) return;
+    // Only an app bundle is opened (plan 103 step 6, interrogate): opening a bare executable runs a second copy in Terminal.
+    if (process.platform !== "darwin" || !/\.app\/?$/i.test(window.app.path)) {
+      if (process.platform === "darwin") log(`window: ${window.app.name} has no app bundle to bring forward`);
+      return;
+    }
     void shell.openPath(window.app.path).then((error) => log(error ? `window: bringing ${window.app.name} forward failed: ${error}` : `window: brought ${window.app.name} forward`));
   };
   /** The session's window as main hands it to the recorder: the window found, and whether only its app's sound is taken. */
@@ -891,7 +895,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     historyFailed: recordingResults.historyFailed,
     displays: displays(), display: settings.display, source: settings.source, systemUi: settings.systemUi, appAudioOnly: settings.appAudioOnly,
     windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
-      app: window.app.name || window.app.id, title: window.title, ...(thumbnail ? { thumbnail } : {}) })) },
+      app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
+    ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),
     // The window being recorded (plan 103, D9), and for how long when the menu is built, which is when it opens.
     ...(() => {
       const window = recorder.state.type === "recording" ? recorder.recordingWindow : undefined;

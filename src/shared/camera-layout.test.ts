@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import cases from "./camera-layout.cases.json";
 import {
-  CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, DEFAULT_CAMERA_POSITION, MAX_POSITIONS, PRIMARY_DISPLAY_KEY,
-  bubbleRadius, bubbleRect, cameraCrop, cameraViewRect, cameraPosition, copyCameraLayout, insideBubble, isCameraLayout, positionFromRect,
+  CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, DEFAULT_CAMERA_POSITION, MAX_POSITIONS, PRIMARY_DISPLAY_KEY, WINDOW_POSITION_KEY,
+  bubbleRadius, bubbleRect, recordedPosition, cameraCrop, cameraViewRect, cameraPosition, copyCameraLayout, insideBubble, isCameraLayout, positionFromRect,
   previewSize, withPosition, type CameraLayout,
 } from "./camera-layout";
 import { RESOLUTION_CAPS, fitWithinCap } from "./quality";
@@ -173,5 +173,17 @@ describe("stored layouts", () => {
     const copy = copyCameraLayout(original);
     copy.positions[0]!.x = 0.9;
     expect(original.positions[0]!.x).toBe(0.1);
+  });
+});
+
+describe("the windows' camera place (plan 103, D16)", () => {
+  it("is kept however many displays are placed after it (step 6, interrogate)", () => {
+    let layout = withPosition(DEFAULT_CAMERA_LAYOUT, WINDOW_POSITION_KEY, { x: 0.1, y: 0.2 });
+    for (let display = 0; display < MAX_POSITIONS + 4; display++) layout = withPosition(layout, `d${display}`, { x: 0.5, y: 0.5 });
+    expect(recordedPosition(layout, WINDOW_POSITION_KEY)).toEqual({ x: 0.1, y: 0.2 });
+    expect(layout.positions).toHaveLength(MAX_POSITIONS);
+    expect(isCameraLayout(layout)).toBe(true);
+    // The newest displays are the ones kept beside it.
+    expect(layout.positions.at(-1)?.display).toBe(`d${MAX_POSITIONS + 3}`);
   });
 });

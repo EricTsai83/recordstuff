@@ -109,4 +109,31 @@ describe("WindowGallery (plan 103, step 4, D4)", () => {
     expect(gallery.windows.map((entry) => entry.thumbnail === undefined)).toEqual([true, false]);
     expect(logs).toContainEqual("studio: window 1's thumbnail could not be encoded: bad bitmap");
   });
+
+  it("takes the thumbnails again once when a Live preview's start ended them, never while a session runs (step 6, interrogate)", async () => {
+    let allowed = true;
+    const { gallery, deps } = setup({ allowed: () => allowed });
+    deps.thumbnails.mockImplementationOnce(async (ids, onThumbnail) => {
+      onThumbnail(picture(ids[0]!));
+      throw new Error("a recording started before the window thumbnails were taken");
+    });
+    await gallery.refresh();
+    await flush();
+    await flush();
+    expect(deps.thumbnails).toHaveBeenCalledTimes(2);
+    expect(gallery.windows.every((entry) => entry.thumbnail !== undefined)).toBe(true);
+    // Ended by a recording: listing is not allowed, so nothing is taken again.
+    deps.thumbnails.mockClear();
+    deps.thumbnails.mockImplementationOnce(async () => { allowed = false; throw new Error("a recording started"); });
+    await gallery.refresh();
+    await flush();
+    expect(deps.thumbnails).toHaveBeenCalledTimes(1);
+    // Ending again and again is retried only once.
+    allowed = true;
+    deps.thumbnails.mockClear();
+    deps.thumbnails.mockImplementation(async () => { throw new Error("ended"); });
+    await gallery.refresh();
+    for (let i = 0; i < 6; i++) await flush();
+    expect(deps.thumbnails).toHaveBeenCalledTimes(2);
+  });
 });

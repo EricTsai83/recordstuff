@@ -3,7 +3,7 @@
  * and the preview where it is placed.
  */
 import { CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, WINDOW_POSITION_KEY, recordedPosition } from "../../../shared/camera-layout";
-import type { DisplayInfo } from "../../../shared/display";
+import { titleMatches, type DisplayInfo } from "../../../shared/display";
 import { displayResolution } from "../../display/display-source";
 import { translate as t } from "../../../shared/i18n";
 import { effectiveQuality, fitWithinCap } from "../../../shared/quality";
@@ -95,9 +95,33 @@ export function recordedSize(ctx: AppContext): { width: number; height: number }
  * started, while one shows this display; otherwise the display without the strips a hidden menu bar or Dock keeps now
  * (macOS, plan 099), or all of it.
  */
+/** The frame of the window settings keep, as the Studio's grid lists it: this run's choice first, else app and title. */
+function sourceWindowFrame(ctx: AppContext): { x: number; y: number; width: number; height: number } | undefined {
+  const source = ctx.source ?? ctx.display;
+  if (source.kind !== "window") return undefined;
+  const list = ctx.windows?.list ?? [];
+  const picked = ctx.windows?.chosen;
+  const entry = list.find((each) => picked !== undefined && each.id === picked.id && each.pid === picked.pid)
+    ?? list.find((each) => each.appId === source.app.id && titleMatches(each.title, source.title));
+  return entry?.frame;
+}
+
 function recordedArea(ctx: AppContext, display: DisplayInfo): { width: number; height: number } {
-  if (ctx.captureArea?.display === display.id) return { width: ctx.captureArea.width, height: ctx.captureArea.height };
   const even = (value: number): number => Math.max(2, Math.round(value / 2) * 2);
+  // A window as the source (plan 103 step 6, interrogate): the window's own proportions, never the display's or a crop
+  // the Hide switches would make (D15): the engine's size once a session captures it, else the listed window's.
+  if ((ctx.source ?? ctx.display).kind === "window") {
+    if (ctx.windowCapture) return { ...ctx.windowCapture };
+    const frame = sourceWindowFrame(ctx);
+    if (frame) {
+      const centre = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+      const on = ctx.displays.find((each) => each.x !== undefined && each.y !== undefined && centre.x >= each.x && centre.x < each.x + each.logicalWidth
+        && centre.y >= each.y && centre.y < each.y + each.logicalHeight) ?? display;
+      return { width: even(frame.width * on.scaleFactor), height: even(frame.height * on.scaleFactor) };
+    }
+    return { width: even(display.logicalWidth * display.scaleFactor), height: even(display.logicalHeight * display.scaleFactor) };
+  }
+  if (ctx.captureArea?.display === display.id) return { width: ctx.captureArea.width, height: ctx.captureArea.height };
   const bounds = { x: display.x ?? 0, y: display.y ?? 0, width: display.logicalWidth, height: display.logicalHeight };
   const crop = ctx.platform === "darwin" && ctx.systemUi && display.workArea && display.x !== undefined && display.y !== undefined
     ? systemUiCrop(bounds, display.workArea, display.scaleFactor, ctx.systemUi) : undefined;

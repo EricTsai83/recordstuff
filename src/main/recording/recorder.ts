@@ -557,6 +557,12 @@ export class Recorder {
     return this.session?.window;
   }
 
+  /** The size the engine reported capturing the session at, once prepared; undefined before. */
+  get captureSize(): { width: number; height: number } | undefined {
+    const capture = this.session?.capture;
+    return capture?.width && capture.height ? { width: capture.width, height: capture.height } : undefined;
+  }
+
   /**
    * A start from idle (plan 016): `window` is what main's source resolver found for it (plan 103), absent for a
    * display. Taken with the session's other choices, so nothing read later can change what this start records.
@@ -1772,6 +1778,12 @@ export class Recorder {
     if (session && !session.finalizing) {
       if (session.phase === "stopping") {
         this.deps.log(`recorder: session ${session.id} display removed after the stop was sent; saving what was recorded`);
+        return;
+      }
+      // A window is recorded wherever it is (plan 103 step 6, interrogate): a display going away does not end it; the
+      // window closing does, through the engine.
+      if (session.window) {
+        this.deps.log(`recorder: session ${session.id} a display was removed; the window it records goes on`);
         return;
       }
       if (this.cancelMarked(session, "recording display removed")) return;
