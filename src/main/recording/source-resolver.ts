@@ -1,4 +1,4 @@
-import type { DisplayPreference, RecordingSource, WindowInfo } from "../../shared/display";
+import { rememberedTitle, titleMatches, type DisplayPreference, type RecordingSource, type WindowInfo } from "../../shared/display";
 
 /**
  * What a start records (plan 103): a display, the window settings remember, or nothing yet, so the picker asks.
@@ -40,7 +40,7 @@ export class SourceResolver {
   get chosenWindow(): { id: number; pid: number } | undefined {
     const source = this.deps.source();
     const chosen = this.chosen;
-    return chosen && source.kind === "window" && source.app.id === chosen.app.id && source.title === chosen.title ? { id: chosen.id, pid: chosen.pid } : undefined;
+    return chosen && source.kind === "window" && source.app.id === chosen.app.id && titleMatches(chosen.title, source.title) ? { id: chosen.id, pid: chosen.pid } : undefined;
   }
 
   async resolve(): Promise<ResolvedSource> {
@@ -61,7 +61,7 @@ export class SourceResolver {
       const same = windows.find((window) => window.id === chosen.id && window.pid === chosen.pid);
       if (same) return { kind: "window", window: same };
     }
-    const matches = windows.filter((window) => window.app.id === source.app.id && window.title === source.title);
+    const matches = windows.filter((window) => window.app.id === source.app.id && titleMatches(window.title, source.title));
     if (matches.length === 1) return { kind: "window", window: matches[0]! };
     this.deps.log(`source: ${matches.length === 0 ? "no window" : `${matches.length} windows`} of ${source.app.name || source.app.id} titled ${JSON.stringify(source.title)}; asking`);
     return { kind: "pick", reason: matches.length === 0 ? "notFound" : "ambiguous" };
@@ -72,7 +72,7 @@ export class SourceResolver {
    * A save that fails leaves both as they were, so no start prefers a window settings do not name.
    */
   async choose(window: WindowInfo): Promise<void> {
-    await this.deps.saveSource({ kind: "window", app: { id: window.app.id, name: window.app.name }, title: window.title });
+    await this.deps.saveSource({ kind: "window", app: { id: window.app.id, name: window.app.name }, title: rememberedTitle(window.title) });
     this.chosen = window;
   }
 }

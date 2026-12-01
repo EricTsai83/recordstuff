@@ -392,6 +392,20 @@ describe("NativeCaptureHost", () => {
     await expect(none).resolves.toBeUndefined();
   });
 
+  it("lets a second request for the windows join the listing in flight, so neither reads the other's as missing (plan 103 step 6)", async () => {
+    const ctx = setup();
+    const first = ctx.host.listWindows();
+    const second = ctx.host.listWindows();
+    expect(second).toBe(first);
+    expect(ctx.children).toHaveLength(1);
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    ctx.children.at(-1)!.deliver({ type: "windows", windows: [] });
+    await expect(second).resolves.toEqual([]);
+    // Once answered, the next request is a listing of its own.
+    void ctx.host.listWindows().catch(() => {});
+    expect(ctx.children).toHaveLength(2);
+  });
+
   it("lets listings of different kinds run together, a newer one replacing only its own kind (plan 103 step 4b-2, review pass 2)", async () => {
     const ctx = setup();
     const windows = ctx.host.listWindows();

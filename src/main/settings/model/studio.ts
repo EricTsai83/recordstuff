@@ -5,7 +5,7 @@
  */
 import { failureReason } from "../../recording/recording-result";
 import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
-import { windowName } from "../../../shared/display";
+import { titleMatches, windowName } from "../../../shared/display";
 import type { RecordingState } from "../../../shared/state";
 import type { AppAction, AppContext } from "../../app/ui-model";
 import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioGroup } from "./audio";
@@ -126,7 +126,7 @@ function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
   // app and title, the one a start would record (D5).
   const picked = gallery?.chosen;
   const exact = chosen ? gallery?.list.find((entry) => picked !== undefined && entry.id === picked.id && entry.pid === picked.pid) : undefined;
-  const checked = exact ?? (chosen ? gallery?.list.find((entry) => entry.appId === chosen.app.id && entry.title === chosen.title) : undefined);
+  const checked = exact ?? (chosen ? gallery?.list.find((entry) => entry.appId === chosen.app.id && titleMatches(entry.title, chosen.title)) : undefined);
   const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
     id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,
     ...(entry.thumbnail ? { thumbnail: entry.thumbnail } : {}),

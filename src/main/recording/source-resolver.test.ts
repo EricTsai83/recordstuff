@@ -105,4 +105,15 @@ describe("SourceResolver (plan 103)", () => {
     await deps.saveSource({ kind: "primary" });
     expect(resolver.chosenWindow).toBeUndefined();
   });
+
+  it("remembers a window whose title is longer than settings keep, cut, and finds it again by that start (step 6, interrogate)", async () => {
+    const long = "Spec — " + "x".repeat(2000);
+    const { resolver, deps } = setup({ kind: "primary" }, [chrome(1, long), chrome(2, "Inbox")]);
+    await resolver.choose(chrome(1, long));
+    const saved = (deps.saveSource as unknown as { mock: { calls: [RecordingSource][] } }).mock.calls.at(-1)![0];
+    expect(saved.kind === "window" && saved.title.length).toBe(1024);
+    // A later run, with no window chosen this run, finds it by app and the cut title.
+    const later = setup(saved, [chrome(7, long), chrome(8, "Inbox")]);
+    expect(await later.resolver.resolve()).toEqual({ kind: "window", window: chrome(7, long) });
+  });
 });

@@ -291,8 +291,16 @@ export class NativeCaptureHost implements RecorderHost {
    * and their frames as the engine gives them (src/main/recording/window-list.ts converts them).
    */
   listWindows(allowed: () => boolean = () => true): Promise<ListedWindow[]> {
-    return this.list("windows", "the windows", allowed);
+    // Several asking at once (a start finding its window while the Studio's grid refreshes) share one listing, so none
+    // ends another's and reads its window as missing (plan 103 step 6, interrogate). Devices keep replacing.
+    if (this.windowsListing) return this.windowsListing;
+    const listing = this.list("windows", "the windows", allowed).finally(() => { if (this.windowsListing === listing) this.windowsListing = undefined; });
+    this.windowsListing = listing;
+    return listing;
   }
+
+  /** The windows listing in flight, which a second request joins. */
+  private windowsListing: Promise<ListedWindow[]> | undefined;
 
   private list(kind: "microphones" | "cameras", what: string, allowed: () => boolean): Promise<MicrophoneDevice[]>;
   private list(kind: "windows", what: string, allowed: () => boolean): Promise<ListedWindow[]>;
