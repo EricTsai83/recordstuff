@@ -570,6 +570,26 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(group(idle, context, "studioWindow")?.choices, "nothing listed yet").toEqual([]);
   });
 
+  it("shows Recording settings' screen row and the system's chrome as not applying while a window is the source (plan 103, step 4c, D15)", () => {
+    const displays = [{ id: "1", label: "Built-in Retina Display", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true }];
+    const mac: AppContext = { ...context, platform: "darwin", displays, systemUi: { menuBar: true, dock: false, desktop: false } };
+    const window: AppContext = { ...mac, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" } };
+    // A display as the source: as before.
+    expect(group(idle, mac, "screen")?.choices.some((choice) => choice.checked)).toBe(true);
+    expect(group(idle, mac, "hideMenuBar")).toMatchObject({ enabled: true });
+    // A window: no display checked, the window named, every display still choosable to switch back.
+    const screen = group(idle, window, "screen");
+    expect(screen?.choices.some((choice) => choice.checked)).toBe(false);
+    expect(screen).toMatchObject({ enabled: true, note: "Recording the window TextEdit — Notes. Choose a screen to record it instead.", noteKind: "status" });
+    expect(settingsAction(idle, window, "screen", "primary")).toEqual({ setDisplay: { kind: "primary" } });
+    for (const id of ["hideMenuBar", "hideDock", "hideDesktop", "studioHideMenuBar", "studioHideDock", "studioHideDesktop"]) {
+      expect(group(idle, window, id), id).toMatchObject({ enabled: false, note: "Applies to screen recordings only: a window is recorded without the rest of the screen." });
+    }
+    // The stored switch is kept, only not applied.
+    expect(group(idle, window, "hideMenuBar")?.choices.find((choice) => choice.checked)?.id).toBe("on");
+    expect(settingsAction(idle, window, "hideMenuBar", "off")).toBeUndefined();
+  });
+
   it("offers Record only this app's sound under the window picker, waiting on System audio (plan 103, D14)", () => {
     expect(group(idle, context, "studioAppAudioOnly")).toMatchObject({ control: "switch", enabled: true, choices: [{ id: "on", checked: false }, { id: "off", checked: true }] });
     expect(settingsAction(idle, context, "studioAppAudioOnly", "on")).toEqual({ setAppAudioOnly: true });
