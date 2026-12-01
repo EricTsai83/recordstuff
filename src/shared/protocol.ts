@@ -166,6 +166,11 @@ export type MainMessage =
    * nothing. `camera.deviceId` is ignored: the camera is not switched while recording.
    */
   | { type: "cameraLayout"; sessionId: string; camera: CameraChoice; hidden: boolean }
+  /**
+   * Brings the session's window to the front (plan 103, D6 and D10): restored when minimized and raised, on Windows; answered
+   * with nothing. Ignored for another session.
+   */
+  | { type: "raiseWindow"; sessionId: string; windowId: number }
   /** Whether the session's preview is watched (plan 075 step 7): Settings shows it, so its frames are made. */
   | { type: "cameraPreview"; sessionId: string; watching: boolean }
   /**
@@ -385,6 +390,8 @@ export function isMainMessage(value: unknown): value is MainMessage {
       return typeof value["watching"] === "boolean" && (value["deviceId"] === undefined || isNonEmptyString(value["deviceId"]));
     case "checkScreenAccess":
       return typeof value["displayId"] === "number" && Number.isInteger(value["displayId"]) && value["displayId"] >= 0;
+    case "raiseWindow":
+      return isNonEmptyString(value["sessionId"]) && isWindowId(value["windowId"]);
     case "windowThumbnails":
       return Array.isArray(value["ids"]) && value["ids"].length <= MAX_THUMBNAILS && value["ids"].every(isWindowId)
         && isThumbnailSide(value["maxWidth"]) && isThumbnailSide(value["maxHeight"]);

@@ -164,6 +164,23 @@ export function overlayBounds(displayBounds: Rectangle, workArea: Rectangle, not
   };
 }
 
+/**
+ * The overlay's bounds for a window's recording (plan 103, D6): sized from the whole display the window is on, as for a
+ * display, and placed at the window's top-right with the same insets, then moved inside that display's work area so the
+ * digit is whole even for a window that reaches past an edge or under the menu bar.
+ */
+export function windowOverlayBounds(window: Rectangle, displayBounds: Rectangle, workArea: Rectangle, notice = false): Rectangle {
+  const { width, height } = overlayBounds(displayBounds, workArea, notice);
+  const { rightInsetPt, topInsetPt } = COUNTDOWN_OVERLAY;
+  const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), Math.max(low, high));
+  return {
+    x: Math.round(clamp(window.x + window.width - rightInsetPt - width, workArea.x, workArea.x + workArea.width - width)),
+    y: Math.round(clamp(window.y + topInsetPt, workArea.y, workArea.y + workArea.height - height)),
+    width,
+    height,
+  };
+}
+
 /** A digit to draw, or `null` to fade the current one out. */
 export type CountdownValue = number | null;
 

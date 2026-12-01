@@ -633,7 +633,8 @@ describe("the microphone (plan 074)", () => {
   });
 
   describe("a window (plan 103)", () => {
-    const window = { id: 4321, pid: 777, appAudioOnly: false, app: { id: "com.google.Chrome", name: "Chrome", path: "/Applications/Google Chrome.app" }, title: "Spec" };
+    const window = { id: 4321, pid: 777, appAudioOnly: false, app: { id: "com.google.Chrome", name: "Chrome", path: "/Applications/Google Chrome.app" }, title: "Spec",
+      frame: { x: 100, y: 120, width: 800, height: 600 } };
 
     it("asks the host for the window resolved when the session began, and for its app's sound alone only with System audio on", async () => {
       for (const [systemAudio, appAudioOnly, expected] of [
@@ -697,6 +698,40 @@ describe("the microphone (plan 074)", () => {
       await flush();
       expect(ctx.host.capturedWith.at(-1)).toEqual({ window: { id: 4321, pid: 777 } });
       expect(ctx.host.recorded).not.toContain("s1");
+    });
+
+    it("brings the window forward once prepared, before its countdown, and puts the digit at its frame (D6)", async () => {
+      const order: string[] = [];
+      const shown: unknown[] = [];
+      const bringForward = vi.fn((_window: unknown, sessionId: string) => { order.push(`forward ${sessionId}`); });
+      const countdown = { show: vi.fn((_remaining: number, presentation: unknown) => { order.push("countdown"); shown.push(presentation); }),
+        update: vi.fn(), dismiss: vi.fn(async () => {}), close: vi.fn() };
+      const ctx = setup({ deps: { bringForward, countdown, countdownSeconds: () => 3 } });
+      ctx.recorder.startIfIdle(window);
+      await flush();
+      expect(bringForward, "not before it is prepared").not.toHaveBeenCalled();
+      ctx.host.emit(prepared("s1"));
+      await flush();
+      expect(order.slice(0, 2)).toEqual(["forward s1", "countdown"]);
+      expect(bringForward.mock.calls[0]![0]).toMatchObject({ id: 4321, app: { path: "/Applications/Google Chrome.app" } });
+      expect(shown[0]).toMatchObject({ window: { x: 100, y: 120, width: 800, height: 600 } });
+      // A previewed window that moved: Start takes the preview with the frame found now (review pass 1).
+      const previewed = setup({ deps: { countdown: { show: vi.fn(), update: vi.fn(), dismiss: vi.fn(async () => {}), close: vi.fn() }, countdownSeconds: () => 3 } });
+      previewed.recorder.startPreview(window);
+      await flush();
+      previewed.host.emit(prepared("s1"));
+      await flush();
+      previewed.recorder.startIfIdle({ ...window, frame: { x: 2000, y: 50, width: 640, height: 480 } });
+      await flush();
+      expect(previewed.recorder.recordingWindow?.frame).toEqual({ x: 2000, y: 50, width: 640, height: 480 });
+      // A display's start brings nothing forward and keeps the display's corner.
+      const notForward = vi.fn();
+      const display = setup({ deps: { bringForward: notForward, countdown: { show: vi.fn(), update: vi.fn(), dismiss: vi.fn(async () => {}), close: vi.fn() }, countdownSeconds: () => 3 } });
+      display.recorder.toggle();
+      await flush();
+      display.host.emit(prepared("s1"));
+      await flush();
+      expect(notForward).not.toHaveBeenCalled();
     });
 
     it("ignores a window unavailable once recording, which the engine never sends then", async () => {

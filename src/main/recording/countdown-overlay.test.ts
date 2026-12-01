@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COUNTDOWN_TIMING, overlayBounds, overlayFontPt, type Rectangle } from "../../shared/countdown";
+import { COUNTDOWN_OVERLAY, COUNTDOWN_TIMING, overlayBounds, overlayFontPt, windowOverlayBounds, type Rectangle } from "../../shared/countdown";
 
 const mock = vi.hoisted(() => {
   const windows: any[] = [];
@@ -171,6 +171,23 @@ describe("CountdownOverlay", () => {
     expect(names.indexOf("setBounds")).toBeLessThan(names.indexOf("send"));
     expect(names.indexOf("send")).toBeLessThan(names.indexOf("showInactive"));
     expect(window().calls.find(([name]: [string]) => name === "setBounds")).toEqual(["setBounds", overlayBounds(SECONDARY.bounds, SECONDARY.workArea)]);
+  });
+
+  it("puts a window's digit at its top-right on the display it is on, kept inside that display's work area (plan 103, D6)", () => {
+    const displayAt = vi.fn(() => PRIMARY);
+    const { presenter, window, logs } = overlay({ displayAt });
+    const frame = { x: 100, y: 200, width: 800, height: 600 };
+    presenter.show(3, { ...SILENT, window: frame });
+    expect(displayAt).toHaveBeenCalledWith(frame);
+    const bounds = windowOverlayBounds(frame, PRIMARY.bounds, PRIMARY.workArea);
+    expect(window().calls.find(([name]: [string]) => name === "setBounds")).toEqual(["setBounds", bounds]);
+    expect(bounds.x + bounds.width).toBe(900 - COUNTDOWN_OVERLAY.rightInsetPt);
+    expect(logs.at(-1)).toContain("at window 100,200 800x600");
+    // A window past the right edge: the digit stays on the display.
+    const past = windowOverlayBounds({ x: PRIMARY.workArea.x + PRIMARY.workArea.width - 100, y: PRIMARY.workArea.y - 50, width: 800, height: 600 },
+      PRIMARY.bounds, PRIMARY.workArea);
+    expect(past.x + past.width).toBeLessThanOrEqual(PRIMARY.workArea.x + PRIMARY.workArea.width);
+    expect(past.y).toBeGreaterThanOrEqual(PRIMARY.workArea.y);
   });
 
   it("falls back to the primary display, logged, when the recorded display is unknown", () => {

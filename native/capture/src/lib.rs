@@ -595,6 +595,23 @@ impl NativeCapture {
         AsyncTask::new(WindowsTask)
     }
 
+    /// Brings a window to the front on Windows (plan 103, D6 and D10): restored when minimized and raised; true when it
+    /// also became the foreground window. False on macOS, where main activates the app instead. Rejects with
+    /// `window_unavailable` when the window is gone.
+    #[napi]
+    pub fn raise_window(&self, window_id: i64) -> Result<bool> {
+        let window_id = u64::try_from(window_id).map_err(|_| failure(core::WINDOW_UNAVAILABLE, format!("{window_id} is not a window id")))?;
+        #[cfg(windows)]
+        {
+            platform::raise::raise(window_id).map_err(|e| failure(e.code, e.detail))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = window_id;
+            Ok(false)
+        }
+    }
+
     /// A thumbnail of one window (plan 103, step 4), within `maxWidth`×`maxHeight`, covered or not; never asked while a
     /// session runs. Rejects with `window_unavailable` when the window is gone.
     #[napi(ts_return_type = "Promise<WindowThumbnail>")]

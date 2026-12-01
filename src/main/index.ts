@@ -464,6 +464,10 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       const display = id ? screen.getAllDisplays().find((d) => String(d.id) === id) : undefined;
       return display ? { id: String(display.id), bounds: display.bounds, workArea: display.workArea } : undefined;
     },
+    displayAt: (area) => {
+      const display = screen.getDisplayMatching(area);
+      return { id: String(display.id), bounds: display.bounds, workArea: display.workArea };
+    },
     primaryDisplay: () => {
       const display = screen.getPrimaryDisplay();
       return { id: String(display.id), bounds: display.bounds, workArea: display.workArea };
@@ -652,6 +656,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       return problems.length ? problems.join(settings.language === "zh-TW" ? "、" : " · ") : undefined;
     },
     countdown: overlay,
+    // The window a start records comes forward before its countdown (plan 103, D6).
+    bringForward: (window, sessionId) => bringForward(window, sessionId),
     // Only RecordStuff's own folders are created; a chosen one that is missing may be an offline drive.
     ensureWritableDir: dir => ensureWritableDir(dir, undefined,
       isSameFolder(dir, settings.defaultOutputDir) || dir === outputDirOverride),
@@ -779,8 +785,19 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     log,
   });
   const gallery = windowGallery;
+  /**
+   * Brings a recorded window forward (plan 103, D6 and D10): on macOS its app is activated through Launch Services, which
+   * step 0 found works from a menu bar app with no new permission (that window usually, not always, and a minimized one
+   * is not restored); on Windows the session's process restores and raises the window itself.
+   */
+  const bringForward = (window: { id: number; app: { name: string; path: string } }, sessionId: string): void => {
+    if (process.platform === "win32") { host.raiseWindow(sessionId, window.id); return; }
+    if (process.platform !== "darwin" || !window.app.path) return;
+    void shell.openPath(window.app.path).then((error) => log(error ? `window: bringing ${window.app.name} forward failed: ${error}` : `window: brought ${window.app.name} forward`));
+  };
   /** The session's window as main hands it to the recorder: the window found, and whether only its app's sound is taken. */
-  const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly });
+  const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly,
+    frame: { ...window.frame } });
   /**
    * A Live preview of the source settings keep (plan 103, step 4): a display at once; a window once the source resolver
    * finds it on screen, still only while the Studio is open and nothing else began meanwhile. False when none can begin.
@@ -1340,12 +1357,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       return true;
     },
     startPreview,
-    // D10: on macOS the app is activated through Launch Services right after the person's click, which step 0 found
-    // works from a menu bar app, with no new permission; the exact window is not raised, nor a minimized one restored.
     showRecordedWindow: () => {
       const window = recorder.recordingWindow;
-      if (process.platform !== "darwin" || !window?.app.path) { log("tray: no recorded window's app to bring forward"); return; }
-      void shell.openPath(window.app.path).then((error) => log(error ? `tray: bringing ${window.app.name} forward failed: ${error}` : `tray: brought ${window.app.name} forward`));
+      const sessionId = recorder.previewSessionId;
+      if (!window || !sessionId) { log("tray: no recorded window to bring forward"); return; }
+      bringForward(window, sessionId);
     },
     studioPicture: (shown) => {
       pictureHiddenFor = shown || recorder.preview ? undefined : recorder.previewSessionId;

@@ -761,7 +761,7 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     }
   });
 
-  it("leads a window's recording with the window and the time it has recorded, which brings its app forward on macOS (D9, D10)", () => {
+  it("leads a window's recording with the window and the time it has recorded, which brings it forward (D9, D10)", () => {
     const recording = { type: "recording" as const, startedAt: "2026-12-01T00:00:00Z" };
     const ctx: AppContext = { ...en, recordingWindow: { app: "Chrome", title: "Spec", elapsedSeconds: 192.7 } };
     const menu = trayModel(recording, ctx);
@@ -769,8 +769,8 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     expect(menu.tooltip).toContain("Recording: Chrome — Spec");
     expect(trayModel(recording, { ...ctx, recordingWindow: { app: "Chrome", title: "Spec", elapsedSeconds: 3725 } }).menu[0])
       .toMatchObject({ label: "Recording: Chrome — Spec · 1:02:05" });
-    // Windows raises the window from step 5, with the countdown: named, not yet chosen.
-    expect(trayModel(recording, { ...ctx, platform: "win32" }).menu[0]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", enabled: false });
+    // Windows raises the window itself (step 5).
+    expect(trayModel(recording, { ...ctx, platform: "win32" }).menu[0]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", action: "showRecordedWindow", enabled: true });
     // A display's recording keeps Stop first.
     expect(trayModel(recording, en).menu[0]).toMatchObject({ action: "stop" });
   });
