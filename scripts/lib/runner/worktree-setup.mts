@@ -17,6 +17,16 @@ export const MARKER_DIR = ".worktree-setup";
 export const STALE_AFTER_MS = 30 * 60_000;
 
 /** The main checkout, from `git rev-parse --path-format=absolute --git-common-dir` (its `.git`). */
+/**
+ * Whether the worktree lacks Electron's binary (2026-12-01): Electron's package downloads it from its own `install.js`,
+ * which `pnpm install` runs only where it built the package itself, so a worktree served from the store can have the
+ * package and no `dist`, and `pnpm start:app` then fails at once.
+ */
+export function electronMissing(worktree: string): boolean {
+  const electron = path.join(worktree, "node_modules", "electron");
+  return fs.existsSync(path.join(electron, "install.js")) && !fs.existsSync(path.join(electron, "dist"));
+}
+
 export function mainCheckoutOf(gitCommonDir: string): string {
   return path.dirname(path.resolve(gitCommonDir));
 }

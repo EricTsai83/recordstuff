@@ -6,8 +6,9 @@
  * t3.json runs it when T3 Code creates a worktree; any other agent or person runs it by hand.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { acquire, finish, mainCheckoutOf, processStart, seedCargoTarget, setupState } from "./lib/runner/worktree-setup.mts";
+import { acquire, electronMissing, finish, mainCheckoutOf, processStart, seedCargoTarget, setupState } from "./lib/runner/worktree-setup.mts";
 
 const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8" }).trim();
 const worktree = git("rev-parse", "--show-toplevel");
@@ -31,6 +32,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => fa
 
 const install = spawnSync("pnpm", ["install", "--frozen-lockfile"], { cwd: worktree, stdio: "inherit", shell: process.platform === "win32" });
 if (install.status !== 0) fail(`pnpm install --frozen-lockfile exited ${install.status ?? install.signal}`);
+if (electronMissing(worktree)) {
+  console.log("setup:worktree: Electron's binary is missing; downloading it");
+  const electron = spawnSync(process.execPath, [path.join(worktree, "node_modules", "electron", "install.js")], { cwd: worktree, stdio: "inherit" });
+  if (electron.status !== 0 || electronMissing(worktree)) fail(`Electron's install.js exited ${electron.status ?? electron.signal}`);
+}
 try {
   const began = Date.now();
   const seed = seedCargoTarget(worktree, main);

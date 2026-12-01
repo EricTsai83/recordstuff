@@ -249,7 +249,13 @@ fn deliver(shared: &Shared, sample: &CMSampleBuffer, kind: SCStreamOutputType, v
             return;
         }
         if status != Some(SCFrameStatus::Complete.0) {
-            shared.frame_without_picture(host_ns(unsafe { sample.presentation_time_stamp() }));
+            let pts = host_ns(unsafe { sample.presentation_time_stamp() });
+            // A window's stream suspends when it is minimized, hidden or closed (step 0): told at once.
+            if fit.is_some() && status == Some(SCFrameStatus::Suspended.0) {
+                shared.window_suspended(pts);
+            } else {
+                shared.frame_without_picture(pts);
+            }
             return;
         }
         let Some(image) = (unsafe { sample.image_buffer() }) else { return };
