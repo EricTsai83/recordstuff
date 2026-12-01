@@ -103,9 +103,8 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
   });
   // A window as the source (plan 103): no display is chosen and the Screen picker reads Off, the Window picker On.
   const window = (ctx.source ?? ctx.display).kind === "window";
-  const choices = window ? screen.choices.map((choice) => ({ ...choice, checked: false })) : screen.choices;
   return [
-    { ...group("studioScreen", screen.label, unlocked, choices),
+    { ...group("studioScreen", screen.label, unlocked, screen.choices),
       picker: { input: "screen", name: inputNames(ctx).screen, ...(window ? { off: true } : pickerProblem(problems.screen)), locked: !unlocked,
         parts: hides.map((hide) => hide.id) },
       ...(screen.recovery ? { recovery: screen.recovery } : {}) },

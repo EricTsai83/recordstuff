@@ -2,7 +2,7 @@
  * The Recording tab's rows: the screen, the output folder and file name, the countdown and its sound, hiding the
  * menu bar, and the video quality with its size estimate.
  */
-import { displayLabel, displayFailureText, type DisplayInfo } from "../../../shared/display";
+import { displayLabel, displayFailureText, windowName, type DisplayInfo } from "../../../shared/display";
 import { displayResolution, primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
 import { translate as t, type Language, type PlainMessageKey } from "../../../shared/i18n";
 import { FRAME_RATES, RESOLUTION_CAPS, VIDEO_QUALITIES, effectiveQuality, estimatedBytesPerMinute, formatBytes, isFrameRateAvailable, type ResolutionCap, type VideoQuality } from "../../../shared/quality";
@@ -60,7 +60,14 @@ export function screenGroup(ctx: AppContext, enabled: boolean): Group {
   const missing = preference.kind === "display" && chosenDisplayUnavailable(ctx) ? preference : undefined;
   if (missing) choices.push({ id: missing.id,
     label: t("{label} — Unavailable", ctx.language, { label: displayLabel(missing, ctx.language) }), enabled: false, checked: true, action: { setDisplay: missing } });
-  const result = group("screen", t("Screen", ctx.language), enabled, choices);
+  // A window as the source (plan 103, step 4c): no display is checked, and the row says which window is recorded.
+  const source = ctx.source ?? ctx.display;
+  const result = group("screen", t("Screen", ctx.language), enabled, source.kind === "window" ? choices.map((choice) => ({ ...choice, checked: false })) : choices);
+  if (source.kind === "window") {
+    result.note = t("Recording the window {window}. Choose a screen to record it instead.", ctx.language,
+      { window: windowName(source.app.name || source.app.id, source.title, ctx.language) });
+    result.noteKind = "status";
+  }
   // Drawn as the desktop's arrangement once every screen that can be chosen knows its place; otherwise a menu.
   const placed = choices.filter((choice) => choice.id !== "primary" && choice.enabled);
   if (placed.length > 0 && placed.every((choice) => choice.display)) result.control = "arrangement";
@@ -147,6 +154,16 @@ export function systemUiGroups(ctx: AppContext, enabled: boolean): Group[] {
       note: t("Windows cannot leave the taskbar out of a recording.", language) }];
   }
   const hide = ctx.systemUi ?? SHOW_SYSTEM_UI;
+  // They leave parts of the screen out (plan 099); a window is recorded without the rest of the screen, so they do not
+  // apply while a window is the source (plan 103, D15), and say so.
+  if ((ctx.source ?? ctx.display).kind === "window") {
+    const note = t("Applies to screen recordings only: a window is recorded without the rest of the screen.", language);
+    return [
+      { ...group("hideMenuBar", t("Hide menu bar", language), false, switchChoices(language, hide.menuBar, (value) => ({ setHideMenuBar: value }))), note },
+      { ...group("hideDock", t("Hide Dock", language), false, switchChoices(language, hide.dock, (value) => ({ setHideDock: value }))), note },
+      { ...group("hideDesktop", t("Hide desktop icons and widgets", language), false, switchChoices(language, hide.desktop, (value) => ({ setHideDesktop: value }))), note },
+    ];
+  }
   return [
     { ...group("hideMenuBar", t("Hide menu bar", language), enabled, switchChoices(language, hide.menuBar, (value) => ({ setHideMenuBar: value }))),
       info: t("Recordings leave out the menu bar and its icons, and the strip it keeps at the top of the screen. A menu you open is still recorded below it, as part of its app.", language) },
