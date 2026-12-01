@@ -24,7 +24,7 @@ import { abbreviateHome, type AppAction, type AppContext } from "../app/ui-model
 import { APP_NAME } from "../lib/app-name";
 import { preferencesUnlocked } from "../recording/recording-lock";
 import { AUDIO_VOLUME_GROUPS, isAudioVolumeGroup, microphoneDeviceGroup, microphoneGroup, microphoneLevelGroup, systemAudioGroup } from "./model/audio";
-import { CAMERA_FIELDS, cameraField, cameraGroup, cameraGroups, cameraShapeEnabled, isCameraField, previewDisplay, previewPosition, recordedShorterSide } from "./model/camera";
+import { CAMERA_FIELDS, cameraField, cameraGroup, cameraGroups, cameraPositionKey, cameraShapeEnabled, isCameraField, previewDisplay, previewPosition, recordedShorterSide } from "./model/camera";
 import { hotkeyGroup, languageGroup, notificationsGroup, proposesHotkey, shortcutListGroups, trayClickGroup, updateActions, updateChecksGroup } from "./model/general";
 import { type Group, group, withSectionHeadings } from "./model/group";
 import { dateFormats, failuresTab, projectResult, resultActions } from "./model/history";
@@ -234,7 +234,7 @@ export function settingsAction(
     const position = previewPosition(choiceId);
     const display = previewDisplay(ctx);
     return position && display && ctx.camera?.available
-      ? { setCameraPosition: { display: display.id, ...position } } : undefined;
+      ? { setCameraPosition: { display: cameraPositionKey(ctx, display.id), ...position } } : undefined;
   }
   if (groupId === "status") {
     const { action: offered, secondaryAction: secondary } = settingsStatus(state, ctx);

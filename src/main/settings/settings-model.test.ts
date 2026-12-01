@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_QUALITY } from "../../shared/quality";
+import { DEFAULT_CAMERA_LAYOUT } from "../../shared/camera-layout";
 import { DEFAULT_HOTKEY, SETTINGS_SHORTCUT } from "../../shared/hotkey";
 
 /** Former defaults and suggestions: valid custom values, no longer offered. */
@@ -769,6 +770,11 @@ describe("the camera's preview (plan 075, step 7)", () => {
 
   it("sends where the bubble was let go of on the display shown at any time, and nothing out of range", () => {
     expect(settingsAction(idle, on(), "cameraPreview", "0.25,1")).toEqual({ setCameraPosition: { display: "1", x: 0.25, y: 1 } });
+    // A window as the source: the windows' own place (plan 103, D16), shown and set apart from the display's.
+    const window: AppContext = { ...on(), source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" } };
+    expect(settingsAction(idle, window, "cameraPreview", "0.25,1")).toEqual({ setCameraPosition: { display: "window", x: 0.25, y: 1 } });
+    const placed: AppContext = { ...window, camera: { ...window.camera!, layout: { ...DEFAULT_CAMERA_LAYOUT, positions: [{ display: "1", x: 0.1, y: 0.1 }, { display: "window", x: 0.7, y: 0.3 }] } } };
+    expect(group(idle, placed, "cameraPreview")?.choices[0]?.id).toBe("0.7,0.3");
     expect(settingsAction(recording, on({ session: { hidden: false } }), "cameraPreview", "0,0.5")).toEqual({ setCameraPosition: { display: "1", x: 0, y: 0.5 } });
     for (const bad of ["1.5,0", "-0.1,0", "0.5", "0.5,0.5,0", "NaN,0", "0.1234567,0", "", "x,y"]) expect(settingsAction(idle, on(), "cameraPreview", bad), bad).toBeUndefined();
     expect(settingsAction(idle, on({ enabled: false }), "cameraPreview", "0.5,0.5"), "the camera off").toEqual({ setCameraPosition: { display: "1", x: 0.5, y: 0.5 } });

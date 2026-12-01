@@ -2,7 +2,7 @@
  * The camera's rows (plan 075): its switch and device, the bubble's size, rounding and mirror in pixels or percent,
  * and the preview where it is placed.
  */
-import { CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, recordedPosition } from "../../../shared/camera-layout";
+import { CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, WINDOW_POSITION_KEY, recordedPosition } from "../../../shared/camera-layout";
 import type { DisplayInfo } from "../../../shared/display";
 import { displayResolution } from "../../display/display-source";
 import { translate as t } from "../../../shared/i18n";
@@ -189,13 +189,22 @@ export function cameraShapeGroups(ctx: AppContext, unlocked: boolean): Group[] {
  * starting) the glass bubble; with the camera off or hidden from the recording there is nothing to drag. None without a
  * display to show.
  */
+/**
+ * Where the bubble the Studio places is kept: the previewed display's, or the windows' own place while a window is the
+ * source (plan 103, D16).
+ */
+export function cameraPositionKey(ctx: AppContext, displayId: string): string {
+  return (ctx.source ?? ctx.display).kind === "window" ? WINDOW_POSITION_KEY : displayId;
+}
+
 export function cameraPreviewGroup(ctx: AppContext): Group | undefined {
   const camera = ctx.camera;
   const display = previewDisplay(ctx);
   if (!camera || !display) return undefined;
   const language = ctx.language;
   const layout = camera.layout ?? DEFAULT_CAMERA_LAYOUT;
-  const { x, y } = recordedPosition(layout, display.id);
+  const key = cameraPositionKey(ctx, display.id);
+  const { x, y } = recordedPosition(layout, key);
   const granted = camera.access === undefined || camera.access === "granted";
   // The engine's picture whenever a session makes one: a Live preview or a recording, with the camera or not (D20).
   // Not while Live preview is switched off during the recording: the bubble's place then, as before it (2026-10-21).
@@ -220,7 +229,7 @@ export function cameraPreviewGroup(ctx: AppContext): Group | undefined {
   return {
     // The bubble is placed at any time, the camera off, a countdown or a recording in progress: a setting, as its shape (D7).
     ...group("cameraPreview", t("Preview", language), true,
-      [{ id, label: id, enabled: true, checked: true, action: { setCameraPosition: { display: display.id, x, y } } }]),
+      [{ id, label: id, enabled: true, checked: true, action: { setCameraPosition: { display: key, x, y } } }]),
     control: "cameraPreview",
     info: t("Drag the bubble, or move it with the arrow keys (Shift for larger steps).", language),
     cameraPreview: {
