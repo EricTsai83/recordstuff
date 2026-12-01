@@ -30,7 +30,7 @@ export function group(
 /** Rows drawn as an on/off switch, and as a row of segments; any other choice row is a menu. */
 const SWITCHES = new Set(["notifications", "updateChecks", "countdownSound", "studioOnStart", "hideMenuBar", "hideDock", "hideDesktop", "hideTaskbar",
   "editableRecording", "recordSystemAudio", "microphone", "camera", "studioCamera", "studioMicrophone", "studioHideMenuBar", "studioHideDock", "studioHideDesktop",
-  "studioHideTaskbar", "cameraShown", "cameraMirror"]);
+  "studioHideTaskbar", "cameraShown", "cameraMirror", "studioAppAudioOnly"]);
 const SEGMENTED = new Set(["countdown", "videoQuality", "language", "appearance"]);
 /** Segments drawn as icons, each named by its label: Appearance's three, one click each (2026-10-05, formerly a menu). */
 const ICON_SEGMENTS = new Set(["appearance"]);
@@ -48,7 +48,7 @@ const SECTIONS: Record<string, string> = {
   countdown: "countdown", countdownSound: "countdown", studioOnStart: "countdown",
   recordSystemAudio: "audio", microphone: "audio", microphoneDevice: "audio", microphoneLevel: "audio",
   camera: "camera", cameraDevice: "camera", cameraTest: "camera", cameraStudio: "camera",
-  studioControls: "studioChoices", studioType: "studioChoices", studioScreen: "studioChoices",
+  studioControls: "studioChoices", studioType: "studioChoices", studioScreen: "studioChoices", studioWindow: "studioChoices", studioAppAudioOnly: "studioChoices",
   studioHideMenuBar: "studioChoices", studioHideDock: "studioChoices", studioHideDesktop: "studioChoices", studioHideTaskbar: "studioChoices",
   studioCameraDevice: "studioChoices", studioCamera: "studioChoices", cameraWidth: "studioChoices", cameraHeight: "studioChoices",
   cameraRounding: "studioChoices", cameraMirror: "studioChoices", studioSystemAudio: "studioChoices", studioMicrophoneDevice: "studioChoices", studioMicrophone: "studioChoices",

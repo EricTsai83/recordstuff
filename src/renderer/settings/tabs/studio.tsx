@@ -11,7 +11,8 @@ import { flushSync } from "react-dom";
 import { isStudioPreviewRate, isStudioView, type StudioPreviewRate, type StudioView } from "../../../shared/studio-port";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
-import { Camera, CameraOff, ChevronDown, Ellipsis, Film, Lock, Mic, MicOff, Monitor, MonitorOff, Radio, Square, TriangleAlert, Video, Volume2, VolumeX } from "lucide-react";
+import { AppWindow, Camera, CameraOff, ChevronDown, Ellipsis, Film, Lock, Mic, MicOff, Monitor, MonitorOff, PanelTopDashed, Radio, Square, TriangleAlert, Video, Volume2, VolumeX } from "lucide-react";
+import { Input } from "../../components/ui/input";
 import type { SettingsGroup } from "../../../shared/settings-panel";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
@@ -161,6 +162,7 @@ function SwitchRow({ group, steady, label = group.label }: { group: SettingsGrou
 
 const PICKER_ICONS = {
   screen: [Monitor, MonitorOff],
+  window: [AppWindow, PanelTopDashed],
   camera: [Camera, CameraOff],
   system: [Volume2, VolumeX],
   microphone: [Mic, MicOff],
@@ -211,9 +213,10 @@ function Picker({ group }: { group: SettingsGroup }) {
         data-locked-source={picker.locked ? id : undefined} className="inline-flex min-w-0 max-w-full">
       <Popover>
         <PopoverTrigger render={button} />
-      <PopoverContent align="start" className="studio-picker-menu w-80 gap-2">
+      <PopoverContent align="start" className={cn("studio-picker-menu gap-2", picker.input === "window" ? "studio-window-menu" : "w-80")}>
         {problem && <p className="studio-picker-problem"><TriangleAlert aria-hidden="true" />{picker.problem}</p>}
         {on && <SwitchRow group={on} />}
+        {picker.input === "window" ? <WindowGrid group={group} id={id} /> : (
         <div role="radiogroup" aria-label={group.label} className="grid gap-px" data-disabled={!group.enabled || undefined}>
           {group.choices.map((choice) => {
             const checked = model.committed(group) === choice.id;
@@ -227,6 +230,7 @@ function Picker({ group }: { group: SettingsGroup }) {
             );
           })}
         </div>
+        )}
         {group.actions?.map((action) => (
           <Button key={action.id} id={`${id}-${action.id}`} variant="ghost" size="sm" className="studio-picker-action justify-start"
             disabled={!action.enabled || action.busy} onClick={() => void model.choose(group.id, action.id, `${id}-${action.id}`)}>
@@ -248,6 +252,44 @@ function Picker({ group }: { group: SettingsGroup }) {
       </Popover>
       </span>
     </ControlTooltip>
+  );
+}
+
+/**
+ * The window picker's grid (plan 103, D4): the windows on screen as cards of a thumbnail, the title and the app, front
+ * to back, with a search over title and app the page runs as it is typed. A card without a thumbnail yet keeps its room,
+ * so the grid does not move as the thumbnails fill in. Choosing one makes it the source.
+ */
+function WindowGrid({ group, id }: { group: SettingsGroup; id: string }) {
+  const [query, setQuery] = useState("");
+  const words = query.trim().toLocaleLowerCase();
+  const shown = words ? group.choices.filter((choice) => `${choice.label} ${choice.detail ?? ""}`.toLocaleLowerCase().includes(words)) : group.choices;
+  const empty = group.choices.length === 0 ? "No windows on screen. Open the window to record, then search again." : shown.length === 0 ? "No windows match." : undefined;
+  return (
+    <div className="grid gap-2">
+      <Input id={`${id}-search`} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+        placeholder={model.text("Search windows")} aria-label={model.text("Search windows")} disabled={!group.enabled} />
+      {empty ? <p className="studio-note" role="status">{model.text(empty)}</p> : (
+        <div role="radiogroup" aria-label={group.label} className="studio-window-grid" data-disabled={!group.enabled || undefined}>
+          {shown.map((choice) => {
+            const checked = model.committed(group) === choice.id;
+            return (
+              <button key={choice.id} type="button" role="radio" aria-checked={checked} id={`${id}-${choice.id}`}
+                className="studio-window-choice" disabled={!group.enabled || !choice.enabled}
+                aria-label={choice.detail ? `${choice.label} — ${choice.detail}` : choice.label}
+                // A card checked by the remembered title alone is chosen by a click all the same (review pass 2).
+                onClick={() => { if (!checked || choice.confirmable) void model.choose(group.id, choice.id, `${id}-${choice.id}`); }}>
+                <span className="studio-window-thumb" aria-hidden="true">
+                  {choice.thumbnail ? <img src={choice.thumbnail} alt="" draggable={false} /> : <AppWindow />}
+                </span>
+                <span className="studio-window-title" aria-hidden="true">{choice.label}</span>
+                {choice.detail && <span className="studio-window-app" aria-hidden="true">{choice.detail}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -528,7 +570,7 @@ function Toolbar({ controls }: { controls: SettingsGroup | undefined }) {
  */
 function Sources({ phase }: { phase: string | undefined }) {
   const type = groupOf("studioType");
-  const pickers = ["studioScreen", "studioCameraDevice", "studioSystemAudio", "studioMicrophoneDevice"].map(groupOf).filter((group): group is SettingsGroup => Boolean(group?.picker));
+  const pickers = ["studioScreen", "studioWindow", "studioCameraDevice", "studioSystemAudio", "studioMicrophoneDevice"].map(groupOf).filter((group): group is SettingsGroup => Boolean(group?.picker));
   if (!type && pickers.length === 0) return null;
   return (
     <section className="studio-sources" data-phase={phase} aria-labelledby="studio-sources-heading">

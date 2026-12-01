@@ -377,6 +377,26 @@ describe("NativeCaptureHost", () => {
     await expect(none).resolves.toBeUndefined();
   });
 
+  it("lets listings of different kinds run together, a newer one replacing only its own kind (plan 103 step 4b-2, review pass 2)", async () => {
+    const ctx = setup();
+    const windows = ctx.host.listWindows();
+    const windowsChild = ctx.children.at(-1)!;
+    const microphones = ctx.host.listMicrophones();
+    const microphonesChild = ctx.children.at(-1)!;
+    expect(windowsChild.killed, "a device listing does not end the windows'").toBe(false);
+    const newer = ctx.host.listMicrophones();
+    await expect(microphones).rejects.toThrow("a newer listing replaced it");
+    expect(microphonesChild.killed).toBe(true);
+    windowsChild.deliver({ type: "ready" });
+    windowsChild.deliver({ type: "windows", windows: [] });
+    await expect(windows).resolves.toEqual([]);
+    // A recording that starts ends every kind in flight.
+    const cameras = ctx.host.listCameras();
+    ctx.host.cancelListing();
+    await expect(newer).rejects.toThrow("a recording started before the inputs were listed");
+    await expect(cameras).rejects.toThrow("a recording started before the inputs were listed");
+  });
+
   it("rejects a listing whose process cannot start, rather than throwing into its caller", async () => {
     const host = new NativeCaptureHost({ entryPath: "/out/main/native-host-process.js", addonPath: "/out/native/recordstuff-capture.node",
       resolveDisplay: async () => undefined, ownPids: () => [], systemUi: () => ({ hide: SHOW_SYSTEM_UI }), log: () => {},

@@ -5,6 +5,7 @@
  */
 import { failureReason } from "../../recording/recording-result";
 import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
+import { windowName } from "../../../shared/display";
 import type { RecordingState } from "../../../shared/state";
 import type { AppAction, AppContext } from "../../app/ui-model";
 import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioGroup } from "./audio";
@@ -53,6 +54,7 @@ export function studioGroups(state: RecordingState, ctx: AppContext, unlocked: b
     studioControlsGroup(state, ctx),
     studioTypeGroup(ctx, unlocked),
     ...studioScreenGroups(ctx, unlocked, problems),
+    ...studioWindowGroups(ctx, unlocked),
     ...studioCameraGroups(ctx, unlocked, problems),
     ...studioSystemAudioGroups(ctx, unlocked),
     ...studioMicrophoneGroups(ctx, unlocked, problems),
@@ -99,11 +101,50 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
     return { ...hide, ...group(id, hide.label, hide.enabled, hide.choices), control: "switch" as const,
       ...(hide.note ? { note: hide.note } : {}), ...(hide.info ? { info: hide.info } : {}) };
   });
+  // A window as the source (plan 103): no display is chosen and the Screen picker reads Off, the Window picker On.
+  const window = (ctx.source ?? ctx.display).kind === "window";
+  const choices = window ? screen.choices.map((choice) => ({ ...choice, checked: false })) : screen.choices;
   return [
-    { ...group("studioScreen", screen.label, unlocked, screen.choices),
-      picker: { input: "screen", name: inputNames(ctx).screen, ...pickerProblem(problems.screen), locked: !unlocked, parts: hides.map((hide) => hide.id) },
+    { ...group("studioScreen", screen.label, unlocked, choices),
+      picker: { input: "screen", name: inputNames(ctx).screen, ...(window ? { off: true } : pickerProblem(problems.screen)), locked: !unlocked,
+        parts: hides.map((hide) => hide.id) },
       ...(screen.recovery ? { recovery: screen.recovery } : {}) },
     ...hides,
+  ];
+}
+
+/**
+ * The window's picker (plan 103, D4): the windows on screen as a grid of thumbnails, covered ones included and minimized
+ * ones not (D18), with a search the page runs and Search again; choosing one makes it the source, and Record only this
+ * app's sound (D14) sits under it. The window settings remember is the one checked: the frontmost with its app and title.
+ */
+function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
+  const language = ctx.language;
+  const source = ctx.source ?? ctx.display;
+  const chosen = source.kind === "window" ? source : undefined;
+  const gallery = ctx.windows;
+  // The window chosen this run while it is listed (two windows may share a title); else the frontmost with the remembered
+  // app and title, the one a start would record (D5).
+  const picked = gallery?.chosen;
+  const exact = chosen ? gallery?.list.find((entry) => picked !== undefined && entry.id === picked.id && entry.pid === picked.pid) : undefined;
+  const checked = exact ?? (chosen ? gallery?.list.find((entry) => entry.appId === chosen.app.id && entry.title === chosen.title) : undefined);
+  const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
+    id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,
+    ...(entry.thumbnail ? { thumbnail: entry.thumbnail } : {}),
+    enabled: true, checked: entry === checked, ...(entry === checked && !exact ? { confirmable: true } : {}),
+    action: { chooseWindow: { id: entry.id, pid: entry.pid } },
+  }));
+  const systemAudio = ctx.systemAudio ?? true;
+  const appAudio: Group = { ...group("studioAppAudioOnly", t("Record only this app's sound", language), unlocked && systemAudio,
+    switchChoices(language, ctx.appAudioOnly ?? false, (value) => ({ setAppAudioOnly: value }))), control: "switch",
+    ...(systemAudio ? {} : { note: t("System audio is off, so no app's sound is recorded.", language), noteKind: "status" as const }) };
+  return [
+    { ...group("studioWindow", t("Window", language), unlocked, choices),
+      actions: [{ id: "search", label: t(gallery?.searching ? "Searching…" : "Search again", language), enabled: unlocked && !gallery?.searching,
+        checked: false, action: "searchWindows" }],
+      picker: { input: "window", name: chosen ? windowName(chosen.app.name || chosen.app.id, chosen.title, language) : t("Not chosen", language),
+        ...(chosen ? {} : { off: true }), locked: !unlocked, parts: ["studioAppAudioOnly"] } },
+    appAudio,
   ];
 }
 

@@ -86,6 +86,11 @@ function isArea(value: unknown): boolean {
   const v = value as Record<string, unknown>;
   return [v["x"], v["y"], v["width"], v["height"]].every((n) => typeof n === "number" && Number.isFinite(n));
 }
+/** A window as the menu bar and the Studio name it (plan 103): its app and title, or its app alone when it has none. */
+export function windowName(app: string, title: string, language: Language): string {
+  return title.trim() ? t("{app} — {title}", language, { app, title }) : app;
+}
+
 export function displayLabel(display: { id: string; label: string; primary?: boolean }, language: Language): string {
   const label = display.label.trim() || t("Display {id}", language, { id: display.id });
   return display.primary ? t("{label} (Primary)", language, { label }) : label;

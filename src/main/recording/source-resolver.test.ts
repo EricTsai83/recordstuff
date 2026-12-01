@@ -95,4 +95,14 @@ describe("SourceResolver (plan 103)", () => {
     list([chrome(7, "Other", 900)]);
     expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
   });
+
+  it("names the window chosen this run while settings still name it, so two windows with one title stay apart (step 4b-2)", async () => {
+    const { resolver, deps } = setup(remembered, [chrome(1, "Spec"), chrome(2, "Spec")]);
+    expect(resolver.chosenWindow).toBeUndefined();
+    await resolver.choose(chrome(2, "Spec"));
+    expect(resolver.chosenWindow).toEqual({ id: 2, pid: 500 });
+    // Another source, or another title remembered, is no longer that window.
+    await deps.saveSource({ kind: "primary" });
+    expect(resolver.chosenWindow).toBeUndefined();
+  });
 });

@@ -24,6 +24,15 @@ export interface SettingsChoice {
   display?: DisplayFrame;
   /** One line saying what the choice does, shown with it (the Studio's preview rates, plan 092). */
   description?: string;
+  /** A window choice's picture (plan 103, D4): a `recordstuff-media://window-thumb/…` address; absent while none was taken. */
+  thumbnail?: string;
+  /** A window choice's app, shown under its title and searched with it (plan 103, D4). */
+  detail?: string;
+  /**
+   * Checked by the remembered app and title alone, not chosen this run (plan 103, D5): choosing it still makes it the one
+   * recorded, which matters when several windows share that title.
+   */
+  confirmable?: boolean;
 }
 export interface DisplayFrame {
   x: number;
@@ -109,7 +118,7 @@ export interface SettingsGroup {
    * menu holds the group's own choices, the devices, with the switch and the other groups named in `parts`.
    */
   picker?: {
-    input: "screen" | "camera" | "system" | "microphone";
+    input: "screen" | "window" | "camera" | "system" | "microphone";
     name: string;
     off?: boolean;
     problem?: string;
