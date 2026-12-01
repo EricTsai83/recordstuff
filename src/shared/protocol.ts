@@ -157,6 +157,11 @@ export type MainMessage =
   /** List the windows on screen a person can pick (plan 103, step 3); answered with `windows`. Only to a host with no session. */
   | { type: "listWindows" }
   /**
+   * Thumbnails of these windows within `maxWidth`×`maxHeight` (plan 103, step 4), one at a time in this order: answered
+   * with one `windowThumbnail` each, then `windowThumbnailsDone`. Only to a host with no session.
+   */
+  | { type: "windowThumbnails"; ids: number[]; maxWidth: number; maxHeight: number }
+  /**
    * The camera's bubble and whether it is shown, for the session's next frames (plan 075, D7 and D13); answered with
    * nothing. `camera.deviceId` is ignored: the camera is not switched while recording.
    */
@@ -275,6 +280,14 @@ export type HostMessage =
   /** The answer to `listWindows`: the windows front to back, or why they could not be listed. */
   | { type: "windows"; windows: ListedWindow[] }
   | { type: "windows"; error: string }
+  /**
+   * One window's thumbnail for `windowThumbnails`: `width`×`height` pixels in B, G, R, A order, rows packed; or why it
+   * could not be taken, `gone` when the window is no longer there.
+   */
+  | { type: "windowThumbnail"; id: number; width: number; height: number; bgra: Uint8Array }
+  | { type: "windowThumbnail"; id: number; error: string; gone?: true }
+  /** Every thumbnail `windowThumbnails` asked for has been answered, or the rest were given up. */
+  | { type: "windowThumbnailsDone" }
   /** The answer to `checkScreenAccess`, with the engine's reason when it is not "granted". */
   | { type: "screenAccess"; answer: ScreenAccess; detail?: string }
   | { type: "pong" };
@@ -306,6 +319,13 @@ function isWindowChoice(value: unknown): value is WindowChoice {
 function isMicrophoneChoice(value: unknown): value is MicrophoneChoice {
   return isRecord(value) && typeof value["enabled"] === "boolean" && (value["deviceId"] === undefined || isNonEmptyString(value["deviceId"]));
 }
+
+/** The most windows one `windowThumbnails` asks for: more than any desktop shows at once. */
+export const MAX_THUMBNAILS = 200;
+/** A thumbnail's side, asked for or given, in pixels. */
+export const MAX_THUMBNAIL_SIDE = 1024;
+const isWindowId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const isThumbnailSide = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_THUMBNAIL_SIDE;
 
 function isListedWindow(value: unknown): value is ListedWindow {
   return isRecord(value) && Number.isSafeInteger(value["id"]) && (value["id"] as number) > 0 && Number.isSafeInteger(value["pid"]) &&
@@ -365,6 +385,9 @@ export function isMainMessage(value: unknown): value is MainMessage {
       return typeof value["watching"] === "boolean" && (value["deviceId"] === undefined || isNonEmptyString(value["deviceId"]));
     case "checkScreenAccess":
       return typeof value["displayId"] === "number" && Number.isInteger(value["displayId"]) && value["displayId"] >= 0;
+    case "windowThumbnails":
+      return Array.isArray(value["ids"]) && value["ids"].length <= MAX_THUMBNAILS && value["ids"].every(isWindowId)
+        && isThumbnailSide(value["maxWidth"]) && isThumbnailSide(value["maxHeight"]);
     case "listMicrophones":
     case "listCameras":
     case "listWindows":
@@ -427,6 +450,13 @@ export function isHostMessage(value: unknown): value is HostMessage {
       return isLevel(value["peak"]) && isLevel(value["rms"]);
     case "meterStopped":
       return typeof value["error"] === "string";
+    case "windowThumbnail":
+      if (!isWindowId(value["id"])) return false;
+      if (value["bgra"] === undefined) return typeof value["error"] === "string" && (value["gone"] === undefined || value["gone"] === true);
+      return isThumbnailSide(value["width"]) && isThumbnailSide(value["height"]) && value["bgra"] instanceof Uint8Array
+        && value["bgra"].byteLength === value["width"] * value["height"] * 4 && value["error"] === undefined;
+    case "windowThumbnailsDone":
+      return true;
     case "windows":
       return Array.isArray(value["windows"]) ? value["windows"].every(isListedWindow) && value["error"] === undefined
         : typeof value["error"] === "string";

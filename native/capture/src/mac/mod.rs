@@ -11,6 +11,7 @@ pub mod meter;
 pub mod microphone;
 pub mod render;
 pub mod session;
+pub mod thumbnail;
 pub mod video;
 pub mod window_fit;
 pub mod window_list;

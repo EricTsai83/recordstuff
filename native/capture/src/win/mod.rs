@@ -12,6 +12,7 @@ pub mod edit;
 pub mod hardware;
 mod mft;
 pub mod session;
+pub mod thumbnail;
 pub mod video;
 pub mod window_list;
 

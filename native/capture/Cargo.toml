@@ -26,6 +26,9 @@ objc2-video-toolbox = "0.3"
 objc2-audio-toolbox = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-app-kit = "0.3"
+# A window's thumbnail for the Studio's window grid (plan 103, step 4, mac/thumbnail.rs): the type of the picture
+# ScreenCaptureKit's screenshot hands back.
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage"] }
 # The microphone's authorization (074), whose sound comes from CoreAudio's HAL (plan 078, mac/hal.rs), and the
 # camera probe's device list (mac/live_test.rs).
 objc2-av-foundation = { version = "0.3", default-features = false, features = [
@@ -83,6 +86,8 @@ windows = { version = "0.62", features = [
     "Win32_Media_Multimedia",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    # PrintWindow, for a window's thumbnail (plan 103, step 4, win/thumbnail.rs).
+    "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",

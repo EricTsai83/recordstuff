@@ -73,6 +73,26 @@ describe("isMainMessage", () => {
     expect(isHostMessage({ type: "cameras", error: "a recording is in progress" })).toBe(true);
     expect(isHostMessage({ type: "cameras", devices: [{ id: "", name: "x", default: false }] })).toBe(false);
   });
+  it("asks for window thumbnails within bounds and carries each one or why it could not be taken (plan 103, step 4)", () => {
+    expect(isMainMessage({ type: "windowThumbnails", ids: [7, 8], maxWidth: 320, maxHeight: 200 })).toBe(true);
+    expect(isMainMessage({ type: "windowThumbnails", ids: [], maxWidth: 320, maxHeight: 200 })).toBe(true);
+    for (const bad of [{ ids: [0] }, { ids: [1.5] }, { ids: ["7"] }, { ids: Array.from({ length: 201 }, (_, i) => i + 1) }, { maxWidth: 0 }, { maxHeight: 2000 }, { maxWidth: 320.5 }]) {
+      expect(isMainMessage({ type: "windowThumbnails", ids: [7], maxWidth: 320, maxHeight: 200, ...bad }), JSON.stringify(bad).slice(0, 40)).toBe(false);
+    }
+    const picture = { type: "windowThumbnail", id: 7, width: 2, height: 1, bgra: new Uint8Array(8) };
+    expect(isHostMessage(picture)).toBe(true);
+    // The pixels must be exactly width × height × 4 bytes, and bytes.
+    expect(isHostMessage({ ...picture, bgra: new Uint8Array(7) })).toBe(false);
+    expect(isHostMessage({ ...picture, bgra: [0, 0, 0, 0, 0, 0, 0, 0] })).toBe(false);
+    expect(isHostMessage({ ...picture, width: 0, bgra: new Uint8Array(0) })).toBe(false);
+    expect(isHostMessage({ ...picture, error: "both" })).toBe(false);
+    expect(isHostMessage({ type: "windowThumbnail", id: 7, error: "gone", gone: true })).toBe(true);
+    expect(isHostMessage({ type: "windowThumbnail", id: 7, error: "failed" })).toBe(true);
+    expect(isHostMessage({ type: "windowThumbnail", id: 7, error: "gone", gone: false })).toBe(false);
+    expect(isHostMessage({ type: "windowThumbnail", id: -1, error: "failed" })).toBe(false);
+    expect(isHostMessage({ type: "windowThumbnailsDone" })).toBe(true);
+  });
+
   it("carries a built-in input's closed lid (plan 089, D2)", () => {
     const device = { id: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", default: false };
     expect(isHostMessage({ type: "microphones", devices: [{ ...device, lidClosed: true }] })).toBe(true);

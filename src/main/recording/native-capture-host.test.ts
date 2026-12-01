@@ -331,6 +331,52 @@ describe("NativeCaptureHost", () => {
     expect(ctx.children.at(-1)!.sent).toEqual([]);
   });
 
+  it("takes window thumbnails from a process of its own, handing each as it comes, and ends them on a bound, a newer request or a recording (plan 103, step 4)", async () => {
+    const ctx = setup();
+    const heard: unknown[] = [];
+    const taken = ctx.host.windowThumbnails([7, 8], 320, 200, (thumbnail) => heard.push(thumbnail));
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    expect(child.sent).toEqual([{ type: "windowThumbnails", ids: [7, 8], maxWidth: 320, maxHeight: 200 }]);
+    const picture = { type: "windowThumbnail", id: 7, width: 1, height: 1, bgra: new Uint8Array([1, 2, 3, 255]) } as const;
+    child.deliver(picture);
+    // Another listing's answer is not this one's.
+    child.deliver({ type: "windows", windows: [] });
+    // Each answer restarts the bound, so a slow grid is not cut short.
+    await vi.advanceTimersByTimeAsync(7000);
+    child.deliver({ type: "windowThumbnail", id: 8, error: "gone", gone: true });
+    await vi.advanceTimersByTimeAsync(7000);
+    child.deliver({ type: "windowThumbnailsDone" });
+    await expect(taken).resolves.toBeUndefined();
+    expect(heard).toEqual([picture, { type: "windowThumbnail", id: 8, error: "gone", gone: true }]);
+    expect(child.killed).toBe(true);
+
+    // One that stops answering ends at the bound, keeping what was handed.
+    const stalled = ctx.host.windowThumbnails([9], 320, 200, () => {});
+    const rejected = expect(stalled).rejects.toThrow("a window thumbnail was not taken within 8000 ms");
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    await vi.advanceTimersByTimeAsync(8000);
+    await rejected;
+    expect(ctx.children.at(-1)!.killed).toBe(true);
+
+    // A newer request replaces the one in flight; a recording that starts ends it; a listing of windows does not.
+    const older = ctx.host.windowThumbnails([1], 320, 200, () => {});
+    const newer = ctx.host.windowThumbnails([2], 320, 200, () => {});
+    await expect(older).rejects.toThrow("newer window thumbnails replaced them");
+    void ctx.host.listWindows().catch(() => {});
+    ctx.host.cancelListing();
+    await expect(newer).rejects.toThrow("a recording started before the window thumbnails were taken");
+
+    // Not asked once a recording holds the engine, and nothing to take answers at once.
+    const late = ctx.host.windowThumbnails([3], 320, 200, () => {}, () => false);
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    await expect(late).rejects.toThrow("a recording started before the window thumbnails were taken");
+    expect(ctx.children.at(-1)!.sent).toEqual([]);
+    const none = ctx.host.windowThumbnails([], 320, 200, () => {});
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    await expect(none).resolves.toBeUndefined();
+  });
+
   it("rejects a listing whose process cannot start, rather than throwing into its caller", async () => {
     const host = new NativeCaptureHost({ entryPath: "/out/main/native-host-process.js", addonPath: "/out/native/recordstuff-capture.node",
       resolveDisplay: async () => undefined, ownPids: () => [], systemUi: () => ({ hide: SHOW_SYSTEM_UI }), log: () => {},
