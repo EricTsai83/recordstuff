@@ -170,6 +170,8 @@ pub struct Session {
     camera: Option<Arc<CameraCapture>>,
     compositor: Option<Arc<Compositor>>,
     preview: Option<Preview>,
+    /// The window recorded, checked as the recording starts (plan 103, D20).
+    window: Option<u64>,
     core: Core<Win>,
 }
 
@@ -246,7 +248,8 @@ impl Session {
             core.shared(),
         )?;
         mark("display capture start");
-        let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, core };
+        let window = if let Source::Window(id) = request.source { Some(id) } else { None };
+        let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, window, core };
         for (input, sound) in sound_inputs.iter().enumerate() {
             match SoundCapture::start(sound, input, session.core.shared()) {
                 Ok(capture) => session.sounds.push(capture),
@@ -396,6 +399,15 @@ impl Session {
 
     /// Starts the file at this moment: the newest frame is its first, a key frame at time zero.
     pub fn record(&mut self) -> Result<(), CaptureError> {
+        // Minimized or closed during the countdown: the start does not happen (D20; plan 103 step 6, interrogate).
+        if let Some(id) = self.window {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
+            let hwnd = HWND(id as usize as *mut std::ffi::c_void);
+            if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+                return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized or closed before the recording began"));
+            }
+        }
         self.core.record()
     }
 

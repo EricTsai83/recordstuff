@@ -46,6 +46,33 @@ pub fn window_exists(id: u32) -> bool {
     count > 0
 }
 
+/// Whether window `id` is on screen now: listed with `kCGWindowListOptionIncludingWindow`, which leaves out a minimized
+/// window, one whose app is hidden and one that is gone (step 0). Asked as a recording starts (plan 103 step 6,
+/// interrogate): the window watch needs two misses a second apart, and ScreenCaptureKit sends a minimized window one
+/// frame without a picture and nothing after, so neither tells in time that the window went during the countdown.
+pub fn window_on_screen(id: u32) -> bool {
+    type CFArrayRef = *const c_void;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFArrayGetCount(array: CFArrayRef) -> isize;
+        fn CFRelease(cf: *const c_void);
+    }
+    /// kCGWindowListOptionIncludingWindow alone: with OnScreenOnly the window named would be ignored and every window on
+    /// screen listed.
+    const INCLUDING_WINDOW: u32 = 8;
+    let found = unsafe { CGWindowListCopyWindowInfo(INCLUDING_WINDOW, id) };
+    if found.is_null() {
+        return false;
+    }
+    let count = unsafe { CFArrayGetCount(found) };
+    unsafe { CFRelease(found) };
+    count > 0
+}
+
 /// Asks `exists` every `interval` until stopped, and calls `closed` once after `MISSES` misses in a row.
 pub struct WindowWatch {
     stop: Arc<AtomicBool>,
@@ -170,5 +197,21 @@ mod live {
             std::thread::sleep(std::time::Duration::from_secs(1));
             println!("after {} s: {}", second + 1, super::window_exists(id));
         }
+    }
+}
+
+/// `window_on_screen` against this Mac's windows: `cargo test --lib -- --ignored --nocapture window_on_screen`. Ignored by
+/// default, since it reads the window server; it takes no control.
+#[cfg(test)]
+mod on_screen_tests {
+    #[test]
+    #[ignore = "reads this Mac's window server"]
+    fn window_on_screen_knows_a_listed_window_and_not_a_missing_one() {
+        let listed = super::super::window_list::list();
+        println!("{} listed windows", listed.len());
+        if let Some(window) = listed.first() {
+            assert!(super::window_on_screen(window.id as u32), "a window listed on screen is on screen");
+        }
+        assert!(!super::window_on_screen(u32::MAX - 7), "no such window");
     }
 }

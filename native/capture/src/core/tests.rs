@@ -1642,3 +1642,22 @@ fn a_window_showing_no_picture_at_the_start_is_unavailable_and_a_display_a_failu
     assert_eq!(missing_frame_code(&Source::Display), "capture_start_failed");
     assert_eq!(missing_frame_code(&Source::Area { x: 0, y: 0, width: 2, height: 2 }), "capture_start_failed");
 }
+
+/// A window closed just after `record` answered, while its first frame is still being encoded (plan 103 step 6,
+/// interrogate): the recording began, so the close stops it (`source_closed`, D12), never `window_unavailable` while the
+/// engine records on untold.
+#[test]
+fn a_window_closed_right_after_record_answers_stops_the_recording() {
+    for round in 0..20 {
+        let mut rig = Rig::new(&format!("close-after-record-{round}"));
+        rig.shared.frame(1, Fake::now_ns());
+        rig.core.first_frame(Duration::from_secs(1), WINDOW_UNAVAILABLE).unwrap();
+        rig.core.record().expect("record answers Ok");
+        rig.shared.source_closed("the window was closed".into());
+        wait_for("the first frame", || !rig.encoded.lock().unwrap().is_empty());
+        rig.shared.source_closed("the window went away with its app".into());
+        assert_eq!(rig.heard.closed.lock().unwrap().len(), 1, "round {round}: told closed once");
+        assert!(rig.heard.failures.lock().unwrap().is_empty(), "round {round}: no failure");
+        rig.stop();
+    }
+}
