@@ -34,7 +34,7 @@ use super::content::{self, describe};
 use super::microphone::MicrophoneCapture;
 use super::video::VideoEncoder;
 use super::window_fit::WindowFit;
-use super::window_watch::WindowWatch;
+use super::window_watch::{WindowWatch, window_on_screen};
 use super::{CaptureError, Unsent, host_ns, now_ns};
 use crate::camera_layout::{PREVIEW_ENCODER_FPS, PreviewView};
 use crate::core::preview::{PreviewControl, PreviewStep, next_due};
@@ -443,6 +443,8 @@ pub struct Session {
     frame_rate: u32,
     /// Whether the window being recorded still exists (plan 103), for a window source.
     window_watch: Option<WindowWatch>,
+    /// The window recorded, checked on screen as the recording starts (plan 103, D20).
+    window_id: Option<u32>,
     /// A window's picture fitted as it is resized (plan 103), which holds the picture's stream until the halt.
     window_fit: Option<Arc<WindowFit>>,
     core: Core<Mac>,
@@ -600,6 +602,7 @@ impl Session {
             editable: request.editable,
             frame_rate: request.frame_rate,
             window_watch: None,
+            window_id: None,
             window_fit,
             core,
         };
@@ -615,6 +618,7 @@ impl Session {
             // A window closed before the recording starts fails the start as `window_unavailable`; after, it stops it.
             let shared = session.core.shared();
             session.window_watch = Some(WindowWatch::start(id as u32, move || shared.source_closed("the window was closed".into())));
+            session.window_id = Some(id as u32);
         }
         if let (Some(device), Some(input)) = (request.audio.microphone.as_ref(), microphone_input) {
             match MicrophoneCapture::start(device.as_deref(), session.core.shared(), input) {
@@ -765,6 +769,13 @@ impl Session {
 
     /// Starts the file at this moment: the newest frame is its first, a key frame at time zero.
     pub fn record(&mut self) -> Result<(), CaptureError> {
+        // Minimized, hidden or closed during the countdown: the start does not happen (D20), rather than starting the
+        // file with the picture from before (plan 103 step 6, interrogate).
+        if let Some(id) = self.window_id
+            && !window_on_screen(id)
+        {
+            return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized, hidden or closed before the recording began"));
+        }
         self.core.record()?;
         if let (Some(track), Some(camera)) = (self.camera_track.as_ref(), self.camera.as_ref()) {
             self.camera_recording = Some(track.start(self.core.shared(), camera.feed.clone(), self.frame_rate, self.camera_hidden.clone())?);

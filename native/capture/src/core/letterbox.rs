@@ -20,6 +20,11 @@ pub fn letterbox(source: (f64, f64), width: u32, height: u32) -> Placement {
         return whole;
     }
     let scale = (f64::from(width) / source_width).min(f64::from(height) / source_height);
+    // The frame's own shape (the size it started at, or that size scaled) fills it whole, an odd size included: rounding
+    // it to even would leave a one-pixel bar (plan 103 step 6, interrogate).
+    if source_width * scale >= f64::from(width) - 1.0 && source_height * scale >= f64::from(height) - 1.0 {
+        return whole;
+    }
     let even = |value: f64, limit: u32| ((value / 2.0).round() as u32 * 2).clamp(2, limit & !1);
     let fitted_width = even(source_width * scale, width);
     let fitted_height = even(source_height * scale, height);
@@ -35,6 +40,14 @@ mod tests {
     fn the_size_it_started_at_fills_the_frame() {
         assert_eq!(letterbox((636.0, 430.0), 636, 430), Placement { x: 0, y: 0, width: 636, height: 430 });
         assert_eq!(letterbox((318.0, 215.0), 636, 430), Placement { x: 0, y: 0, width: 636, height: 430 }, "half the size, same shape");
+    }
+
+    #[test]
+    fn an_odd_size_it_started_at_fills_the_frame_with_no_bar() {
+        assert_eq!(letterbox((801.0, 601.0), 801, 601), Placement { x: 0, y: 0, width: 801, height: 601 });
+        assert_eq!(letterbox((400.5, 300.5), 801, 601), Placement { x: 0, y: 0, width: 801, height: 601 }, "the same shape at a scale");
+        // A window resized by more than a pixel still gets its bars.
+        assert_ne!(letterbox((900.0, 601.0), 801, 601), Placement { x: 0, y: 0, width: 801, height: 601 });
     }
 
     #[test]

@@ -596,6 +596,9 @@ pub struct Shared<P: Platform> {
     phase: AtomicU8,
     t0_ns: AtomicU64,
     failed: AtomicBool,
+    /// `record` has started the file: a window closed from then on stops the recording (`source_closed`), even before
+    /// the refresh thread has encoded the first frame and moved the phase to RECORDING (plan 103 step 6, interrogate).
+    record_started: AtomicBool,
     /// Why capture or encoding first failed, for a `prepare` that is still waiting.
     failure: Mutex<Option<(&'static str, String)>>,
     video: Mutex<VideoState<P>>,
@@ -681,8 +684,17 @@ impl<P: Platform> Shared<P> {
     /// the close takes the one end a session tells (`failed`), so a failure and a close are never both told.
     pub fn source_closed(&self, detail: String) {
         let video = self.video.lock().unwrap();
-        match self.phase.load(Ordering::Acquire) {
+        let phase = self.phase.load(Ordering::Acquire);
+        match phase {
             RECORDING => {
+                let first = !self.failed.swap(true, Ordering::AcqRel);
+                drop(video);
+                if first {
+                    self.events.source_closed(detail);
+                }
+            }
+            PREPARED if self.record_started.load(Ordering::Acquire) => {
+                // The file is started and its first frame is being encoded: the recording began, so the close stops it.
                 let first = !self.failed.swap(true, Ordering::AcqRel);
                 drop(video);
                 if first {
@@ -1134,6 +1146,7 @@ impl<P: Platform> Core<P> {
             phase: AtomicU8::new(PREPARED),
             t0_ns: AtomicU64::new(0),
             failed: AtomicBool::new(false),
+            record_started: AtomicBool::new(false),
             failure: Mutex::new(None),
             video: Mutex::new(VideoState { encoder: None, last: None, last_encoded_ns: 0, pacer: None, pending: false, last_pts: 0, last_delivery: 0 }),
             audio: Mutex::new(AudioState {
@@ -1365,6 +1378,7 @@ impl<P: Platform> Core<P> {
 
         // The first frame is encoded on the refresh thread, so `record` answers at once; until it is, the phase
         // stays PREPARED and no captured frame or sound is taken, and the file's time zero is still t0.
+        self.shared.record_started.store(true, Ordering::Release);
         let shared = self.shared.clone();
         self.refresher = Some(
             std::thread::Builder::new()
