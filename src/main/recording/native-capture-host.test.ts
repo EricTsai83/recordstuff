@@ -124,6 +124,21 @@ describe("cameraChoice (plan 075)", () => {
     expect(cameraChoice({ layout: { ...layout, positions: [] } }, "1")).toMatchObject(DEFAULT_CAMERA_POSITION);
   });
 
+  it("keeps a window's recordings at the windows' own place, never a display's (plan 103, D16)", async () => {
+    // Unset, the default, not the primary display's.
+    expect(cameraChoice({ layout }, "window")).toMatchObject(DEFAULT_CAMERA_POSITION);
+    const placed = { ...layout, positions: [...layout.positions, { display: "window", x: 0.4, y: 0.6 }] };
+    expect(cameraChoice({ layout: placed }, "window")).toMatchObject({ x: 0.4, y: 0.6 });
+    // A window's session is started with that place, whatever display it is on.
+    const ctx = setup();
+    void ctx.host.start("s1", DEFAULT_QUALITY, "/out/a.recording.mp4", { camera: { layout: placed }, window: { id: 7, pid: 70 } });
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.children.at(-1)!.deliver({ type: "ready" });
+    await vi.advanceTimersByTimeAsync(0);
+    const start = ctx.children.at(-1)!.sent.find((message: { type: string }) => message.type === "start") as { native: { camera: { x: number; y: number } } } | undefined;
+    expect(start?.native.camera).toMatchObject({ x: 0.4, y: 0.6 });
+  });
+
   it("posts start with the camera for the display granted", async () => {
     const ctx = setup();
     const start = ctx.host.start("s1", DEFAULT_QUALITY, "/out/a.recording.mp4", { camera: { layout } });

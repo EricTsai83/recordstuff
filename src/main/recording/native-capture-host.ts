@@ -20,7 +20,7 @@
  * open, following the device list and reading the input level meter's device.
  */
 import { utilityProcess, type UtilityProcess } from "electron";
-import { recordedPosition } from "../../shared/camera-layout";
+import { WINDOW_POSITION_KEY, recordedPosition } from "../../shared/camera-layout";
 import { PREVIEW_PORT_MESSAGE } from "../../shared/camera-preview";
 import { HostStartError, MEDIA_COMPONENTS_MISSING_EXIT, isHostMessage, type EngineFileReport, type HostMessage, type ListedWindow, type MainMessage, type MicrophoneDevice, type CameraChoice, type CameraDevice, type ScreenAccess } from "../../shared/protocol";
 import type { QualitySettings } from "../../shared/quality";
@@ -132,6 +132,8 @@ export class NativeCaptureHost implements RecorderHost {
   private recordingPath: string | undefined;
   /** The display the session records, for the camera's position on it (plan 075). */
   private display: string | undefined;
+  /** Where the session's bubble is kept: its display's id, or the windows' key for a window's recording (plan 103, D16). */
+  private cameraKey: string | undefined;
   private excluding = false;
   /** Counts exclusions: a deferred release lets windows back in only if no exclusion came after its own. */
   private exclusions = 0;
@@ -204,6 +206,8 @@ export class NativeCaptureHost implements RecorderHost {
     if (generation !== this.generation) throw new Error("capture host was invalidated while macOS asked for the microphone");
     const display = chosen.display;
     this.display = display;
+    // A window's recording keeps the bubble at the windows' own place (plan 103, D16), including changes made while it runs.
+    this.cameraKey = capture?.window ? WINDOW_POSITION_KEY : display;
     this.log(`capture host: timing: process ready ${Math.round(readyAt - began)} ms, display chosen ${Math.round(chosenAt - began)} ms`);
     if (generation !== this.generation) throw new Error("capture host was invalidated while the display was chosen");
     if (!display || !/^\d+$/.test(display)) {
@@ -226,7 +230,7 @@ export class NativeCaptureHost implements RecorderHost {
       ...(capture?.window ? { window: { id: capture.window.id, pid: capture.window.pid } } : {}),
       ...(capture?.systemAudio !== undefined ? { systemAudio: capture.systemAudio } : {}),
       ...(capture?.microphone ? { microphone: capture.microphone } : {}),
-      ...(capture?.camera ? { camera: cameraChoice(capture.camera, display) } : {}),
+      ...(capture?.camera ? { camera: cameraChoice(capture.camera, capture.window ? WINDOW_POSITION_KEY : display) } : {}),
       // The recorder's choice for the session (plan 087), read once when it began, so its controls match its file.
       ...(capture?.editable ? { editable: true } : {}),
     } });
@@ -442,7 +446,7 @@ export class NativeCaptureHost implements RecorderHost {
   /** The session's camera from its next frame on (plan 075): the bubble at its position on the recorded display. */
   setCamera(sessionId: string, camera: SessionCamera, hidden: boolean): void {
     if (!this.child || this.watching !== sessionId || !this.display) return;
-    this.post({ type: "cameraLayout", sessionId, camera: cameraChoice(camera, this.display), hidden });
+    this.post({ type: "cameraLayout", sessionId, camera: cameraChoice(camera, this.cameraKey ?? this.display), hidden });
   }
 
   /**

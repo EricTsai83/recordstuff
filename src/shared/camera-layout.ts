@@ -15,6 +15,11 @@ export const CAMERA_MAX_SIZE = 0.6;
 const CAMERA_PREVIEW_WIDTH = 960;
 /** The positions' key for the primary display (DisplayPreference `primary`). */
 export const PRIMARY_DISPLAY_KEY = "primary";
+/**
+ * The positions' key for every window recording (plan 103, D16): one place for the bubble in a window's recordings,
+ * apart from the displays', whatever window or display it is.
+ */
+export const WINDOW_POSITION_KEY = "window";
 /** At most this many displays' positions are kept; the oldest beyond it are dropped. */
 export const MAX_POSITIONS = 16;
 
@@ -103,8 +108,9 @@ export function cameraPosition(layout: CameraLayout, displayKey: string): Camera
  * (plan 075 step 7), so what it shows is what the recording composes.
  */
 export function recordedPosition(layout: CameraLayout, displayId: string): CameraPosition {
+  // A window's recordings keep their own place (plan 103, D16): never a display's, the default until one is chosen.
   const kept = layout.positions.find((entry) => entry.display === displayId)
-    ?? layout.positions.find((entry) => entry.display === PRIMARY_DISPLAY_KEY);
+    ?? (displayId === WINDOW_POSITION_KEY ? undefined : layout.positions.find((entry) => entry.display === PRIMARY_DISPLAY_KEY));
   return kept ? { x: kept.x, y: kept.y } : { ...DEFAULT_CAMERA_POSITION };
 }
 
