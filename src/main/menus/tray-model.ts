@@ -10,7 +10,7 @@
  * submenu, so what it returns is exactly what the menu shows.
  */
 import { failureReason } from "../recording/recording-result";
-import { displayLabel, displayFailureText } from "../../shared/display";
+import { displayLabel, displayFailureText, windowName } from "../../shared/display";
 import { displayResolution, primaryDisplayChoosable, uniqueDisplay, type DisplayResolution } from "../display/display-source";
 import type { EarlyStop } from "../../shared/session-record";
 import type { TrayClick } from "../../shared/appearance";
@@ -296,11 +296,6 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
     case "stopping":
       return model("busy", "", text("Saving…"), [], [text("Saving…")]);
   }
-}
-
-/** A window as the menu bar names it (plan 103): its app and title, or its app alone when it has none. */
-export function windowName(app: string, title: string, language: Language): string {
-  return title.trim() ? t("{app} — {title}", language, { app, title }) : app;
 }
 
 /** What idle's Start recording records (D2): the remembered window, or the display when it can be recorded. */

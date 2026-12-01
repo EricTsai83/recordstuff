@@ -68,6 +68,12 @@ export type AppAction =
   | { recordDisplay: DisplayPreference }
   /** The menu bar's first line while a window records (D10): brings the recorded window's app forward. */
   | "showRecordedWindow"
+  /** The Studio's window grid (plan 103, D4): lists the windows and takes their thumbnails again. */
+  | "searchWindows"
+  /** A window chosen in the Studio's grid, by the id and process it was listed with: settings remember its app and title. */
+  | { chooseWindow: { id: number; pid: number } }
+  /** Record only this app's sound (plan 103, D14). */
+  | { setAppAudioOnly: boolean }
   | "stop"
   /** A Live preview in the Recording Studio (plan 075, D20), and letting it go. */
   | "startPreview"
@@ -202,6 +208,15 @@ export interface AppContext {
    * has recorded when the menu opened; absent while a display records.
    */
   recordingWindow?: { app: string; title: string; elapsedSeconds?: number };
+  /**
+   * The Studio's window grid (plan 103, D4): the windows on screen front to back with their thumbnails' addresses once
+   * taken, and whether Search again runs; absent before the Studio first listed them.
+   */
+  windows?: { list: readonly { id: number; pid: number; appId: string; app: string; title: string; thumbnail?: string }[]; searching: boolean;
+    /** The window chosen during this run (source-resolver.ts `chosenWindow`), which the grid checks while it is listed. */
+    chosen?: { id: number; pid: number } };
+  /** Record only this app's sound (plan 103, D14); absent is off. */
+  appAudioOnly?: boolean;
   displayFailure?: DisplayFailure;
   /** The stored switches of plan 099: what of the system's chrome macOS recordings leave out; absent is all shown. */
   systemUi?: SystemUiChoice;

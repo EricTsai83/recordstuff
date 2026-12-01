@@ -56,6 +56,7 @@ import { DeviceLists } from "./app/device-lists";
 import { SourceResolver } from "./recording/source-resolver";
 import { WindowPicker } from "./recording/window-picker";
 import { SourceStart } from "./recording/source-start";
+import { THUMBNAIL_MAX, WINDOW_THUMB_HOST, WindowGallery } from "./recording/window-gallery";
 import { openPickerOverlays } from "./recording/picker-overlay";
 import { windowInfos } from "./recording/window-list";
 import { pickerWords } from "../shared/picker";
@@ -316,7 +317,13 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // as the first window is made, before it loads anything (plan 076, step 4). Nothing may use it at launch.
   // An editable recording's preview tracks (plan 087) are the edit view's own; every other address is the library's.
   let editingPreview: ((request: Request) => Promise<Response> | undefined) | undefined;
-  app.once("browser-window-created", () => protocol.handle(MEDIA_SCHEME, request => editingPreview?.(request) ?? library.handle(request)));
+  let windowGallery: WindowGallery | undefined;
+  // The Studio's window thumbnails (plan 103, step 4) are the window gallery's.
+  app.once("browser-window-created", () => protocol.handle(MEDIA_SCHEME, request => {
+    const url = new URL(request.url);
+    if (url.host === WINDOW_THUMB_HOST) return windowGallery?.handle(url) ?? new Response(null, { status: 404 });
+    return editingPreview?.(request) ?? library.handle(request);
+  }));
   appLanguage = () => settings.language;
   log(
     `start: ${APP_NAME} ${app.getVersion()}; run ${runId}; electron ${process.versions.electron}; ` +
@@ -762,6 +769,41 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     choose: (window) => sources.choose(window),
     log,
   });
+  // The Studio's window grid (plan 103, step 4, D4): the windows and their thumbnails, never while a session runs.
+  windowGallery = new WindowGallery({
+    listWindows,
+    thumbnails: (ids, onThumbnail) => host.windowThumbnails(ids, THUMBNAIL_MAX.width, THUMBNAIL_MAX.height, onThumbnail, pickingAllowed),
+    encode: ({ width, height, bgra }) => nativeImage.createFromBitmap(Buffer.from(bgra.buffer, bgra.byteOffset, bgra.byteLength), { width, height }).toJPEG(80),
+    allowed: pickingAllowed,
+    changed: () => refreshUi(),
+    log,
+  });
+  const gallery = windowGallery;
+  /** The session's window as main hands it to the recorder: the window found, and whether only its app's sound is taken. */
+  const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly });
+  /**
+   * A Live preview of the source settings keep (plan 103, step 4): a display at once; a window once the source resolver
+   * finds it on screen, still only while the Studio is open and nothing else began meanwhile. False when none can begin.
+   */
+  const startPreview = (): boolean => {
+    if (settings.source.kind !== "window") return recorder.startPreview();
+    if (recorder.state.type !== "idle" || recorder.preview || !pickingAllowed()) return false;
+    // A source chosen while the window is found makes this result stale (review pass 1 of step 4b-2): the preview starts
+    // again for the source settings keep now, never for the one asked about.
+    const asked = JSON.stringify(settings.source);
+    void sources.resolve().then((resolved) => {
+      if (JSON.stringify(settings.source) !== asked) {
+        log("studio: the source changed while the window was found; preparing the Live preview again");
+        if (studioOpen && !recorder.preview && recorder.state.type === "idle") startPreview();
+        return;
+      }
+      if (resolved.kind === "display") { if (studioOpen && !recorder.preview) recorder.startPreview(); return; }
+      if (resolved.kind !== "window") { log(`studio: Live preview not started: the remembered window is ${resolved.reason === "ambiguous" ? "one of several" : "not on screen"}`); return; }
+      if (!studioOpen || recorder.preview || recorder.state.type !== "idle") { log("studio: Live preview not started: the Studio closed or something began meanwhile"); return; }
+      recorder.startPreview(sessionWindow(resolved.window));
+    }, (cause: unknown) => log(`studio: Live preview not started: ${stackOf(cause)}`));
+    return true;
+  };
   // Every start from idle (plan 103, step 4): the display at once, a remembered window found, or picking.
   const starts = new SourceStart({
     windowSource: () => settings.source.kind === "window",
@@ -774,7 +816,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
       followPreview();
       if (entry === "editable") editable.chooseOnce();
-      return recorder.startIfIdle(window ? { id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly } : undefined);
+      return recorder.startIfIdle(window ? sessionWindow(window) : undefined);
     },
     log,
   });
@@ -791,7 +833,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   let pictureHiddenFor: string | undefined;
   const pictureHidden = (): boolean => pictureHiddenFor !== undefined && pictureHiddenFor === recorder.previewSessionId && !recorder.preview;
   /** What the Live preview was prepared with: a change to any of it prepares the preview again (D20). */
-  const previewInputs = (): string => JSON.stringify([settings.display, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
+  // The window chosen this run too (review pass 2 of plan 103 step 4b-2): two windows may share the app and title settings keep.
+  const previewInputs = (): string => JSON.stringify([settings.source, sources.chosenWindow ?? null, settings.appAudioOnly, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
     settings.systemAudio, settings.microphone, settings.microphoneDevice ?? null, settings.camera, settings.cameraDevice ?? null,
     // A capture process records an editable file or not from its start: Start must not take a preview of the other kind.
     editable.next()]);
@@ -815,7 +858,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     log("studio: settings changed under the Live preview; preparing it again");
     previewPrepared = undefined;
     recorder.stopPreview();
-    if (studioOpen) setTimeout(() => { if (studioOpen && !recorder.preview) recorder.startPreview(); }, 0);
+    if (studioOpen) setTimeout(() => { if (studioOpen && !recorder.preview) startPreview(); }, 0);
   };
   /** Saves in the background (2026-10-09), by the name each is saved under, and whether a quit waits only for them. */
   const savingContext = (): Pick<AppContext, "saving" | "quitWithoutWaiting"> => {
@@ -828,7 +871,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, source: settings.source, systemUi: settings.systemUi,
+    displays: displays(), display: settings.display, source: settings.source, systemUi: settings.systemUi, appAudioOnly: settings.appAudioOnly,
+    windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
+      app: window.app.name || window.app.id, title: window.title, ...(thumbnail ? { thumbnail } : {}) })) },
     // The window being recorded (plan 103, D9), and for how long when the menu is built, which is when it opens.
     ...(() => {
       const window = recorder.state.type === "recording" ? recorder.recordingWindow : undefined;
@@ -928,7 +973,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     microphoneLevel: (page) => microphoneMonitor.watch(page),
     monitor: (open) => microphoneMonitor.window(open),
     // A Live preview lasts while the Studio is open in sight (D20); a recording it became goes on.
-    studio: (open) => { studioOpen = open; if (!open) recorder.stopPreview(); },
+    // The window grid is listed as the Studio comes into sight (plan 103, D4).
+    studio: (open) => { studioOpen = open; if (!open) recorder.stopPreview(); else void gallery.refresh(); },
     state: () => recorder.state,
     context: appContext,
     act: handleAction,
@@ -1285,6 +1331,15 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     startRecording: (entry) => starts.start(entry),
     pickWindow: () => starts.pickWindow(),
     recordDisplay: (save) => starts.recordDisplay(save),
+    searchWindows: () => gallery.refresh(),
+    chooseWindow: async (id, pid) => {
+      const window = gallery.find(id, pid);
+      if (!window) return false;
+      await sources.choose(window);
+      log(`studio: window chosen: ${window.app.name || window.app.id} ${JSON.stringify(window.title)}`);
+      return true;
+    },
+    startPreview,
     // D10: on macOS the app is activated through Launch Services right after the person's click, which step 0 found
     // works from a menu bar app, with no new permission; the exact window is not raised, nor a minimized one restored.
     showRecordedWindow: () => {
@@ -1379,7 +1434,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         // One recording made editable from the tray: it has ended, or it never started.
         if (event.state.type === "idle") editable.idle();
         // A recording ended: what the next one would open, said with the Studio closed (plan 097).
-        if (event.state.type === "idle" && !recorder.preview) listInputsInUse();
+        if (event.state.type === "idle" && !recorder.preview) {
+          listInputsInUse();
+          // The windows may have changed during the recording; the Studio's grid follows if it is in sight.
+          if (studioOpen) void gallery.refresh();
+        }
         if (preferencesUnlocked(event.state) && !recorder.preview) {
           displayMedia.settle();
           host.destroy();

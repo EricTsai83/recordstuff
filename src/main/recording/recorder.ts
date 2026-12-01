@@ -941,12 +941,13 @@ export class Recorder {
 
   /**
    * A Live preview (plan 075, D20): the recording's own session, prepared and held without writing, so the Recording
-   * Studio shows what a recording will hold and Start takes it into the countdown with no gap. Only from idle; the
-   * state stays idle. False when none can begin now.
+   * Studio shows what a recording will hold and Start takes it into the countdown with no gap; `window` previews that
+   * window (plan 103), which only a Start of the same window takes. Only from idle; the state stays idle. False when
+   * none can begin now.
    */
-  startPreview(): boolean {
+  startPreview(window?: SessionWindow): boolean {
     if (this.quitAdmission || this._state.type !== "idle" || this.session || this.deps.mediaComponentsMissing) return false;
-    void this.track(() => this.startOwned(true));
+    void this.track(() => this.startOwned(true, window));
     return true;
   }
 

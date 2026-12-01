@@ -17,8 +17,8 @@ export interface DeviceListsDeps {
 /**
  * The audio inputs and cameras the engine listed last (plans 074, 075 D9, 079 D2), for the Input device and Camera
  * device menus. Refreshed when Settings comes forward and when an input is turned on, never while a session runs, and at
- * most one listing of each kind at a time: a second request waits for the one in flight. The host lists one kind at a
- * time and a newer listing ends the one in flight, so the kinds take turns, and one that fails leaves the next its turn.
+ * most one listing of each kind at a time: a second request waits for the one in flight. The kinds take turns, each in a
+ * process of its own, and one that fails leaves the next its turn.
  */
 export class DeviceLists {
   microphones: readonly MicrophoneDevice[] | undefined;

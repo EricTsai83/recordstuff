@@ -1542,6 +1542,68 @@
     font-size: var(--text-2xs);
     outline: none;
   }
+  /* The window picker (plan 103, D4): wider than the other sources' menus, for a grid of thumbnails two or three across. */
+  .studio-window-menu {
+    width: min(32rem, calc(100vw - --spacing(8)));
+  }
+  .studio-window-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: --spacing(2);
+  }
+  .studio-window-choice {
+    display: grid;
+    gap: --spacing(0.5);
+    min-width: 0;
+    padding: --spacing(1);
+    border-radius: var(--radius-md);
+    text-align: start;
+    font-size: var(--text-2xs);
+    outline: none;
+  }
+  .studio-window-choice:hover:not(:disabled) {
+    background: var(--accent);
+  }
+  .studio-window-choice:focus-visible {
+    box-shadow: 0 0 0 2px var(--ring);
+  }
+  .studio-window-choice[aria-checked="true"] {
+    font-weight: 500;
+  }
+  .studio-window-choice[aria-checked="true"] .studio-window-thumb {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+  .studio-window-choice:disabled {
+    color: var(--muted-foreground);
+  }
+  /* The thumbnail keeps its room before it comes, so the grid never moves as the thumbnails fill in. */
+  .studio-window-thumb {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .studio-window-thumb > img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .studio-window-thumb > svg {
+    width: --spacing(5);
+    height: --spacing(5);
+  }
+  .studio-window-title,
+  .studio-window-app {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .studio-window-app {
+    color: var(--muted-foreground);
+  }
   /* A source's actions (Search for devices) start where the choices' radios do; their hover reaches past it. */
   .studio-picker-action {
     margin-inline-start: --spacing(-2);

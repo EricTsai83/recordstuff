@@ -41,20 +41,26 @@ export interface ActionDeps {
   recordDisplay(save: () => Promise<boolean>): void;
   /** The menu bar's first line while a window records (D10): its app brought forward. */
   showRecordedWindow(): void;
+  /** A Live preview of the source settings keep (plan 103, step 4): a remembered window is found first. False when none can begin. */
+  startPreview(): boolean;
+  /** The Studio's Search again (plan 103, D4): the windows listed and pictured again. */
+  searchWindows(): Promise<void>;
+  /** A window from the Studio's grid becomes the source (source-resolver.ts `choose`); false when it is no longer listed. */
+  chooseWindow(id: number, pid: number): Promise<boolean>;
   /** Nothing is recording or quitting (`preferencesUnlocked`), so a session-touching change may apply. */
   settled(): boolean;
   platform: NodeJS.Platform;
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
     | "cameraDevice" | "setCameraDevice" | "cameraLayout" | "setCameraLayout" | "setCameraPosition"
     | "audioVolume" | "setAudioVolume">;
   recorder: Pick<Recorder, "state" | "stop" | "cancelCountdown" | "mediaPending" | "updateCamera" | "updateAudio" | "updateGains" | "updateMicrophone"
-    | "audio" | "startPreview" | "stopPreview">;
+    | "audio" | "stopPreview">;
   /** Lists the audio inputs again at once (plan 079, D2); resolves once they are listed or could not be. */
   searchMicrophones?(): Promise<void>;
   library: Pick<RecordingsLibrary, "act" | "undoTrash">;
@@ -318,6 +324,18 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         write: () => settings.setCountdownSound(action.setCountdownSound),
         applied: () => log(`settings: countdown sound ${settings.countdownSound ? "on" : "off"}`),
       });
+    } else if ("setAppAudioOnly" in action) {
+      await deps.savePreference("app audio only", {
+        locked: true,
+        write: () => settings.setAppAudioOnly(action.setAppAudioOnly),
+        applied: () => log(`settings: app audio only ${settings.appAudioOnly ? "on" : "off"}`),
+      });
+    } else if ("chooseWindow" in action) {
+      // The Studio's grid (plan 103, D4): only between recordings, as every source choice; the window chosen is the one
+      // listed under that id and process, gone once it is no longer listed.
+      if (!deps.settled()) { log("studio: window choice ignored while recording"); return; }
+      if (!await deps.chooseWindow(action.chooseWindow.id, action.chooseWindow.pid)) log(`studio: window ${action.chooseWindow.id} is no longer listed`);
+      deps.refresh();
     } else {
       await deps.savePreference("quality", {
         locked: true,
@@ -471,7 +489,7 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       case "startPreview":
         // Asked from a Studio that has since closed (a choice queued behind a save): nothing to show it in.
         if (deps.studioOpen && !deps.studioOpen()) log("studio: Live preview not started: the Studio is no longer open");
-        else if (!recorder.startPreview()) log(`studio: Live preview not started in state ${recorder.state.type}`);
+        else if (!deps.startPreview()) log(`studio: Live preview not started in state ${recorder.state.type}`);
         return true;
       case "stopPreview":
         recorder.stopPreview();
@@ -493,6 +511,9 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         return true;
       case "showRecordedWindow":
         deps.showRecordedWindow();
+        return true;
+      case "searchWindows":
+        await deps.searchWindows();
         return true;
       case "stop":
         recorder.stop();

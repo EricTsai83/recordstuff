@@ -90,6 +90,8 @@ describe("settingsView", () => {
       "studioHideMenuBar",
       "studioHideDock",
       "studioHideDesktop",
+      "studioWindow",
+      "studioAppAudioOnly",
       "studioSystemAudio",
       "studioMicrophoneDevice",
       "studioMicrophone",
@@ -120,7 +122,8 @@ describe("settingsView", () => {
       "about",
     ]);
     for (const entry of view.groups) {
-      expect(entry.choices.filter((choice) => choice.checked), entry.id).toHaveLength(entry.kind === "actions" || entry.kind === "shortcutList" ? 0 : 1);
+      // The Studio's window grid (plan 103, D4) checks the remembered window only while it is listed: none here.
+      expect(entry.choices.filter((choice) => choice.checked), entry.id).toHaveLength(entry.kind === "actions" || entry.kind === "shortcutList" || entry.id === "studioWindow" ? 0 : 1);
       // The input device waits for the microphone's switch, which is off by default (plan 074), in Recording settings and
       // the Studio's picker; the Recording Studio's Don't record for a recording (plan 075, D19).
       expect(entry.enabled, entry.id).toBe(!["microphoneDevice", "studioMicrophoneDevice", "systemAudio"].includes(entry.id));
@@ -314,10 +317,10 @@ describe("the camera's rows (plan 075, step 7)", () => {
     expect(settingsAction(idle, on(), "cameraStudio", "openStudio")).toBe("openStudio");
     expect(settingsAction(idle, on({ enabled: false }), "cameraStudio", "openStudio")).toBe("openStudio");
     expect(settingsAction({ type: "recording", startedAt: "2026-10-17T00:00:00Z" }, on({ session: { hidden: false } }), "cameraStudio", "openStudio")).toBe("openStudio");
-    expect(studio(on())).toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioCameraDevice", "studioCamera",
+    expect(studio(on())).toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioAppAudioOnly", "studioCameraDevice", "studioCamera",
       "cameraWidth", "cameraHeight", "cameraRounding", "cameraMirror", "studioSystemAudio", "studioMicrophoneDevice", "studioMicrophone", "studioLive", "cameraShown", "systemAudio", "systemGain"]);
     expect(ids(context)).toEqual([]);
-    expect(studio(context), "no camera: the Studio keeps its choices and audio").toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop",
+    expect(studio(context), "no camera: the Studio keeps its choices and audio").toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioAppAudioOnly",
       "studioSystemAudio", "studioMicrophoneDevice", "studioMicrophone", "systemAudio", "systemGain"]);
     // The size in pixels of the recording's shorter side, 1080 with no display known: a fifth of it.
     expect(group(idle, on(), "cameraWidth")).toMatchObject({ control: "number", number: { min: 54, max: 648, step: 1, value: 216, unit: "px", short: "W" } });
@@ -526,6 +529,53 @@ describe("the Recording Studio's choices (plan 097)", () => {
       description: "Editable recordings are available on macOS only." }] });
     expect(settingsAction(idle, windows, "studioType", "editable")).toBeUndefined();
     expect(group(idle, windows, "editableRecording")?.note, "the same words as Recording settings").toBe("Editable recordings are available on macOS only.");
+  });
+
+  it("offers the window picker as a grid of the windows on screen with their thumbnails, the remembered one checked (plan 103, D4)", () => {
+    const list = [
+      { id: 11, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Spec", thumbnail: "recordstuff-media://window-thumb/11?v=1" },
+      { id: 12, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Spec" },
+      { id: 13, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "" },
+    ];
+    const none = group(idle, { ...context, windows: { list, searching: false } }, "studioWindow");
+    expect(none).toMatchObject({ enabled: true, picker: { input: "window", name: "Not chosen", off: true, locked: false, parts: ["studioAppAudioOnly"] },
+      actions: [{ id: "search", label: "Search again", enabled: true }] });
+    expect(none?.choices).toEqual([
+      { id: "11:501", label: "Spec", detail: "Google Chrome", thumbnail: "recordstuff-media://window-thumb/11?v=1", enabled: true, checked: false },
+      { id: "12:501", label: "Spec", detail: "Google Chrome", enabled: true, checked: false },
+      { id: "13:502", label: "Untitled window", detail: "TextEdit", enabled: true, checked: false },
+    ]);
+    expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "13:502")).toEqual({ chooseWindow: { id: 13, pid: 502 } });
+    expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "search")).toBe("searchWindows");
+    // A window as the source: the frontmost one with its app and title is checked, the Window picker reads it and the Screen picker Off.
+    const remembered: AppContext = { ...context, windows: { list, searching: false }, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
+    const chosen = group(idle, remembered, "studioWindow");
+    expect(chosen?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["11:501"]);
+    // The window chosen this run wins over the first with the same title (review pass 1).
+    const second = group(idle, { ...remembered, windows: { list, searching: false, chosen: { id: 12, pid: 501 } } }, "studioWindow");
+    expect(second?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["12:501"]);
+    // Checked by the title alone, a card can be chosen to make it the one recorded (review pass 2); the one chosen this run cannot.
+    expect(chosen?.choices.find((choice) => choice.checked)).toMatchObject({ confirmable: true });
+    expect(second?.choices.find((choice) => choice.checked)).not.toHaveProperty("confirmable");
+    expect(chosen?.picker).toMatchObject({ name: "Google Chrome — Spec" });
+    expect(chosen?.picker).not.toHaveProperty("off");
+    const screen = group(idle, remembered, "studioScreen");
+    expect(screen?.picker).toMatchObject({ off: true });
+    expect(screen?.choices.some((choice) => choice.checked)).toBe(false);
+    // Search again reads Searching… and waits; a recording locks the picker and its switch.
+    expect(group(idle, { ...context, windows: { list, searching: true } }, "studioWindow")?.actions?.[0]).toMatchObject({ label: "Searching…", enabled: false });
+    const recording = { type: "recording", startedAt: "2026-12-01T00:00:00Z" } as const;
+    expect(group(recording, remembered, "studioWindow")).toMatchObject({ enabled: false, picker: { locked: true } });
+    expect(settingsAction(recording, remembered, "studioWindow", "12:501")).toBeUndefined();
+    expect(group(idle, context, "studioWindow")?.choices, "nothing listed yet").toEqual([]);
+  });
+
+  it("offers Record only this app's sound under the window picker, waiting on System audio (plan 103, D14)", () => {
+    expect(group(idle, context, "studioAppAudioOnly")).toMatchObject({ control: "switch", enabled: true, choices: [{ id: "on", checked: false }, { id: "off", checked: true }] });
+    expect(settingsAction(idle, context, "studioAppAudioOnly", "on")).toEqual({ setAppAudioOnly: true });
+    expect(group(idle, { ...context, appAudioOnly: true }, "studioAppAudioOnly")?.choices.find((choice) => choice.checked)?.id).toBe("on");
+    const silent = group(idle, { ...context, systemAudio: false }, "studioAppAudioOnly");
+    expect(silent).toMatchObject({ enabled: false, note: "System audio is off, so no app's sound is recorded." });
   });
 
   it("offers the screen, camera and microphone pickers, named by device while fine and by their problem when not (D2)", () => {
@@ -1238,7 +1288,7 @@ it("declares presentation without changing choice identities, and authorizes onl
   expect(groups.map(g => [g.id, g.control, g.section])).toEqual([
     ["screen", "menu", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"],
     ["recordSystemAudio", "switch", "audio"], ["microphone", "switch", "audio"], ["microphoneDevice", "menu", "audio"], ["studioControls", "menu", "studioChoices"], ["studioType", "menu", "studioChoices"],
-    ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
+    ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioWindow", "menu", "studioChoices"], ["studioAppAudioOnly", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
     ["studioMicrophone", "switch", "studioChoices"], ["systemAudio", "meter", "studioLive"], ["systemGain", "slider", "studioLive"],
     ["videoQuality", "segmented", "video"],
     ["resolutionCap", "menu", "video"], ["frameRate", "menu", "video"],

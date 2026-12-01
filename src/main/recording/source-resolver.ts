@@ -33,6 +33,16 @@ export class SourceResolver {
 
   constructor(private readonly deps: SourceResolverDeps) {}
 
+  /**
+   * The window chosen during this run while settings still name its app (review pass 1 of step 4b-2): the Studio checks
+   * that one, not merely the first window with the remembered title, so two windows with the same title stay apart.
+   */
+  get chosenWindow(): { id: number; pid: number } | undefined {
+    const source = this.deps.source();
+    const chosen = this.chosen;
+    return chosen && source.kind === "window" && source.app.id === chosen.app.id && source.title === chosen.title ? { id: chosen.id, pid: chosen.pid } : undefined;
+  }
+
   async resolve(): Promise<ResolvedSource> {
     const source = this.deps.source();
     // A source chosen since (a display, another app's window) ends this run's window: it never comes back on its own.

@@ -262,8 +262,12 @@ export class NativeCaptureHost implements RecorderHost {
     });
   }
 
-  /** The listing in flight, which a session that starts ends at once (`cancelListing`). */
-  private listing: ((cause: Error) => void) | undefined;
+  /**
+   * The listings in flight, one of each kind, which a session that starts ends at once (`cancelListing`). A newer listing
+   * replaces only one of its own kind (review pass 2 of plan 103 step 4b-2): the Studio's window grid and the device menus
+   * list at the same moment as a recording ends, and neither may end the other's.
+   */
+  private readonly listings = new Map<ListKind, (cause: Error) => void>();
 
   /**
    * The audio inputs the engine can open, from a process of their own that is ended once it answers, the bound passes or
@@ -273,7 +277,7 @@ export class NativeCaptureHost implements RecorderHost {
     return this.list("microphones", "the audio inputs", allowed);
   }
 
-  /** The cameras, the same way (plan 075, D9); a listing in flight of either kind is replaced. */
+  /** The cameras, the same way (plan 075, D9); a listing of cameras in flight is replaced. */
   listCameras(allowed: () => boolean = () => true): Promise<CameraDevice[]> {
     return this.list("cameras", "the cameras", allowed);
   }
@@ -297,15 +301,15 @@ export class NativeCaptureHost implements RecorderHost {
         if (settled) return;
         settled = true;
         clearTimeout(bound);
-        if (this.listing === cancel) this.listing = undefined;
+        if (this.listings.get(kind) === cancel) this.listings.delete(kind);
         child.kill();
         if (result instanceof Error) reject(result);
         else resolve(result);
       };
       const bound = setTimeout(() => done(new Error(`${what} were not listed within ${LIST_BOUND_MS} ms`)), LIST_BOUND_MS);
       const cancel = (cause: Error): void => done(cause);
-      this.listing?.(new Error("a newer listing replaced it"));
-      this.listing = cancel;
+      this.listings.get(kind)?.(new Error("a newer listing replaced it"));
+      this.listings.set(kind, cancel);
       child.on("exit", (code) => done(new Error(`the process listing ${what} exited with ${code}`)));
       child.on("message", (data: unknown) => {
         if (!isHostMessage(data)) return;
@@ -364,7 +368,7 @@ export class NativeCaptureHost implements RecorderHost {
 
   /** Ends a listing in flight: a session is starting, and no input is listed while one runs (plan 074). */
   cancelListing(): void {
-    this.listing?.(new Error("a recording started before the inputs were listed"));
+    for (const cancel of [...this.listings.values()]) cancel(new Error("a recording started before the inputs were listed"));
     this.thumbnailing?.(new Error("a recording started before the window thumbnails were taken"));
   }
 
