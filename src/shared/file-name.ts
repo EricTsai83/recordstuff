@@ -98,6 +98,20 @@ export function formatFileName(template: string, date: Date): string {
     (FILE_NAME_TOKENS as readonly string[]).includes(token) ? values[token as FileNameToken] : whole);
 }
 
+/**
+ * A window recording's name (plan 103, D17): the template's name, a space and the app's name, so recordings of one app
+ * can be told apart later. Characters a file name cannot hold are dropped from the app's name, and the app's name is cut
+ * so the whole stays within the name's limits; an app with nothing left to show leaves the template's name as it is.
+ */
+export function windowFileName(base: string, app: string): string {
+  let name = app.replace(new RegExp(FORBIDDEN.source, "g"), " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "");
+  const whole = (part: string): string => `${base} ${part}`.replace(/[\s.]+$/, "");
+  // Cut by whole characters, so no half of a surrogate pair is left at the end.
+  while (name && fileNameProblem(whole(name)) === "tooLong") name = Array.from(name).slice(0, -1).join("");
+  const result = name ? whole(name) : base;
+  return result.length > base.length && fileNameProblem(result) === undefined ? result : base;
+}
+
 /** A stored or requested template, trimmed, when it can be used. */
 export function canonicalFileNameTemplate(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

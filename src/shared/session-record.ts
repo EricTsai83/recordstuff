@@ -22,7 +22,7 @@ export const SESSION_RECORD_VERSION = 1;
  * uses for it. The saved record carries the key and the log line the text; the
  * analysis scripts read both from here, so a new reason cannot go unrecognized.
  */
-export const EARLY_STOP_TEXT = { lowDisk: "disk almost full", sleep: "the Mac went to sleep" } as const;
+export const EARLY_STOP_TEXT = { lowDisk: "disk almost full", sleep: "the Mac went to sleep", windowClosed: "the recorded window closed" } as const;
 export type EarlyStop = keyof typeof EARLY_STOP_TEXT;
 
 export function isEarlyStop(value: unknown): value is EarlyStop {

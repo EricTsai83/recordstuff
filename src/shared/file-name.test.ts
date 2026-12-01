@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FILE_NAME_TEMPLATE, canonicalFileNameTemplate, fileNameProblem, fileNameProblemText, fileNameTemplateProblem, formatFileName } from "./file-name";
+import { DEFAULT_FILE_NAME_TEMPLATE, canonicalFileNameTemplate, fileNameProblem, fileNameProblemText, fileNameTemplateProblem, formatFileName, windowFileName } from "./file-name";
 
 describe("recording file names (2026-10-05)", () => {
   const at = new Date(2026, 0, 2, 3, 4, 5);
@@ -43,5 +43,31 @@ describe("recording file names (2026-10-05)", () => {
     expect(fileNameProblemText("noTime", "en")).toBe("Include {time} or {second} so each recording gets its own name.");
     expect(fileNameProblemText("unknownToken", "zh-TW")).toBe("無法辨識的變數。可用 {date} {time} {year} {month} {day} {hour} {minute} {second}。");
     expect(fileNameProblemText("exists", "zh-TW")).toBe("資料夾裡已有同名的檔案。");
+  });
+});
+
+describe("windowFileName (plan 103, D17)", () => {
+  it("adds the app's name after the template's, as the file name rules allow", () => {
+    expect(windowFileName("2026-11-29 15-42-11", "Chrome")).toBe("2026-11-29 15-42-11 Chrome");
+    expect(windowFileName("2026-11-29 15-42-11", "Google Chrome")).toBe("2026-11-29 15-42-11 Google Chrome");
+    expect(windowFileName("2026-11-29 15-42-11", "文字編輯")).toBe("2026-11-29 15-42-11 文字編輯");
+  });
+
+  it("drops what a file name cannot hold, and keeps the template's name when nothing is left", () => {
+    expect(windowFileName("2026-11-29 15-42-11", "A/B: C?")).toBe("2026-11-29 15-42-11 A B C");
+    expect(windowFileName("2026-11-29 15-42-11", "Tools.")).toBe("2026-11-29 15-42-11 Tools");
+    expect(windowFileName("2026-11-29 15-42-11", "..hidden")).toBe("2026-11-29 15-42-11 hidden");
+    expect(windowFileName("2026-11-29 15-42-11", "///")).toBe("2026-11-29 15-42-11");
+    expect(windowFileName("2026-11-29 15-42-11", "")).toBe("2026-11-29 15-42-11");
+  });
+
+  it("cuts a long app name by whole characters to stay within the name's limits", () => {
+    const base = "2026-11-29 15-42-11";
+    const long = windowFileName(base, "應".repeat(300));
+    expect(long.startsWith(`${base} 應`)).toBe(true);
+    expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(200);
+    const emoji = windowFileName(base, "🎬".repeat(200));
+    expect(emoji).not.toMatch(/[\uD800-\uDBFF]$/);
+    expect(new TextEncoder().encode(emoji).length).toBeLessThanOrEqual(200);
   });
 });
