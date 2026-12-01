@@ -70,6 +70,7 @@ These are adopted decisions, not a future-work checklist. Current code and measu
 | Separate design from plans | Execution logs are poor long-term specifications | Keep behavior/evidence in docs and unfinished work in plans |
 | Raw measurement runs stay local | Per-run reports, logs and probes are machine-specific and would multiply with every contributor; only the interpreted conclusion is durable | `docs/verification/measurements/` is gitignored; the verification record and release records must carry enough numbers to stand without the raw files; history before `acc6342` still holds the early raw runs |
 | [Known-fixture audio diagnostics](audio-quality.md) | Simultaneous pilot, frequency fitting, and continuity windows distinguish spectral loss, gain, and clock error | Invalid measurements cannot support quality claims; retain repeated failures, never learn a bad baseline automatically; not a substitute for listening or long-duration verification |
+| [Recording one window](recording.md#window-recording) (plan 103) | People record one app without the rest of the screen; picking by click and a Studio grid with thumbnails tell same-titled windows apart, which a menu cannot | A remembered window is matched by app and title only, so a renamed window asks again; no tab or region recording, revisited only if switching tabs while recording becomes a main use |
 
 ## Evolution boundaries
 

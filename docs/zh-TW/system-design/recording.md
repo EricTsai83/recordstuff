@@ -296,6 +296,18 @@ D6「隱藏選單列與 Dock」（「設定 → 錄影」中「螢幕」之後�
 
 **被隱藏的選單列或 Dock 佔住的那一條（plan 099）。** 選單列雖然沒錄進畫面，但仍在螢幕上，視窗仍停在它下緣，最大化的視窗會在錄影最上方留下一條桌布；沒有設定自動隱藏的 Dock 也會在它那一側造成同樣的空白。開始錄影時，main 讀取顯示器的 `bounds` 與 `workArea`（macOS 的 `frame` 與 `visibleFrame`，單位為點）：工作區域上方的內縮是選單列那一條，左、右或下方的內縮是 Dock 那一條。只裁掉被隱藏部分的那一條（[system-ui.ts](../../../src/shared/system-ui.ts)，`systemUiCrop`）：依顯示器的縮放比例把點換成像素並往內取整，尺寸取偶數以符合 H.264；工作區域若會留下不到半個顯示器，就錄整個顯示器。設為自動隱藏的選單列或 Dock 不佔區域，所以只從畫面中排除。`start` 以 `crop` 帶上這個矩形，擷取程序經引擎的 `area` 來源錄製：顯示器的篩選、`sourceRect` 與裁切後的尺寸，解析度上限、鏡頭泡泡的位置與預覽都依它。錄影保留裁切後的比例（D3：不補邊或縮放成 16:9，與 macOS 內建錄影、CleanShot X、Screen Studio 一樣；固定比例屬於匯出）。裁切在開始錄影時決定；錄影途中移動 Dock，錄影尺寸維持不變，Dock 的 ⓘ 也這樣說明。任一開關開啟時，顯示器的工作區域改變會重新準備即時預覽；影片區段的大小估計與鏡頭的像素尺寸使用裁切後的尺寸。App 開啟中的選單是該 App 位於這些層級之上的視窗，所以仍會被錄進去，設定的 ⓘ 也這樣說明。預設關閉，是因為更新後既有的錄影結果不應改變，而使用者預期錄下的就是螢幕上的內容。2026-10-15 引擎回報隱藏了 35 個系統視窗，影格中原本選單列的位置顯示的是桌布；該回合 Dock 不在畫面上。2026-10-22 讓 Dock 顯示時（plan 077，[紀錄](../verification/history-2026-10.md#plan-077-結案--2026-10-22)），開關關閉的錄影影格中有 Dock，開啟時 Dock 與選單列都不在。只有 macOS 會把這個開關交給引擎；Windows 上該列顯示為「隱藏工作列」且不可用，因為 Windows.Graphics.Capture 無法排除工作列，也不做任何裁切。
 
+## 錄一個視窗
+
+plan 103（2026-11-29 至 2026-12-01）讓 macOS 與 Windows 都能只錄一個視窗，而不是整個螢幕。設計與決定 D1–D20 見[計畫](../../../plans/103-window-recording.zh-TW.md)。
+
+- **來源。** 設定第 6 版只存一個 `source`：`{ kind: "primary" } | { kind: "display", id, label } | { kind: "window", app: { id, name }, title }`（[display.ts](../../../src/shared/display.ts)）。第 5 版的 `display` 會讀成來源，更舊的檔案會重設，並保留一份 `.reset-backup`。App 在 macOS 是 bundle ID，在 Windows 是執行檔路徑。`display` 仍保留為衍生的檢視（來源是視窗時為主螢幕），給以螢幕為主的設定列使用。
+- **找到視窗。** 從閒置開始的每一次錄影都走同一條開始路徑（[source-start.ts](../../../src/main/recording/source-start.ts)）：螢幕立刻開始；視窗則問[來源判斷](../../../src/main/recording/source-resolver.ts)。來源判斷會先用這次執行選過的視窗（以 id 對應），條件是它還在畫面上、而且仍屬於記住的 App；否則用唯一一個 App 與標題都相符的視窗；一個都沒有或有好幾個時，打開點選畫面（D5）。記住的視窗被縮到最小時，視為找不到（D19）。點選期間按快捷鍵會取消點選，就像它會取消倒數；其他開始方式在這段時間一律忽略。`Recorder.startIfIdle(window)` 會把視窗放進這次錄影的快照。
+- **列出視窗。** 引擎依前後順序列出畫面上的視窗（[window_list.rs](../../../native/capture/src/core/window_list.rs)；macOS 用 `CGWindowListCopyWindowInfo`，Windows 用 `EnumWindows`）。只保留第 0 層、看得見、有標題、至少 100×60 的視窗，縮到最小的一律不列（D18）；主程式再拿掉 RecordStuff 自己的視窗，並換算成 Electron 的座標（[window-list.ts](../../../src/main/recording/window-list.ts)）。列表在獨立的程序裡進行，每一種各一個（新的只會取代同一種），錄影時一律不列，錄影一開始就結束進行中的列表。
+- **縮圖。** 引擎在指定的範圍內幫一個視窗截圖（[thumbnail.rs](../../../native/capture/src/core/thumbnail.rs)）。macOS 14 以上用 ScreenCaptureKit 對「與桌面無關的視窗」濾鏡截圖，被蓋住的視窗也截得到；macOS 13 用 `CGWindowListCreateImage`，被蓋住的視窗會截到蓋在上面的東西。Windows 在逐螢幕 DPI 感知下用 `PrintWindow(PW_RENDERFULLCONTENT)`。截圖一次一張（step 0 發現平行並不會比較快），以 BGRA 像素交出；主程式轉成 JPEG，放在 `recordstuff-media://window-thumb/<id>?v=<version>` 提供（[window-gallery.ts](../../../src/main/recording/window-gallery.ts)）。
+- **引擎裡的視窗生命週期。** 錄影中視窗被關掉，會當成停止結束這次錄影（`sourceClosed`），照常存檔並由存檔通知說明（`stoppedEarly: "windowClosed"`，D12）。在第一張畫面之前被關掉或拿不到畫面，是 `window_unavailable`：取消這次開始，不留檔案、不記為失敗，而且只有原本真的要錄影時才發通知（D20）。縮到最小時錄影繼續，畫面停在最後一格，那幾秒不算掉格（D11）。改變大小時，畫面會縮放進開始時的大小並置中（D13）。Windows 錄視窗時保留系統的黃色擷取框（D8）。
+- **開始。** 準備好之後，會在倒數或錄影開始前把視窗帶到最前面（D6）：macOS 由主程式透過 Launch Services 啟用它的 App，Windows 由錄影的程序還原並叫到前面（`raiseWindow`，對視窗所屬的執行緒用非同步呼叫）。倒數數字放在視窗右上角，依它所在的螢幕決定大小，並限制在那個螢幕的工作區內（`windowOverlayBounds`）。
+- **錄視窗時錄什麼。** `systemAudio: "app"` 只錄那個視窗所屬程序的聲音（D14，「只錄這個 App 的聲音」）。隱藏選單列、Dock 與桌面不適用（D15），也不做系統介面的裁切。相機泡泡在所有視窗錄影中共用一個位置，存在版面的 `window` 鍵下，與各螢幕的位置分開（D16）。檔名是檔名格式加上一個空格與 App 名稱，檔名不能用的字元會拿掉，太長時截短（D17）。
+
 ## Windows 細節
 
 Windows 模組（[native/capture/src/win](../../../native/capture/src/win)）與 macOS 共用核心、時鐘、混音器、writer 與 muxer；不同之處如下：
