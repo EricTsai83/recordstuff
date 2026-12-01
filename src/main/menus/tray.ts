@@ -246,6 +246,11 @@ export class AppTray {
     this.show(languageWriteFailedNotification(this.language));
   }
 
+  /** A window minimized or closed before its recording began (plan 103, D20): the start was cancelled, nothing kept. */
+  notifyWindowUnavailable(): void {
+    this.show({ title: APP_NAME, body: translate("Window minimized or closed — recording not started.", this.language) });
+  }
+
   notifyDisplayWriteFailed(): void {
     this.show(displayWriteFailedNotification(this.language));
   }

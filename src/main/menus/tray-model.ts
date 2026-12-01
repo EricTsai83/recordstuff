@@ -376,6 +376,8 @@ export function savedNotification(
     return notice(t("Saved {file}, but its video could not be prepared. Drag it again to retry.", language, { file }));
   }
   if (stoppedEarly === "lowDisk") return notice(t("Saved {file}. Stopped early: the disk is almost full.", language, { file }));
+  // The recorded window closed (plan 103, D12): saved, as the person's own stop would be.
+  if (stoppedEarly === "windowClosed") return notice(t("Window closed — recording saved as {file}.", language, { file }));
   if (stoppedEarly === "sleep") {
     return notice(t(platform === "darwin" ? "Saved {file}. Stopped because the Mac went to sleep."
       : "Saved {file}. Stopped because the computer went to sleep.", language, { file }));

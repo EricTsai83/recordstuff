@@ -226,6 +226,9 @@ export const ZH_TW = {
   "No windows match.": "沒有符合的視窗。",
   "No windows on screen. Open the window to record, then search again.": "畫面上沒有視窗。請先打開要錄的視窗，再重新搜尋。",
   "Record only this app's sound": "只錄這個 App 的聲音",
+  // A window's recording ending or not starting (plan 103, D12 and D20).
+  "Window closed — recording saved as {file}.": "視窗已關閉，錄影已儲存為 {file}。",
+  "Window minimized or closed — recording not started.": "視窗已縮到最小或已關閉，錄影沒有開始。",
   // Recording settings while a window is the source (plan 103, step 4c, D15).
   "Recording the window {window}. Choose a screen to record it instead.": "目前錄的是視窗「{window}」。選一個螢幕就會改錄螢幕。",
   "Applies to screen recordings only: a window is recorded without the rest of the screen.": "只對錄整個螢幕有作用：錄視窗時本來就不會錄到畫面的其他部分。",

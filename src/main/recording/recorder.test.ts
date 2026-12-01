@@ -664,7 +664,8 @@ describe("the microphone (plan 074)", () => {
       expect(logs).toContainEqual(expect.stringContaining("recorded window closed; stopping and saving: the window is gone"));
       ctx.host.emit({ type: "stopped", sessionId: "s1" });
       await flush();
-      expect(ctx.events.find((event) => event.type === "saved")).toBeDefined();
+      // Saved, and said to have ended with the window (D12), never a failure.
+      expect(ctx.events.find((event) => event.type === "saved")).toMatchObject({ stoppedEarly: "windowClosed" });
       expect(ctx.events.some((event) => event.type === "failed")).toBe(false);
     });
 
@@ -700,6 +701,16 @@ describe("the microphone (plan 074)", () => {
       expect(ctx.host.recorded).not.toContain("s1");
     });
 
+    it("names a window's recording with its app, a display's as before (D17)", async () => {
+      const names: Array<[Date, string | undefined]> = [];
+      const ctx = setup({ deps: { fileName: (date: Date, app?: string) => { names.push([date, app]); return app ? `stamp ${app}` : "stamp"; } } });
+      await startRecording(ctx, window);
+      expect(names.at(-1)?.[1]).toBe("Chrome");
+      const display = setup({ deps: { fileName: (date: Date, app?: string) => { names.push([date, app]); return "stamp"; } } });
+      await startRecording(display);
+      expect(names.at(-1)?.[1]).toBeUndefined();
+    });
+
     it("brings the window forward once prepared, before its countdown, and puts the digit at its frame (D6)", async () => {
       const order: string[] = [];
       const shown: unknown[] = [];
@@ -732,6 +743,27 @@ describe("the microphone (plan 074)", () => {
       display.host.emit(prepared("s1"));
       await flush();
       expect(notForward).not.toHaveBeenCalled();
+    });
+
+    it("tells a window gone as the start's reason only for a start that was to record (review pass 1 of step 5b)", async () => {
+      // A Live preview Start never took ends as a preview.
+      const preview = setup();
+      preview.recorder.startPreview(window);
+      await flush();
+      preview.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "closed" });
+      await flush();
+      expect(preview.events).toContainEqual(expect.objectContaining({ type: "cancelled", reason: "preview" }));
+      // A cancel already asked for while arming keeps its own reason.
+      const arming = setup({ deps: { countdownSeconds: () => 0 } });
+      arming.recorder.startIfIdle(window);
+      await flush();
+      arming.host.emit(prepared("s1"));
+      await flush();
+      arming.recorder.cancelCountdown("menu");
+      arming.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "closed" });
+      await flush();
+      const cancelled = arming.events.filter((event) => event.type === "cancelled");
+      expect(cancelled.some((event) => "reason" in event && event.reason === "windowUnavailable")).toBe(false);
     });
 
     it("ignores a window unavailable once recording, which the engine never sends then", async () => {

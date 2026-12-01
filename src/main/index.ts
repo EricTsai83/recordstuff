@@ -97,7 +97,7 @@ import type { ErrorCode, RecordingState } from "../shared/state";
 import type { CountdownSeconds } from "../shared/countdown";
 
 import { DEFAULT_LANGUAGE, translate, type Language } from "../shared/i18n";
-import { formatFileName } from "../shared/file-name";
+import { formatFileName, windowFileName } from "../shared/file-name";
 import { EditStore, sourceIdentity } from "./editing/edit-store";
 import { ExportHost } from "./editing/export-host";
 import { Editing } from "./editing/editing";
@@ -662,7 +662,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     ensureWritableDir: dir => ensureWritableDir(dir, undefined,
       isSameFolder(dir, settings.defaultOutputDir) || dir === outputDirOverride),
     openWriter: (recordingPath, finalPath) => EngineFileWriter.open(recordingPath, finalPath, { outcome: (file) => host.fileOutcome(file) }),
-    fileName: date => formatFileName(settings.fileNameTemplate, date),
+    // A window's recording adds its app's name (plan 103, D17); a display's is named as before.
+    fileName: (date, app) => app ? windowFileName(formatFileName(settings.fileNameTemplate, date), app) : formatFileName(settings.fileNameTemplate, date),
     freeSpace: async (dir) => { const volume = await fs.statfs(dir); return volume.bavail * volume.bsize; },
     sentinels,
     publishFailure: result => recordingResults.receive(result, {
@@ -1535,7 +1536,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         // The Recorder's awaited publication callback owns verification/persistence.
         return;
       case "cancelled":
-        // Logged by logSessionEvent; a cancel shows no failure, notification or diagnostic.
+        // Logged by logSessionEvent; a cancel shows no failure or diagnostic. A window gone before the recording began
+        // (plan 103, D20) is told, since nothing else says why the start did not happen.
+        if (event.reason === "windowUnavailable") tray.notifyWindowUnavailable();
         return;
       case "failed":
         // The OS says granted, yet capture is refused: TCC needs a relaunch.

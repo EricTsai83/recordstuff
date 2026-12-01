@@ -180,7 +180,8 @@ export interface RecorderDeps {
   ensureWritableDir: (dir: string) => Promise<void>;
   openWriter: (recordingPath: string, finalPath: string) => Promise<RecorderWriter>;
   /** The saved file's name, without its extension, for a recording requested at `date`; read once per session. Defaults to `formatTimestamp`. */
-  fileName?: (date: Date) => string;
+  /** The saved file's name for a start at `date`; `app` names the app of a window's recording (plan 103, D17). */
+  fileName?: (date: Date, app?: string) => string;
   now?: () => Date;
   newSessionId?: () => string;
   /** Returns an error code when recording is impossible on this machine. */
@@ -987,7 +988,7 @@ export class Recorder {
   private promote(session: Session): void {
     // Taken once: the name, the countdown and the start's time are this Start's, however long preparing still takes.
     const requested = this.deps.now();
-    const stamp = (this.deps.fileName ?? formatTimestamp)(requested);
+    const stamp = this.fileName(session, requested);
     session.claimedTarget = path.join(session.dir, savedName(stamp, session.editable));
     session.writer?.retarget?.(session.claimedTarget);
     session.startedAt = requested.toISOString();
@@ -1029,6 +1030,12 @@ export class Recorder {
     }
     if (session.countdownSeconds > 0) this.beginCountdown(session);
     else this.record(session);
+  }
+
+  /** The session's file name for a start at `requested`: a window's recording adds its app (plan 103, D17). */
+  private fileName(session: Session, requested: Date): string {
+    const name = this.deps.fileName ?? formatTimestamp;
+    return session.window ? name(requested, session.window.app.name) : name(requested);
   }
 
   private async startOwned(preview: boolean, window?: SessionWindow): Promise<void> {
@@ -1109,7 +1116,7 @@ export class Recorder {
         if (free !== undefined && free < this.health.diskStopBytes) throw Object.assign(new Error("Insufficient free space to begin recording"), { code: "disk_full" });
       }
       if (this.session !== session) return;
-      session.writer = await this.openUniqueWriter(session, (this.deps.fileName ?? formatTimestamp)(requested));
+      session.writer = await this.openUniqueWriter(session, this.fileName(session, requested));
       // Start took the preview while its file was opening (D20): Start's name, and the recording's evidence.
       if (session.claimedTarget) {
         session.writer.retarget?.(session.claimedTarget);
@@ -1370,13 +1377,17 @@ export class Recorder {
       case "sourceClosed":
         // The recorded window closed (plan 103, D12): saved as the user's own stop would, never a failure.
         this.deps.log(`recorder: session ${session.id} recorded window closed; stopping and saving: ${message.detail}`);
+        // Said by the saved notification (D12): the recording ended because the window went, not by the user's stop.
+        if (this._state.type === "recording") session.stoppedEarly ??= "windowClosed";
         this.stop();
         return;
       case "windowUnavailable":
         // Gone before the first picture (D20): the start did not happen, which is no failure and keeps no file.
         if (session.finalizing || !BEFORE_CAPTURE[session.phase]) return;
         this.deps.log(`recorder: session ${session.id} window unavailable: ${message.detail}`);
-        this.cancel(session, session.cancelOnPrepared ?? "windowUnavailable");
+        // The reason a person already gave wins, and a Live preview Start never took is only a preview ending (review pass 1
+        // of step 5b): only a start that was to record is told as the window's (D20).
+        this.cancel(session, session.cancelOnPrepared ?? session.stopOnStart ?? (session.preview && !session.preview.promote ? "preview" : "windowUnavailable"));
         return;
       case "stopped":
         if (session.finalizing) return;

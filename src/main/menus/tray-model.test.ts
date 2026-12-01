@@ -432,6 +432,10 @@ describe("notification text", () => {
       "Saved demo.mp4. Stopped early: the disk is almost full.",
     );
     expect(savedNotification("/Volumes/Small/demo.mp4", "darwin", "zh-TW", "lowDisk").body).toBe("已儲存 demo.mp4。磁碟空間即將用盡，已提前停止錄影。");
+    // The recorded window closed (plan 103, D12).
+    expect(savedNotification("/Users/eric/Movies/RecordStuff/2026-11-29 15-42-11 Chrome.mp4", "darwin", "en", "windowClosed").body)
+      .toBe("Window closed — recording saved as 2026-11-29 15-42-11 Chrome.mp4.");
+    expect(savedNotification("/Users/eric/Movies/RecordStuff/a.mp4", "win32", "zh-TW", "windowClosed").body).toBe("視窗已關閉，錄影已儲存為 a.mp4。");
   });
 
   it("a recording stopped because the Mac went to sleep says so in the saved notification (plan 050)", () => {
