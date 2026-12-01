@@ -79,6 +79,8 @@ export const BUSY_SETTINGS_POLICY: Readonly<Record<string, BusyPolicy>> = {
   // 101) and the microphone's switch, the same settings as Recording settings', locked with them.
   studioType: "locked", studioScreen: "locked", studioSystemAudio: "locked", studioMicrophone: "locked",
   studioHideMenuBar: "locked", studioHideDock: "locked", studioHideDesktop: "locked", studioHideTaskbar: "locked",
+  // The window picker beside the screen's and the app's sound alone (plan 103, D4 and D14): sources, locked with them.
+  studioWindow: "locked", studioAppAudioOnly: "locked",
   // The input's level between recordings (plan 079, D1): at rest while busy.
   microphoneLevel: "locked",
   // Its faders are settings a recording takes from its next sound on (D21), so they stay usable.
