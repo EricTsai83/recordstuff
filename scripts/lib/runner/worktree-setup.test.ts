@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CARGO_TARGET, MARKER_DIR, STALE_AFTER_MS, acquire, finish, mainCheckoutOf, ownerAlive, seedCargoTarget, setupState, type Owner } from "./worktree-setup.mts";
+import { CARGO_TARGET, MARKER_DIR, STALE_AFTER_MS, acquire, electronMissing, finish, mainCheckoutOf, ownerAlive, seedCargoTarget, setupState, type Owner } from "./worktree-setup.mts";
 
 let dir: string | undefined;
 afterEach(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); dir = undefined; });
@@ -99,5 +99,21 @@ describe("worktree setup (2026-12-01)", () => {
     expect(ownerAlive(owner(7, now - STALE_AFTER_MS - 1), now, () => "start-7")).toBe(false);
     // Where the start time is unknown (Windows), the pid alone, still bounded.
     expect(ownerAlive({ pid: 7, started: "", at: now }, now, () => undefined, () => true)).toBe(true);
+  });
+});
+
+describe("electronMissing (2026-12-01)", () => {
+  it("is true only for an Electron package without its binary", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "electron-missing-"));
+    try {
+      expect(electronMissing(root), "no Electron at all is not a missing binary").toBe(false);
+      fs.mkdirSync(path.join(root, "node_modules", "electron"), { recursive: true });
+      fs.writeFileSync(path.join(root, "node_modules", "electron", "install.js"), "");
+      expect(electronMissing(root)).toBe(true);
+      fs.mkdirSync(path.join(root, "node_modules", "electron", "dist"));
+      expect(electronMissing(root)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

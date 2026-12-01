@@ -777,6 +777,22 @@ describe("the microphone (plan 074)", () => {
       expect(logs).toContainEqual(expect.stringContaining("a display was removed; the window it records goes on"));
     });
 
+    it("ends the countdown at once when the window goes during it, closing the digit (D20, 2026-12-01)", async () => {
+      const countdown = { show: vi.fn(), update: vi.fn(), dismiss: vi.fn(async () => {}), close: vi.fn() };
+      const ctx = setup({ deps: { countdown, countdownSeconds: () => 3 } });
+      ctx.recorder.startIfIdle(window);
+      await flush();
+      ctx.host.emit(prepared("s1"));
+      await flush();
+      expect(ctx.recorder.state.type).toBe("countdown");
+      ctx.host.emit({ type: "windowUnavailable", sessionId: "s1", detail: "the window was minimized, hidden or closed before the recording began" });
+      await flush();
+      expect(ctx.recorder.state).toEqual({ type: "idle" });
+      expect(ctx.events).toContainEqual(expect.objectContaining({ type: "cancelled", reason: "windowUnavailable" }));
+      expect(countdown.dismiss.mock.calls.length + countdown.close.mock.calls.length).toBeGreaterThan(0);
+      expect(ctx.host.recorded).toEqual([]);
+    });
+
     it("ignores a window unavailable once recording, which the engine never sends then", async () => {
       const ctx = setup();
       await startRecording(ctx, window);

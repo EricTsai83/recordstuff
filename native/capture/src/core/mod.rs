@@ -599,6 +599,9 @@ pub struct Shared<P: Platform> {
     /// `record` has started the file: a window closed from then on stops the recording (`source_closed`), even before
     /// the refresh thread has encoded the first frame and moved the phase to RECORDING (plan 103 step 6, interrogate).
     record_started: AtomicBool,
+    /// Held while `record` starts the file and while a start is cancelled before it, so the two never interleave: a
+    /// cancel decides and fails under it, and `record` checks for a failure and marks the file started under it.
+    start_gate: Mutex<()>,
     /// Why capture or encoding first failed, for a `prepare` that is still waiting.
     failure: Mutex<Option<(&'static str, String)>>,
     video: Mutex<VideoState<P>>,
@@ -693,17 +696,14 @@ impl<P: Platform> Shared<P> {
                     self.events.source_closed(detail);
                 }
             }
-            PREPARED if self.record_started.load(Ordering::Acquire) => {
-                // The file is started and its first frame is being encoded: the recording began, so the close stops it.
-                let first = !self.failed.swap(true, Ordering::AcqRel);
-                drop(video);
-                if first {
-                    self.events.source_closed(detail);
-                }
-            }
             PREPARED => {
                 drop(video);
-                self.fail_as(WINDOW_UNAVAILABLE, detail);
+                // Before the file starts, the start ends; once `record` has started it (its first frame still being
+                // encoded), the recording began and the close stops it. Decided under the start gate, so the two
+                // never cross (review of 2026-12-01).
+                if !self.fail_before_record(&detail) && self.record_started.load(Ordering::Acquire) && !self.failed.swap(true, Ordering::AcqRel) {
+                    self.events.source_closed(detail);
+                }
             }
             _ => {}
         }
@@ -816,6 +816,32 @@ impl<P: Platform> Shared<P> {
         video.pending = false;
         self.log_frame(video, at, "skipped", true);
         Ok(())
+    }
+
+    /// A window's stream suspended at `pts` (minimized, hidden or closed: plan 103, step 0). Before the recording starts,
+    /// with a picture already shown, the start ends at once as `window_unavailable`, so the countdown stops where the
+    /// window went instead of running out over nothing (D20; the maintainer's choice, 2026-12-01). Once the recording
+    /// runs, it is a frame without a picture: a minimized window keeps recording (D11).
+    pub fn window_suspended(&self, pts: u64) {
+        if !(self.has_frame() && self.fail_before_record("the window was minimized, hidden or closed before the recording began")) {
+            self.frame_without_picture(pts);
+        }
+    }
+
+    /// Ends the start as `window_unavailable` if, and only if, `record` has not started the file: decided and failed
+    /// under the start gate, so a recording that began meanwhile is never told unavailable. True when it ended it.
+    pub fn fail_before_record(&self, detail: &str) -> bool {
+        let _gate = self.start_gate.lock().unwrap();
+        if self.record_started.load(Ordering::Acquire) || self.phase.load(Ordering::Acquire) != PREPARED {
+            return false;
+        }
+        self.fail_as(WINDOW_UNAVAILABLE, detail.to_string());
+        true
+    }
+
+    /// Whether `record` has started the file (a window's watch stops asking then).
+    pub fn record_started(&self) -> bool {
+        self.record_started.load(Ordering::Acquire)
     }
 
     /// Capture delivered a frame without a picture (blank, suspended and the like) at `pts`; counted while recording.
@@ -1147,6 +1173,7 @@ impl<P: Platform> Core<P> {
             t0_ns: AtomicU64::new(0),
             failed: AtomicBool::new(false),
             record_started: AtomicBool::new(false),
+            start_gate: Mutex::new(()),
             failure: Mutex::new(None),
             video: Mutex::new(VideoState { encoder: None, last: None, last_encoded_ns: 0, pacer: None, pending: false, last_pts: 0, last_delivery: 0 }),
             audio: Mutex::new(AudioState {
@@ -1336,6 +1363,10 @@ impl<P: Platform> Core<P> {
     /// Starts the file at this moment: the newest frame is its first, a key frame at time zero. Returns at once. A
     /// session that failed since it was prepared (its window closed) does not start.
     pub fn record(&mut self) -> Result<(), CaptureError> {
+        // Under the start gate until the file is marked started: a cancel before it either came first, and is seen
+        // here as a failure, or waits and then finds the file started.
+        let shared = self.shared.clone();
+        let _gate = shared.start_gate.lock().unwrap();
         if let Some((code, detail)) = self.shared.failure.lock().unwrap().clone() {
             return Err(CaptureError::new(code, detail));
         }

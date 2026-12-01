@@ -172,6 +172,9 @@ pub struct Session {
     preview: Option<Preview>,
     /// The window recorded, checked as the recording starts (plan 103, D20).
     window: Option<u64>,
+    /// Asks every 200 ms during the countdown whether the window was minimized or closed, ending the start at once
+    /// (D20; the maintainer's choice, 2026-12-01); it stops once the recording starts or the session ends.
+    countdown_watch: Option<(Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)>,
     core: Core<Win>,
 }
 
@@ -249,7 +252,27 @@ impl Session {
         )?;
         mark("display capture start");
         let window = if let Source::Window(id) = request.source { Some(id) } else { None };
-        let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, window, core };
+        let countdown_watch = window.map(|id| {
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stopping = stop.clone();
+            let shared = core.shared();
+            let thread = std::thread::spawn(move || {
+                use std::sync::atomic::Ordering;
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, IsWindowVisible};
+                let hwnd = HWND(id as usize as *mut std::ffi::c_void);
+                while !stopping.load(Ordering::Acquire) && !shared.record_started() {
+                    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+                        // Only before the recording starts (review): once it runs, a minimized window keeps recording.
+                        shared.fail_before_record("the window was minimized, hidden or closed before the recording began");
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+            });
+            (stop, thread)
+        });
+        let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, window, countdown_watch, core };
         for (input, sound) in sound_inputs.iter().enumerate() {
             match SoundCapture::start(sound, input, session.core.shared()) {
                 Ok(capture) => session.sounds.push(capture),
@@ -402,10 +425,10 @@ impl Session {
         // Minimized or closed during the countdown: the start does not happen (D20; plan 103 step 6, interrogate).
         if let Some(id) = self.window {
             use windows::Win32::Foundation::HWND;
-            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
+            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, IsWindowVisible};
             let hwnd = HWND(id as usize as *mut std::ffi::c_void);
-            if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
-                return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized or closed before the recording began"));
+            if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+                return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized, hidden or closed before the recording began"));
             }
         }
         self.core.record()
@@ -465,6 +488,10 @@ impl Session {
 impl Drop for Session {
     /// A session dropped without `stop` or `cancel` (its owner went away) still ends capture.
     fn drop(&mut self) {
+        if let Some((stop, thread)) = self.countdown_watch.take() {
+            stop.store(true, std::sync::atomic::Ordering::Release);
+            let _ = thread.join();
+        }
         if !self.core.stopping() {
             self.halt();
         }

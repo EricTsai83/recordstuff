@@ -83,6 +83,7 @@ Made with the maintainer on 2026-11-30, from step 0 and the statechart below:
 
 - **D18 — only windows on screen are offered**, by the click picker and the Studio's grid alike; a window minimized to the Dock is not listed. macOS gives a minimized window no picture and cannot restore it without the Accessibility permission, so it could not be recorded; Cap lists only windows on screen too. Rejected: listing it and asking to restore it at the start, recording black until it is restored, and asking for the Accessibility permission.
 - **D19 — a remembered window that is minimized counts as not found**: `Start recording` opens picking, as when it is missing. No notice of its own.
+- **D20 (amended 2026-12-01, after the step 8 round):** during the countdown the start ends at once when the window is minimized, hidden or closed, rather than when the countdown runs out with the digit left where the window was; the maintainer's choice.
 - **D20 — a window minimized or closed before the recording has its first picture** (during the countdown or while the engine starts) cancels the start with the notification `Window minimized or closed — recording not started`; no file, nothing in failures. Rejected: telling it as a failure, which the code did before.
 
 ## Step 0 findings

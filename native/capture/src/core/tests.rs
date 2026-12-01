@@ -1661,3 +1661,51 @@ fn a_window_closed_right_after_record_answers_stops_the_recording() {
         rig.stop();
     }
 }
+
+/// A window suspended during the countdown (minimized, hidden or closed) ends the start at once as `window_unavailable`
+/// (D20; the maintainer's choice, 2026-12-01); once the recording runs, a suspended window keeps recording (D11).
+#[test]
+fn a_window_suspended_before_the_recording_ends_the_start_at_once_but_not_after() {
+    let mut rig = Rig::new("suspended-before");
+    // No picture yet: nothing to cancel on (the stream's first deliveries).
+    rig.shared.window_suspended(Fake::now_ns());
+    assert!(rig.heard.failures.lock().unwrap().is_empty());
+    rig.shared.frame(1, Fake::now_ns());
+    rig.shared.window_suspended(Fake::now_ns());
+    let failures = rig.heard.failures.lock().unwrap().clone();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].0, WINDOW_UNAVAILABLE);
+    rig.stop();
+
+    let mut recording = Rig::new("suspended-after");
+    recording.shared.frame(1, Fake::now_ns());
+    recording.core.first_frame(Duration::from_secs(1), WINDOW_UNAVAILABLE).unwrap();
+    recording.core.record().expect("record answers Ok");
+    recording.shared.window_suspended(Fake::now_ns());
+    assert!(recording.heard.failures.lock().unwrap().is_empty(), "a minimized window keeps recording");
+    recording.stop();
+}
+
+/// A cancel before the recording and the recording's start never cross (review of 2026-12-01): racing them from two
+/// threads, either the start is refused as `window_unavailable` or the recording runs untold, never both.
+#[test]
+fn a_cancel_before_the_recording_and_its_start_never_cross() {
+    for round in 0..50 {
+        let mut rig = Rig::new(&format!("cancel-race-{round}"));
+        rig.shared.frame(1, Fake::now_ns());
+        rig.core.first_frame(Duration::from_secs(1), WINDOW_UNAVAILABLE).unwrap();
+        let shared = rig.shared.clone();
+        let cancel = std::thread::spawn(move || shared.window_suspended(Fake::now_ns()));
+        let started = rig.core.record();
+        cancel.join().unwrap();
+        let failures = rig.heard.failures.lock().unwrap().clone();
+        match started {
+            Ok(()) => assert!(failures.is_empty(), "round {round}: started, yet told {failures:?}"),
+            Err(error) => {
+                assert_eq!(error.code, WINDOW_UNAVAILABLE, "round {round}");
+                assert_eq!(failures.len(), 1, "round {round}");
+            }
+        }
+        rig.stop();
+    }
+}
