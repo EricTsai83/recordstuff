@@ -4,7 +4,7 @@ import { windowsOn, type PickerView } from "../../shared/picker";
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** Why picking ended without a window; each end has one (the statechart of 2026-12-01, EveryEndHasAReason). */
-export type PickCancel = "esc" | "focus left" | "displays changed" | "recording started" | "list failed" | "no windows" | "busy";
+export type PickCancel = "esc" | "focus left" | "displays changed" | "recording started" | "list failed" | "no windows" | "busy" | "shortcut";
 export type PickResult = { kind: "picked"; window: WindowInfo } | { kind: "cancelled"; reason: PickCancel };
 
 /** One overlay over one display, as the picker drives it (picker-overlay.ts makes them). */
@@ -73,6 +73,9 @@ export class WindowPicker {
 
   /** A display was added, removed or rearranged: the overlays no longer cover the screens. */
   displaysChanged(): void { this.cancel("displays changed"); }
+
+  /** The start / stop shortcut pressed while picking (plan 103, step 4): it cancels, as it cancels a countdown. */
+  shortcutPressed(): void { this.cancel("shortcut"); }
 
   private cancel(reason: PickCancel): void {
     if (this.picking) this.end({ kind: "cancelled", reason });

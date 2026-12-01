@@ -6,6 +6,7 @@
 import fs from "node:fs/promises";
 import type { MessageBoxOptions } from "electron";
 import type { AppAction } from "../app/ui-model";
+import type { DisplayPreference } from "../../shared/display";
 import type { CaptureNotices } from "../recording/capture-notices";
 import type { DataCleanupRequest } from "../app/data-cleanup-request";
 import type { AppShortcuts } from "../shortcuts/shortcuts";
@@ -26,21 +27,33 @@ export interface ActionDeps {
   studioOpen?(): boolean;
   /** Shows or hides the recording's picture in the Recording Studio while it records (2026-10-21). */
   studioPicture?(shown: boolean): void;
-  /** Makes the next recording editable though the setting is off (2026-10-25): until it ends or does not start. */
-  editableOnce?(): void;
+  /**
+   * Starts recording the source settings keep (plan 103, step 4: source-start.ts), from idle only; `editable` makes that
+   * one recording editable though the setting is off (2026-10-25). A remembered window is found first, or picked.
+   */
+  startRecording(entry: "menu" | "editable"): void;
+  /** Record another window… (plan 103, D2): picking by click, then the recording of the window picked. */
+  pickWindow(): void;
+  /**
+   * Record screen ▸ (D2, source-start.ts `recordDisplay`): `save` makes the display the source and answers whether it
+   * did, and the recording starts only then, with no other start between.
+   */
+  recordDisplay(save: () => Promise<boolean>): void;
+  /** The menu bar's first line while a window records (D10): its app brought forward. */
+  showRecordedWindow(): void;
   /** Nothing is recording or quitting (`preferencesUnlocked`), so a session-touching change may apply. */
   settled(): boolean;
   platform: NodeJS.Platform;
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
     | "cameraDevice" | "setCameraDevice" | "cameraLayout" | "setCameraLayout" | "setCameraPosition"
     | "audioVolume" | "setAudioVolume">;
-  recorder: Pick<Recorder, "state" | "startIfIdle" | "stop" | "cancelCountdown" | "mediaPending" | "updateCamera" | "updateAudio" | "updateGains" | "updateMicrophone"
+  recorder: Pick<Recorder, "state" | "stop" | "cancelCountdown" | "mediaPending" | "updateCamera" | "updateAudio" | "updateGains" | "updateMicrophone"
     | "audio" | "startPreview" | "stopPreview">;
   /** Lists the audio inputs again at once (plan 079, D2); resolves once they are listed or could not be. */
   searchMicrophones?(): Promise<void>;
@@ -108,19 +121,25 @@ export type ActionHandler = (action: AppAction) => Promise<boolean | void>;
 export function createActionHandler(deps: ActionDeps): ActionHandler {
   const { settings, recorder, library, tray, log } = deps;
 
-  async function setPreference(action: Exclude<AppAction, string | { recordingFile: unknown } | { recordingResult: unknown } | { finishOnboarding: unknown } | { setOnboardingInput: unknown }>): Promise<void> {
+  /** Chooses a display as the source; `then` runs once it is saved. */
+  async function saveDisplay(display: DisplayPreference, then?: () => void): Promise<void> {
+    const before = JSON.stringify(settings.source);
+    await deps.savePreference("display", {
+      locked: true,
+      write: () => settings.setDisplay(display),
+      applied: () => {
+        // What the last recording on another screen ran into is no longer what the next one will.
+        if (JSON.stringify(settings.source) !== before) deps.displayPreferenceChanged();
+        log(`settings: display ${JSON.stringify(settings.display)}`);
+        then?.();
+      },
+      notifyFailure: () => tray.notifyDisplayWriteFailed(),
+    });
+  }
+
+  async function setPreference(action: Exclude<AppAction, string | { recordingFile: unknown } | { recordingResult: unknown } | { finishOnboarding: unknown } | { setOnboardingInput: unknown } | { recordDisplay: unknown }>): Promise<void> {
     if ("setDisplay" in action) {
-      const before = JSON.stringify(settings.display);
-      await deps.savePreference("display", {
-        locked: true,
-        write: () => settings.setDisplay(action.setDisplay),
-        applied: () => {
-          // What the last recording on another screen ran into is no longer what the next one will.
-          if (JSON.stringify(settings.display) !== before) deps.displayPreferenceChanged();
-          log(`settings: display ${JSON.stringify(settings.display)}`);
-        },
-        notifyFailure: () => tray.notifyDisplayWriteFailed(),
-      });
+      await saveDisplay(action.setDisplay);
     } else if ("setHideMenuBar" in action || "setHideDock" in action || "setHideDesktop" in action) {
       // Only ScreenCaptureKit can leave the system's chrome out; Windows shows the taskbar's switch unavailable (D6).
       if (deps.platform !== "darwin") return;
@@ -367,6 +386,18 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       if (action.finishOnboarding.then === "studio") deps.settingsWindow.showStudio();
       return true;
     }
+    if (typeof action !== "string" && "recordDisplay" in action) {
+      // Record screen ▸ (plan 103, D2): the display becomes the source, and the recording starts once that is saved;
+      // a save refused or failed starts nothing, so the menu never records a source other than the one chosen.
+      // The source start holds every other start off from before the save to the start (review passes 1 and 2).
+      if (recorder.state.type !== "idle") log(`tray: Record screen ignored in state ${recorder.state.type}`);
+      else deps.recordDisplay(async () => {
+        let saved = false;
+        await saveDisplay(action.recordDisplay, () => { saved = true; });
+        return saved;
+      });
+      return true;
+    }
     if (typeof action !== "string") {
       await setPreference(action);
       return;
@@ -450,17 +481,18 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         deps.studioPicture?.(action === "showStudioPicture");
         return true;
       case "start":
-        // An open macOS menu cannot change, so a Start chosen late is resolved now: only idle starts (plan 048).
-        if (!recorder.startIfIdle()) log(`tray: Start recording ignored in state ${recorder.state.type}`);
-        // Done either way: the Recording Studio's button (D19) shows the state that follows, not a failure.
-        return true;
       case "startEditable":
-        if (recorder.state.type !== "idle") {
-          log(`tray: Start editable recording ignored in state ${recorder.state.type}`);
-          return true;
-        }
-        deps.editableOnce?.();
-        recorder.startIfIdle();
+        // An open macOS menu cannot change, so a Start chosen late is resolved now: only idle starts (plan 048). Done
+        // either way: the Recording Studio's button (D19) shows the state that follows, not a failure.
+        if (recorder.state.type !== "idle") log(`tray: ${action === "start" ? "Start recording" : "Start editable recording"} ignored in state ${recorder.state.type}`);
+        else deps.startRecording(action === "start" ? "menu" : "editable");
+        return true;
+      case "pickWindow":
+        if (recorder.state.type !== "idle") log(`tray: Record another window ignored in state ${recorder.state.type}`);
+        else deps.pickWindow();
+        return true;
+      case "showRecordedWindow":
+        deps.showRecordedWindow();
         return true;
       case "stop":
         recorder.stop();

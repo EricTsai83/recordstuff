@@ -84,6 +84,7 @@ vi.mock("electron", () => {
 
 import { app, Menu, Notification, shell } from "electron";
 import type { Language } from "../../shared/i18n";
+import type { AppContext } from "../app/ui-model";
 import { DEFAULT_QUALITY } from "../../shared/quality";
 import { AppTray, NOTIFICATIONS_KEPT, RETURN_IDLE_SECONDS, TRAY_ICON_FILES, WAKE_CHECK_MS } from "./tray";
 
@@ -94,6 +95,8 @@ const onToggle = vi.fn();
 const showSaved = vi.fn();
 /** The icon's left click the context reports; each test sets what it needs. */
 let trayClick: "menu" | "record" | undefined;
+/** The displays the tray's context lists; one test adds a second to see Record screen's submenu (plan 103). */
+let displays: AppContext["displays"] = [];
 function setup(supported = true, canNotify?: () => boolean, idleSeconds?: () => number, onNotificationClick?: () => void, now?: () => number): { tray: AppTray; logs: string[]; onAction: ReturnType<typeof vi.fn> } {
   vi.mocked(shell.showItemInFolder).mockReset();
   showSaved.mockReset();
@@ -116,7 +119,7 @@ function setup(supported = true, canNotify?: () => boolean, idleSeconds?: () => 
       hotkey: { ...DEFAULT_HOTKEY, registered: true },
       updates: { state: { kind: "idle" }, enabled: true },
       notifications: true,
-  displays: [], display: { kind: "primary" },
+      displays: [...displays], display: { kind: "primary" },
       ...(trayClick ? { trayClick } : {}),
     }),
     onToggle,
@@ -475,6 +478,32 @@ describe("tray menu template (plan 048)", () => {
     expect(template.find((entry) => entry.label === "Microphone")).toMatchObject({ type: "checkbox", checked: false });
     expect(logged.find((entry) => entry.label === "Microphone")).toEqual({ label: "Microphone", enabled: true, checked: false });
     expect(logged.find((entry) => entry.label === "Start recording")).toEqual({ label: "Start recording", enabled: true, accelerator: "CommandOrControl+Shift+1" });
+  });
+
+  it("builds Record screen's displays as a native submenu and logs them under it (plan 103, D2)", async () => {
+    const { Menu, Tray } = await import("electron");
+    displays = [
+      { id: "1", label: "Built-in", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true },
+      { id: "2", label: "BenQ", logicalWidth: 2560, logicalHeight: 1440, scaleFactor: 1, internal: false, primary: false },
+    ];
+    try {
+      const { tray, logs, onAction } = setup();
+      vi.mocked(Menu.buildFromTemplate).mockClear();
+      const instance = (tray as unknown as { tray: InstanceType<typeof Tray> }).tray;
+      (vi.mocked(instance.on).mock.calls.find(([name]) => name === "right-click")?.[1] as () => void)();
+      const template = vi.mocked(Menu.buildFromTemplate).mock.calls[0]![0] as Electron.MenuItemConstructorOptions[];
+      const screen = template.find((entry) => entry.label === "Record screen")!;
+      const children = screen.submenu as Electron.MenuItemConstructorOptions[];
+      expect(children.map((entry) => entry.label)).toEqual(["Built-in (Primary)", "BenQ"]);
+      (children[1]!.click as () => void)();
+      expect(onAction).toHaveBeenCalledWith({ recordDisplay: { kind: "display", id: "2", label: "BenQ" } });
+      const line = logs.find((message) => message.startsWith("tray: menu opened in idle: "))!;
+      const logged = JSON.parse(line.slice("tray: menu opened in idle: ".length)) as Array<{ label?: string; submenu?: unknown[] }>;
+      expect(logged.find((entry) => entry.label === "Record screen")?.submenu).toEqual([
+        { label: "Built-in (Primary)", enabled: true }, { label: "BenQ", enabled: true }]);
+    } finally {
+      displays = [];
+    }
   });
 });
 

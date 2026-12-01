@@ -9,7 +9,7 @@
 import type { CameraLayout } from "../../shared/camera-layout";
 import type { AudioVolume } from "../../shared/audio-volume";
 import type { RecordingFailure } from "../../shared/recording-result";
-import type { DisplayFailure } from "../../shared/display";
+import type { DisplayFailure, WindowApp } from "../../shared/display";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { HostStartError, type HostErrorCode, type HostMessage, type MicrophoneChoice, type HealthSample, type WindowChoice } from "../../shared/protocol";
@@ -57,9 +57,14 @@ export interface SessionCapture {
   editable?: true;
 }
 
-/** A window as a session records it (plan 103): the engine's window and owner, and whether only that app's sound is taken. */
+/**
+ * A window as a session records it (plan 103): the engine's window and owner, whether only that app's sound is taken,
+ * and the app and title the menu bar names it by while it records (D9).
+ */
 export interface SessionWindow extends WindowChoice {
   appAudioOnly: boolean;
+  app: WindowApp & { path: string };
+  title: string;
 }
 
 /** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
@@ -148,11 +153,6 @@ export interface RecorderDeps {
   countdownNotice?: () => string | undefined;
   /** Whether the session records the system's sound (plan 101), read once per session like quality; absent means on. */
   systemAudio?: () => boolean;
-  /**
-   * The window the session records (plan 103), as main's source resolver resolved it, with whether only its app's sound
-   * is recorded (D14); read once per session like quality. Absent, or undefined from it, records the display.
-   */
-  window?: () => SessionWindow | undefined;
   /** Read once per session like quality (plan 074); absent means off. */
   microphone?: () => SessionMicrophone;
   /** The same for the camera (plan 075); absent, or undefined from it, means off. */
@@ -533,10 +533,31 @@ export class Recorder {
    * included, but only from idle. An open macOS menu cannot change, so a
    * Start chosen after the state moved on must never stop or cancel anything.
    */
-  startIfIdle(): boolean {
+  startIfIdle(window?: SessionWindow): boolean {
     if (this._state.type !== "idle") return false;
-    this.toggle();
+    this.startFromIdle(window);
     return true;
+  }
+
+  /**
+   * The window the session in progress records (plan 103), for the menu bar's first line (D9); undefined while it
+   * records a display or nothing runs.
+   */
+  get recordingWindow(): SessionWindow | undefined {
+    return this.session?.window;
+  }
+
+  /**
+   * A start from idle (plan 016): `window` is what main's source resolver found for it (plan 103), absent for a
+   * display. Taken with the session's other choices, so nothing read later can change what this start records.
+   */
+  private startFromIdle(window?: SessionWindow): void {
+    // Nothing can encode (plan 078): the tray and Settings say why, and a start would only fail.
+    if (this.deps.mediaComponentsMissing) {
+      this.deps.log("recorder: start refused: Windows's media components are missing");
+      return;
+    }
+    void this.start(window);
   }
 
   /**
@@ -548,12 +569,7 @@ export class Recorder {
   toggle(): void {
     switch (this._state.type) {
       case "idle":
-        // Nothing can encode (plan 078): the tray and Settings say why, and a start would only fail.
-        if (this.deps.mediaComponentsMissing) {
-          this.deps.log("recorder: start refused: Windows's media components are missing");
-          return;
-        }
-        void this.start();
+        this.startFromIdle();
         return;
       case "recording":
         this.stop();
@@ -919,8 +935,8 @@ export class Recorder {
     if (this._state.type === "idle") this.setState(rest);
   }
 
-  private start(): Promise<void> {
-    return this.track(() => this.startOwned(false));
+  private start(window?: SessionWindow): Promise<void> {
+    return this.track(() => this.startOwned(false, window));
   }
 
   /**
@@ -993,10 +1009,17 @@ export class Recorder {
     else this.record(session);
   }
 
-  private async startOwned(preview: boolean): Promise<void> {
-    if (!preview && this.session?.preview && !this.session.preview.promote && this._state.type === "idle" && !this.quitAdmission) {
-      this.promote(this.session);
-      return;
+  private async startOwned(preview: boolean, window?: SessionWindow): Promise<void> {
+    const held = this.session;
+    if (!preview && held?.preview && !held.preview.promote && this._state.type === "idle" && !this.quitAdmission) {
+      // Start takes the preview only when it shows what this start records (plan 103): a display's preview never becomes
+      // a window's recording. Another source lets it go first, as Start editable recording does with a plain preview.
+      if (held.window?.id === window?.id && held.window?.pid === window?.pid) {
+        this.promote(held);
+        return;
+      }
+      this.deps.log(`recorder: session ${held.id} Live preview shows ${held.window ? `window ${held.window.id}` : "a display"}; letting it go for ${window ? `window ${window.id}` : "the display"}`);
+      this.cancel(held, "preview");
     }
     if (this.quitAdmission || this._state.type !== "idle" || this.session) return;
     const blocker = this.deps.preflight?.();
@@ -1027,7 +1050,7 @@ export class Recorder {
       countdownSound: countdownSeconds > 0 && (this.deps.countdownSound?.() ?? false),
       ...(() => { const notice = countdownSeconds > 0 ? this.deps.countdownNotice?.() : undefined; return notice ? { countdownNotice: notice } : {}; })(),
       systemAudio: this.deps.systemAudio?.() ?? true,
-      ...(() => { const window = this.deps.window?.(); return window ? { window: { id: window.id, pid: window.pid, appAudioOnly: window.appAudioOnly } } : {}; })(),
+      ...(window ? { window: { ...window, app: { ...window.app } } } : {}),
       microphone: this.deps.microphone?.() ?? { enabled: false },
       ...(() => { const camera = this.deps.camera?.(); return camera ? { camera } : {}; })(),
       ...(this.deps.editable?.() ? { editable: true } : {}),

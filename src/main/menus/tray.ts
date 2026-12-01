@@ -455,6 +455,8 @@ export class AppTray {
     if (entry.accelerator !== undefined) { template.accelerator = entry.accelerator; template.registerAccelerator = false; }
     const action = entry.action;
     if (action) template.click = () => this.options.onAction(action);
+    // Record screen ▸'s displays (plan 103, D2).
+    if (entry.submenu) template.submenu = entry.submenu.map((child) => this.toTemplate(child));
     return template;
   }
 }

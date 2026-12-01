@@ -107,6 +107,14 @@ export type TrayState = "idle" | "starting" | "countdown" | "recording";
  * only while starting (plan 065's long start) or in the countdown; Open RecordStuff in every state; no output-folder
  * item but the fix for an unavailable folder, and no Show log (2026-10-04: RecordStuff holds them); the menu ends with Quit RecordStuff.
  */
+/**
+ * Whether a menu title is idle's Start recording, which names what it records since plan 103 (D2):
+ * `Start recording: <source>`, or plain `Start recording` when the source has no name to show.
+ */
+export function isStartRecording(title: string, language: Language): boolean {
+  return title === translate("Start recording", language) || title.startsWith(translate("Start recording: {source}", language, { source: "" }));
+}
+
 export function structureProblems(native: readonly NativeMenuItem[], state: TrayState, language: Language): string[] {
   const problems: string[] = [];
   const t = (key: PlainMessageKey): string => translate(key, language);
@@ -115,7 +123,7 @@ export function structureProblems(native: readonly NativeMenuItem[], state: Tray
   if (separators.at(-1)) problems.push("the menu ends with a separator");
   if (separators.some((separator, i) => separator && separators[i + 1])) problems.push("two separators are adjacent");
   const find = (label: string): NativeMenuItem | undefined => native.find(item => item.title === label);
-  const start = find(t("Start recording"));
+  const start = native.find(item => isStartRecording(item.title, language));
   if (state === "idle" && !start?.enabled) problems.push("idle has no enabled Start recording");
   if (state !== "idle" && start) problems.push(`${state} offers Start recording`);
   // The quickest way in leads: status lines sit under the window (2026-10-09).
@@ -269,10 +277,15 @@ export class TrayDriver {
     await this.waitClosed();
   }
 
-  /** Presses the open menu's item with this exact label and waits for the menu to close. */
-  async select(label: string): Promise<void> {
+  /**
+   * Presses the open menu's item with this exact label, or the first one `label` accepts, and waits for the menu to
+   * close.
+   */
+  async select(label: string | { name: string; matches(title: string): boolean }): Promise<void> {
+    const matches = typeof label === "string" ? (title: string) => title === label : label.matches;
+    if (typeof label !== "string") label = label.name;
     const snapshot = await this.status();
-    const index = snapshot.menu?.items.findIndex(item => item.title === label) ?? -1;
+    const index = snapshot.menu?.items.findIndex(item => matches(item.title)) ?? -1;
     if (!snapshot.menu) throw new Error(`no menu is open to choose "${label}"`);
     if (index < 0) throw new Error(`the open menu has no "${label}": ${snapshot.menu.items.map(item => item.title || "—").join(" | ")}`);
     if (!snapshot.menu.items[index]!.enabled) throw new Error(`"${label}" is disabled`);

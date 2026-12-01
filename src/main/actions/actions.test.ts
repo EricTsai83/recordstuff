@@ -13,7 +13,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     log: vi.fn(),
     refresh: vi.fn(),
     settings: { language: "en", display: { kind: "primary" }, notifications: true, quality: { resolutionCap: "source" } },
-    recorder: { state: { type: "idle" }, startIfIdle: vi.fn(() => true), stop: vi.fn(), cancelCountdown: vi.fn(), mediaPending: false,
+    recorder: { state: { type: "idle" }, stop: vi.fn(), cancelCountdown: vi.fn(), mediaPending: false,
       updateMicrophone: vi.fn(() => false), audio: undefined },
     library: { act: vi.fn(async () => true), undoTrash: vi.fn(async () => true) },
     recordingResults: { act: vi.fn(async () => true) },
@@ -24,6 +24,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     captureNotices: { hold: vi.fn() },
     clearData: { request: vi.fn(async () => true) },
     savePreference: vi.fn(async (what: string, save: PreferenceSave) => { saves.push({ what, save }); }),
+    recordDisplay: vi.fn(),
     changeOutputDir: vi.fn(async () => true),
     openOutputDir: vi.fn(async () => true),
     revealLog: vi.fn(async () => true),
@@ -146,16 +147,37 @@ describe("createActionHandler", () => {
     });
   });
 
-  it("makes only the recording Start editable recording begins editable, and only from idle (2026-10-25)", async () => {
-    const editableOnce = vi.fn();
-    const { deps, act } = harness({ editableOnce });
+  it("starts the source settings keep from idle only, Start editable recording making that one recording editable (2026-10-25, plan 103)", async () => {
+    const startRecording = vi.fn();
+    const pickWindow = vi.fn();
+    const { deps, act } = harness({ startRecording, pickWindow });
+    expect(await act("start")).toBe(true);
     expect(await act("startEditable")).toBe(true);
-    expect(editableOnce).toHaveBeenCalledTimes(1);
-    expect(deps.recorder.startIfIdle).toHaveBeenCalledTimes(1);
+    expect(await act("pickWindow")).toBe(true);
+    expect(startRecording.mock.calls).toEqual([["menu"], ["editable"]]);
+    expect(pickWindow).toHaveBeenCalledOnce();
     (deps.recorder as { state: { type: string } }).state = { type: "recording" };
+    expect(await act("start")).toBe(true);
     expect(await act("startEditable")).toBe(true);
-    expect(editableOnce).toHaveBeenCalledTimes(1);
-    expect(deps.recorder.startIfIdle).toHaveBeenCalledTimes(1);
+    expect(await act("pickWindow")).toBe(true);
+    expect(startRecording).toHaveBeenCalledTimes(2);
+    expect(pickWindow).toHaveBeenCalledOnce();
+  });
+
+  it("Record screen hands the source start a save that answers whether the display was saved (plan 103, D2)", async () => {
+    let save: (() => Promise<boolean>) | undefined;
+    const setDisplay = vi.fn(async () => {});
+    const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
+    const { act } = harness({ recordDisplay: (next: () => Promise<boolean>) => { save = next; },
+      settings: { language: "en", display: { kind: "primary" }, source: { kind: "primary" }, setDisplay },
+      savePreference: writes } as unknown as Partial<ActionDeps>);
+    expect(await act({ recordDisplay: { kind: "display", id: "2", label: "BenQ" } })).toBe(true);
+    expect(setDisplay).not.toHaveBeenCalled();
+    expect(await save!()).toBe(true);
+    expect(setDisplay).toHaveBeenCalledWith({ kind: "display", id: "2", label: "BenQ" });
+    // A save refused (a session began) or failed answers false, so nothing starts.
+    writes.mockImplementationOnce(async () => undefined);
+    expect(await save!()).toBe(false);
   });
 
   it("refuses every action but quit while a quit runs", async () => {

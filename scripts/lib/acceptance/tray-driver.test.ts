@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AccessibilityBlockedError, captureRect, parseAxResult, type NativeAx, type NativeMenuItem, type StatusSnapshot } from "../runner/native-ax.mts";
-import { TrayDriver, axAccelerator, clickTarget, compareMenu, isSeparator, normalizeAccelerator, parseMenuLogLine, structureProblems } from "./tray-driver.mts";
+import { TrayDriver, axAccelerator, clickTarget, compareMenu, isSeparator, isStartRecording, normalizeAccelerator, parseMenuLogLine, structureProblems } from "./tray-driver.mts";
 
 /** The idle menu read from the maintainer's app on 2026-10-02 (zh-TW, four unread failures), trimmed to what the parser keeps. */
 const RECORDED_IDLE: Array<[string, boolean, string, number]> = [
@@ -200,5 +200,15 @@ describe("clickTarget: the status item copy a click reaches (macOS 26)", () => {
   it("refuses to click when no copy is visible, never another app's item", () => {
     const other = { name: "com.apple.Spotlight", onscreen: true, frame: { x: 1640, y: 0, width: 31, height: 30 } };
     expect(clickTarget(snapshot([hidden, other, { ...primary, onscreen: false }]), "com.ericts.record")).toMatchObject({ hidden: expect.stringContaining("not on screen") });
+  });
+});
+
+describe("isStartRecording (plan 103, D2)", () => {
+  it("knows idle's Start recording whatever source it names, in both languages, and nothing else", () => {
+    expect(isStartRecording("Start recording", "en")).toBe(true);
+    expect(isStartRecording("Start recording: Chrome — Spec", "en")).toBe(true);
+    expect(isStartRecording("開始錄影：Built-in", "zh-TW")).toBe(true);
+    expect(isStartRecording("Start editable recording", "en")).toBe(false);
+    expect(isStartRecording("Start recording", "zh-TW")).toBe(false);
   });
 });

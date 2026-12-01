@@ -34,7 +34,10 @@ import { AccessibilityBlockedError, FLAG, KEY, captureRect, osascriptAx, type Fr
 import { INTERRUPT_EXIT, escapeRegExp, pgrepPids, recordStuffPattern, recordStuffPids, command } from "./lib/runner/processes.mts";
 import { APP_LOG_PATH, APP_SETTINGS_PATH, readAppSettings, writeAppSettings, runnerArgs } from "./lib/runner/runner-env.mts";
 import { StoredOverride } from "./lib/acceptance/stored-override.mts";
-import { TrayDriver, compareMenu, isHeader, parseMenuLogLine, structureProblems, type TrayState } from "./lib/acceptance/tray-driver.mts";
+import { TrayDriver, compareMenu, isHeader, isStartRecording, parseMenuLogLine, structureProblems, type TrayState } from "./lib/acceptance/tray-driver.mts";
+
+/** Idle's Start recording, whatever source it names (plan 103, D2). */
+const startRecording = (language: Language) => ({ name: "Start recording", matches: (title: string) => isStartRecording(title, language) });
 import { classifyTrayRound, recordingCardOpenId, renderTrayReport, type TrayCase } from "./lib/acceptance/tray-acceptance.mts";
 import { CONTROLLED_TOOL, SETTINGS_FILE_VERSION } from "./lib/acceptance/controlled-acceptance.mts";
 import { playPrefix } from "./lib/acceptance/notification-acceptance.mts";
@@ -382,7 +385,7 @@ async function judgeCancelled(c: TrayCase, from: LogCursor, folder: string, befo
   if (since.some(line => /\] notification: show requested/.test(line))) c.problems.push("a notification was requested");
   if (quit) return;
   const menu = await driver!.open();
-  const kept = menu.items.some(item => item.title === t("Start recording", language) && item.enabled);
+  const kept = menu.items.some(item => isStartRecording(item.title, language) && item.enabled);
   await driver!.close();
   if (!kept) c.problems.push("idle does not offer Start recording again");
 }
@@ -393,7 +396,7 @@ async function startStopFromMenu(language: Language, countdown: number): Promise
   await runCase("start-stop", "Start recording and Stop from the tray menu; countdown and recording menus", language, async c => {
     const from = appLog.end();
     await driver!.open();
-    await driver!.select(t("Start recording", language));
+    await driver!.select(startRecording(language));
     if (countdown > 0) {
       await waitState(from, "countdown", 10_000);
       const countdownCase = await runCase("menu-countdown", "Countdown menu against the model", language, async inner => { await readMenu(inner, "countdown", language); }, false);
@@ -593,7 +596,7 @@ async function main(): Promise<void> {
         await driver!.open();
         // Delivered once the menu closes: it reaches the app before the menu item's action does, if macOS queues it first.
         await command("osascript", ["-e", keystrokeScript(keystroke)], AbortSignal.any([signal, AbortSignal.timeout(5000)]), 5000);
-        await driver!.select(t("Start recording", language));
+        await driver!.select(startRecording(language));
         // Either the Start is ignored, or it won and a countdown (or, with the countdown Off, a recording) began.
         const hit = await waitForLog(appLog, from, /\] tray: Start recording ignored in state \w+$|state → (countdown|recording)\b/, "the ignored Start or the new session", signal, 5000).catch(() => undefined);
         const ignored = hit && /ignored/.test(hit.line) ? hit : await waitForLog(appLog, from, /\] tray: Start recording ignored in state \w+$/, "the ignored Start", signal, 500).catch(() => undefined);
@@ -633,8 +636,8 @@ async function main(): Promise<void> {
           return snapshot.menu?.items.length ? snapshot.menu : undefined;
         }, 5000).catch(() => undefined);
         if (!menu) { c.problems.push("a left click opened no menu"); return; }
-        c.details.push(`${menu.items.length} items; ${menu.items.some(item => item.title === t("Start recording", language)) ? "Start recording offered" : "no Start recording"}`);
-        if (!menu.items.some(item => item.title === t("Start recording", language))) c.problems.push("the menu a left click opened offers no Start recording");
+        c.details.push(`${menu.items.length} items; ${menu.items.some(item => isStartRecording(item.title, language)) ? "Start recording offered" : "no Start recording"}`);
+        if (!menu.items.some(item => isStartRecording(item.title, language))) c.problems.push("the menu a left click opened offers no Start recording");
         await driver!.close();
         await sleep(500);
         const moved = lines(from).find(line => /\] state → /.test(line));
@@ -717,7 +720,7 @@ async function longStart(dir: string): Promise<void> {
   const clickRecords = effectiveTrayClick() === "record";
   const startHeld = async (): Promise<void> => {
     if (clickRecords) await driver!.click();
-    else { await driver!.open(); await driver!.select(t("Start recording", language)); }
+    else { await driver!.open(); await driver!.select(startRecording(language)); }
   };
   notes.push(`icon click ${clickRecords ? "starts and stops recording" : "opens the menu; held starts begin from Start recording"}`);
 
