@@ -1,5 +1,5 @@
 /**
- * What every pull request's description must say (AGENTS.md, "Plans, skills and delivery"; the maintainer's decisions
+ * What every pull request's description must say (AGENTS.md, "Issues, skills and delivery"; the maintainer's decisions
  * of 2026-12-01, kept short for a single maintainer): the skills used, with a reason for any skipped, the checks run on
  * the final revision, the risk that decides who merges, and what was not verified. .github/pull_request_template.md is
  * the shape; the PR evidence workflow runs this on every pull request, for any agent or person who filed it.
