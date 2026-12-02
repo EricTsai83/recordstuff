@@ -1,7 +1,7 @@
 name: PR evidence
 # Every pull request's description says which stage skills were used or skipped and why, the checks run on the final
-# revision, whether desktop or live rounds ran after the last review fix, and what was not verified (plans/RULES.md,
-# "Planning and delivery"; the maintainer's decision, 2026-12-01). It catches a step whose evidence was left out, for
+# revision, whether desktop or live rounds ran after the last review fix, and what was not verified (AGENTS.md,
+# "Issues, skills and delivery"; the maintainer's decision, 2026-12-01). It catches a change whose evidence was left out, for
 # whichever agent or person filed it. Editing the description runs it again. Nothing is built, checked out beyond the
 # script, or given write access; the description reaches the script through the environment, never the shell.
 on:

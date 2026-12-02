@@ -6,7 +6,7 @@
 
 ## 依行為選擇測試
 
-先讀 diff 與受影響的呼叫端，再選測試。依行為及依賴分類，不只看檔名、修改行數或作者描述。重構仍可能影響執行；字串可能是 IPC key，不一定是顯示文案。符合多列時取聯集。使用者明確要求的驗收加入基本範圍；使用者豁免的項目保留為未測限制。計畫的驗證清單寫的是需要哪些證據：符合[沿用規則](#縮短錄影回合)的既有證據即可滿足該項，除非計畫明確要求重新執行。
+先讀 diff 與受影響的呼叫端，再選測試。依行為及依賴分類，不只看檔名、修改行數或作者描述。重構仍可能影響執行；字串可能是 IPC key，不一定是顯示文案。符合多列時取聯集。使用者明確要求的驗收加入基本範圍；使用者豁免的項目保留為未測限制。issue 的驗證清單寫的是需要哪些證據：符合[沿用規則](#縮短錄影回合)的既有證據即可滿足該項，除非 issue 明確要求重新執行。
 
 先選能確認預期結果的最小範圍。符合下列條件時，低風險流程優先於下表的一般 App、顯示文案及設定列；它不豁免受影響的錄影、OS、安全、生命週期、效能或建置邊界檢查。
 
@@ -21,10 +21,10 @@
 
 | 修改／影響 | 必要檢查 | 沒有符合其他列時，通常不需要 |
 | --- | --- | --- |
-| 僅文件、計畫、指示或 skill | 檢查受影響的相對連結／錨點、指令名稱與 package scripts、英繁中一致性；skill metadata 改動時驗證格式 | App 建置、單元測試、啟動 App、錄影。不因文件提到指令就執行它 |
+| 僅文件、指示或 skill | 檢查受影響的相對連結／錨點、指令名稱與 package scripts、英繁中一致性；skill metadata 改動時驗證格式 | App 建置、單元測試、啟動 App、錄影。不因文件提到指令就執行它 |
 | 低風險流程以外的 App 原始碼、執行期資源或重構 | `pnpm check`；有意義時補行為測試，尤其可重現 bug 的回歸測試；更具體分類未涵蓋時，仍須檢視受影響的可見行為 | 未影響 OS 或需觀察的介面行為時，不需封裝／原生驗收 |
 | 僅顯示文案或翻譯 | 依上述低風險流程；只檢視受影響文字／介面，具型別的訊息改動時跑型別檢查 | 預設完整 check／build／UI 套件；錄影、原生快捷鍵送達、音訊／矩陣測試 |
-| 局部外觀例外以外的設定排版／外觀、控制項、持久化、視窗生命週期或設定 IPC／preload | 以 `pnpm test:scope` 跑受影響的 scope（[聚焦 scope](#聚焦-scope)）：行為可由一個或多個 scope 描述的改動（單一分頁的控制項、播放器、快捷鍵編輯器，持久化與 IPC 則是 `settings-bridge`），跑它們的聯集。改動涉及共用元件或 token、多個分頁、整體視窗生命週期或沒有 scope 描述的內容時，以及作為計畫或發布的最終執行，跑 `pnpm acceptance:regression`（check／build 與完整背景套件：在隱藏的離屏視窗以 Playwright 輸入，不需桌面回合）；視覺修改檢視相關的圖（`test-results/ui/`；`pnpm preview:ui` 另可畫出每個分頁、語言、外觀與尺寸的圖庫）；互動改動在背景套件以 Playwright 滑鼠／鍵盤輸入覆蓋。改動依賴 OS 啟用視窗、原生視窗框、跨視窗焦點或在螢幕上全螢幕時，在同一份建置上另跑對應的原生案例：啟用與視窗框用 `pnpm acceptance:settings-native`，錄影播放器或全螢幕影片的全螢幕與焦點交還用 `pnpm acceptance:player`（桌面回合）；`pnpm acceptance:recipe -- native-ui` 以一次建置跑完這些與 `pnpm acceptance:shortcut-native`。修改視窗選項（`settingsWindowOptions`）、`src/shared/window-controls.ts` 或頁面左上角畫的內容時，另需在新的 `pnpm start:app` 產物上執行 `pnpm acceptance:settings-shortcut -- --observe`，這是唯一檢查 macOS 所畫視窗按鈕的項目，並觀察其 `settings-window.png` | 純排版／外觀不需錄影。其他原生檢查只限受影響的 OS 邊界或 fixture 無法呈現的行為 |
+| 局部外觀例外以外的設定排版／外觀、控制項、持久化、視窗生命週期或設定 IPC／preload | 以 `pnpm test:scope` 跑受影響的 scope（[聚焦 scope](#聚焦-scope)）：行為可由一個或多個 scope 描述的改動（單一分頁的控制項、播放器、快捷鍵編輯器，持久化與 IPC 則是 `settings-bridge`），跑它們的聯集。改動涉及共用元件或 token、多個分頁、整體視窗生命週期或沒有 scope 描述的內容時，以及作為發布的最終執行、或一項分成多個 pull request 的工作在最後一個合併後於 `main` 上的最終執行，跑 `pnpm acceptance:regression`（check／build 與完整背景套件：在隱藏的離屏視窗以 Playwright 輸入，不需桌面回合）；視覺修改檢視相關的圖（`test-results/ui/`；`pnpm preview:ui` 另可畫出每個分頁、語言、外觀與尺寸的圖庫）；互動改動在背景套件以 Playwright 滑鼠／鍵盤輸入覆蓋。改動依賴 OS 啟用視窗、原生視窗框、跨視窗焦點或在螢幕上全螢幕時，在同一份建置上另跑對應的原生案例：啟用與視窗框用 `pnpm acceptance:settings-native`，錄影播放器或全螢幕影片的全螢幕與焦點交還用 `pnpm acceptance:player`（桌面回合）；`pnpm acceptance:recipe -- native-ui` 以一次建置跑完這些與 `pnpm acceptance:shortcut-native`。修改視窗選項（`settingsWindowOptions`）、`src/shared/window-controls.ts` 或頁面左上角畫的內容時，另需在新的 `pnpm start:app` 產物上執行 `pnpm acceptance:settings-shortcut -- --observe`，這是唯一檢查 macOS 所畫視窗按鈕的項目，並觀察其 `settings-window.png` | 純排版／外觀不需錄影。其他原生檢查只限受影響的 OS 邊界或 fixture 無法呈現的行為 |
 | 全域快捷鍵註冊／送達、Tray 操作、焦點、原生入口、應用程式選單或 OS 無障礙 | 設定／快捷鍵整合跑 `pnpm acceptance:regression`（背景，使用註冊 adapter），其他跑 `pnpm check`。在新建置的 App 操作受影響原生行為：Tray 操作與選單用 `pnpm acceptance:tray`，設定入口與應用程式選單的快捷鍵用 `pnpm acceptance:settings-shortcut -- --observe`，Electron 真正的註冊被拒與真實設定視窗狀態（最小化、還原、焦點、關閉鍵）用 `pnpm acceptance:shortcut-native`，外觀則觀察保存的截圖。註冊方式改動另需 `pnpm acceptance:shortcut-native` 與 `pnpm acceptance:shortcut-layout`；`pnpm acceptance:recipe -- shortcut-registration` 以一次建置跑完回歸與這兩者 | 完整原生狀態矩陣；不會開始／停止或干擾擷取的操作不需錄影 |
 | 錄影開始／停止、capture host／協定、編碼、檔案寫入、來源／品質選擇、錄影鎖定、權限或錄影中退出 | `pnpm check`，加新 `pnpm start:app` 產物的一輪錄影 smoke：開始、停止、存檔、媒體驗證與播放。追加改動案例，例如輸出資料夾或螢幕選擇；相機泡泡或輸入音量改動時跑 `pnpm acceptance:capture-settings`；設定路徑也改動時加設定回歸 | 所有解析度／品質、長錄影、權限重設及實體拔插，除非影響該行為或需求指定 |
 | 剪輯錄影：剪輯畫面、剪輯紀錄、匯出 worker、remux 或算繪匯出、可剪輯錄影的錄製 | `pnpm test:scope -- editing`；可剪輯錄影的錄製、場景或算繪匯出改動時，在新產物上加跑 `pnpm acceptance:editor` | 錄影本身沒改時，不跑錄影列的案例 |

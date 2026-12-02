@@ -11,7 +11,7 @@ Skills, in [`../skills/`](../skills):
 | `interrogate` | Adversarial review by models from different providers that keeps only findings proven by a run. |
 | `statechart` | Check a TLA+ model and draw it as a Mermaid statechart (`scripts/test` left out). |
 
-Also `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which the plan rules use. This repository's own rules ([AGENTS.md](../../AGENTS.md), [plans](../../plans/README.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
+Also `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which AGENTS.md uses. This repository's own rules ([AGENTS.md](../../AGENTS.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
 
 ## Local changes
 
@@ -21,7 +21,7 @@ Also `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which the pla
 - Shortened on 2026-12-02 at the maintainer's request, to what the work on plan 103 used:
   - `interrogate` starts its adversaries with T3 Code's `delegate_task`, each in its own worktree, and no longer borrows `arena`'s phases.
   - `arena` and the Claude Code adapter (`claude-code.md`), which only `arena`, `architect` and `interrogate` read, are removed.
-  - `in-your-own-words`, `architect` and `principle-experience-first` are now one line each in the [plan rules](../../plans/RULES.md) and the [implement-with-review](../skills/implement-with-review/SKILL.md) skill; `principle-exhaust-the-design-space` is the prototype playbook's step 4.
+  - `in-your-own-words`, `architect` and `principle-experience-first` are now one line each in [AGENTS.md](../../AGENTS.md#issues-skills-and-delivery) and the [implement-with-review](../skills/implement-with-review/SKILL.md) skill; `principle-exhaust-the-design-space` is the prototype playbook's step 4.
   - `sharpen` and `reframe`, never used, are removed.
 
 ## Updating

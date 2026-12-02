@@ -25,7 +25,6 @@ on:
       - '**'
       - '!**.md'
       - '!docs/**'
-      - '!plans/**'
       - '!website/**'
       # scripts/release.test.ts renders both READMEs' download block from the
       # website manifest, so a change to any of the three must run the check.
@@ -37,7 +36,6 @@ on:
       - '**'
       - '!**.md'
       - '!docs/**'
-      - '!plans/**'
       - '!website/**'
       - 'README.md'
       - 'README.zh-TW.md'

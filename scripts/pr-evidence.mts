@@ -8,8 +8,8 @@ import { evidenceProblems } from "./lib/runner/pr-evidence.mts";
 
 const problems = evidenceProblems(process.env["PR_BODY"]);
 const report = problems.length === 0
-  ? "The description carries the evidence the plan rules ask for."
-  : ["The description is missing evidence the plan rules ask for (plans/RULES.md; .github/pull_request_template.md):", "",
+  ? "The description carries the evidence AGENTS.md asks for."
+  : ["The description is missing evidence AGENTS.md asks for (\"Issues, skills and delivery\"; .github/pull_request_template.md):", "",
     ...problems.map((problem) => `- ${problem}`), "", "Edit the description; this check runs again on its own."].join("\n");
 console.log(report);
 const summary = process.env["GITHUB_STEP_SUMMARY"];

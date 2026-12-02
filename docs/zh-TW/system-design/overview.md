@@ -45,4 +45,4 @@ RecordStuff 的擷取引擎只有 macOS 版（ScreenCaptureKit、VideoToolbox、
 3. 韌性：資源有釋放路徑，故障時盡力保留媒體並留下診斷。
 4. 效能：用量測決定是否需要優化，不把編碼要求值當成成品保證。
 
-目前成品與限制見 [本機驗證紀錄](../verification/README.md)；交付剩餘工作見 [剩餘計畫](../../../plans/README.zh-TW.md)。
+目前成品與限制見 [本機驗證紀錄](../verification/README.md)；交付剩餘工作見[未結案的 issue](https://github.com/EricTsai83/recordstuff/issues)。

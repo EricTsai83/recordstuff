@@ -2,7 +2,7 @@
 
 [English](plan-index-archive.md) | [繁體中文](../zh-TW/verification/plan-index-archive.md)
 
-The [plan index](../../plans/README.md) as it stood on 2026-12-02, moved here unchanged that day at the maintainer's request so that the index lists only unfinished work: one summary per closed plan with its record, the order they ran in, the 083–087 series' shared requirements, the learning articles and the sources. It is history, not instruction: nothing here reopens a closed plan, and later plans add their closure record to the monthly history files, not to this page.
+The plan index (`plans/README.md`, removed with the plan rules on 2026-12-02) as it stood on 2026-12-02, moved here unchanged that day at the maintainer's request so that the index lists only unfinished work: one summary per closed plan with its record, the order they ran in, the 083–087 series' shared requirements, the learning articles and the sources. It is history, not instruction: nothing here reopens a closed plan. No plan or closure record is written after plan 103: work is tracked in GitHub issues and recorded by its pull requests ([AGENTS.md](../../AGENTS.md#issues-skills-and-delivery)).
 
 ## Order and status
 

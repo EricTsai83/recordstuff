@@ -14,7 +14,7 @@ Skills, in [`../skills/`](../skills):
 
 Left out: `full-send` and `full-stop` (they take a change to merge without the agent's own risk judgement and merge gate, or a high-risk one without the maintainer, which this repository does not allow), `sol-loop` (the repository's own [implement-with-review skill](../skills/implement-with-review/SKILL.md) is the review loop), `takeover` and `modernize`.
 
-[AGENTS.md](../../AGENTS.md#plans-skills-and-delivery) and the [plan rules](../../plans/RULES.md) take precedence over anything in these skills; who merges a pull request, and when, is AGENTS.md's Merging rule.
+[AGENTS.md](../../AGENTS.md#issues-skills-and-delivery) takes precedence over anything in these skills; who merges a pull request, and when, is AGENTS.md's Merging rule.
 
 ## Local changes
 

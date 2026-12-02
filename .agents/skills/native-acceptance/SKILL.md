@@ -46,7 +46,7 @@ codex exec -C "$PWD" \
 讀取 .agents/skills/native-acceptance/SKILL.md 並執行驗收。
 先確認原生 computer use 工具可用，再開始錄影；無工具時回報 blocked。
 App 已由呼叫者以 pnpm start:app 建置並啟動，輸出在 <start-app.log 路徑>；讀取它作為啟動證據，不要再執行 pnpm start:app、pnpm open:app 或重開 App。
-驗收範圍：<計畫路徑或需求、預期行為；未指定則做基本驗收>。
+驗收範圍：<issue 或需求、預期行為；未指定則做基本驗收>。
 驗收模式：<開發驗收，或發布驗收的版本與候選 commit；無人值守時加註「無人值守快捷鍵」>。
 保留既有變更；開發期間可按需停止錄影、退出、重啟或重建 RecordStuff，不需另行確認。單純驗收不修改程式、不 commit、push 或發布。
 以<使用者的語言，例如繁體中文或 English>回報案例結果、證據與報告路徑，以及仍未驗證的項目。
@@ -61,7 +61,7 @@ App 已由呼叫者以 pnpm start:app 建置並啟動，輸出在 <start-app.log
 - 若目前的 agent 是互動式執行且具備原生桌面工具，這一節不適用：直接依「啟動正確的 App」自己執行 `pnpm start:app`。
 - App 控制權限透過目前工具支援的正式核准流程取得；不直接修改核准清單或重啟服務繞過核准。缺少權限時標示相關案例 blocked，繼續可獨立完成的檢查。
 
-- 計畫只需列出驗收範圍與預期結果並引用本 skill；委派時將相關需求及操作限制帶入 prompt，並以可持續追蹤的程序工作階段執行。模型選擇不會自動提供 computer use 工具。
+- issue 或執行前說明只需列出驗收範圍與預期結果並引用本 skill；委派時將相關需求及操作限制帶入 prompt，並以可持續追蹤的程序工作階段執行。模型選擇不會自動提供 computer use 工具。
 
 ## 範圍與準備
 

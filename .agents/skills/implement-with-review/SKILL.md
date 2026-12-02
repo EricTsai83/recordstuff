@@ -1,6 +1,6 @@
 ---
 name: implement-with-review
-description: Implement a plan step or scoped change, verify it, get a read-only review from another provider's model through T3 Code's delegate_task (a panel of two reviewers in parallel for a high-risk change or when the user says "council"), show every reviewer finding before any review-driven fix, validate and fix the confirmed ones, then report in the user's language. Use for every implementation step, for "implement with review", "cross-model review" and "council". Replaces claude-implement-with-gpt6-1-sol-review, codex-implement-with-opus-5-5-review and council.
+description: Implement a scoped change, verify it, get a read-only review from another provider's model through T3 Code's delegate_task (a panel of two reviewers in parallel for a high-risk change or when the user says "council"), show every reviewer finding before any review-driven fix, validate and fix the confirmed ones, then report in the user's language. Use for every implementation step, for "implement with review", "cross-model review" and "council". Replaces claude-implement-with-gpt6-1-sol-review, codex-implement-with-opus-5-5-review and council.
 ---
 
 # Implement with Review
@@ -22,7 +22,7 @@ This table is the one place that names models. Change it here when a model is re
 | --- | --- |
 | Documentation only, with no code, check or process rule changed | None. Record `review: skipped — <why>`. |
 | Any other change | One reviewer, medium reasoning. |
-| High risk under [AGENTS.md](../../../AGENTS.md#plans-skills-and-delivery), or the user or the plan asks for a council | The panel: both reviewers in parallel, high reasoning. |
+| High risk under [AGENTS.md](../../../AGENTS.md#issues-skills-and-delivery), or the user or the issue asks for a council | The panel: both reviewers in parallel, high reasoning. |
 
 The panel's second reviewer shares the implementer's provider, so it is an independent read, not a cross-model one; say so in the report.
 
@@ -30,7 +30,7 @@ The panel's second reviewer shares the implementer's provider, so it is an indep
 
 1. Read the requirements, the repository instructions and the starting `git status`; preserve unrelated changes.
 2. Send the briefing below before the first edit.
-3. Implement without expanding scope. Commit, push or open a pull request only as the request or the plan step allows; a review does not need a commit.
+3. Implement without expanding scope. Commit, push or open a pull request only as the request allows ([AGENTS.md](../../../AGENTS.md)); a review does not need a commit.
 4. Run the checks the [testing policy](../../../docs/testing.md) selects.
 5. Start the review (see Review) and wait for it without editing.
 6. Show every returned finding before any review-driven change, marked as not yet validated.
@@ -47,11 +47,11 @@ Reply in the language of the request that started the work, and keep it for the 
 
 ## Briefing
 
-Before the first edit, send a briefing detailed enough that the user could stop or redirect the work. Build it from the requirements and the code they touch, not from a plan's title. It is not an approval request: continue at once, and ask first only for a decision that is the user's to make.
+Before the first edit, send a briefing detailed enough that the user could stop or redirect the work. Build it from the requirements and the code they touch, not from an issue's title. It is not an approval request: continue at once, and ask first only for a decision that is the user's to make.
 
-Use the heading `執行前說明：<plan 或變更名稱>` and these parts:
+Use the heading `執行前說明：<變更名稱>` and these parts:
 
-- **要解決的問題**：現在的行為或缺口、發生條件、影響誰、使用者看到的後果，以及問題來源（plan、audit、bug 回報或維護者要求）。
+- **要解決的問題**：現在的行為或缺口、發生條件、影響誰、使用者看到的後果，以及問題來源（issue、audit、bug 回報或維護者要求）。
 - **這次要做什麼**：逐項列出要交付的行為，以及完成後使用者或系統有什麼不同。
 - **不做什麼**：排除的範圍、刻意保留的限制、留給後續的部分。
 - **預計做法與修改位置**：預計修改的模組或檔案及各自的責任；留給實作者的設計選擇與打算採用的選項。
