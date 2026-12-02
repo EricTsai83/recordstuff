@@ -24,15 +24,21 @@ export function cardPosition(window: PickerWindow, card: { width: number; height
 
 /**
  * The picker over one display (plan 103, D3; the card since 2026-12-01): the window under the pointer outlined with
- * rounded corners and a glow, and at its centre a card with its title and app, a Record this window button, Esc to
- * cancel and, for a browser, the hint to drag a tab out. Only the button picks it, so a stray click does not;
- * Esc cancels (main also hears Esc, in case this page cannot). Over the desktop, or once the pointer leaves for another
- * display, nothing is drawn. While the pointer is on the card, the window it belongs to stays the one shown.
+ * rounded corners and a glow, and at its centre a card with its title and app, Click to record, Esc to cancel and, for a
+ * browser, the hint to drag a tab out. A click anywhere on the window picks it, the card included (2026-12-02, the
+ * maintainer's choice after trying the card's button: the person has already chosen to pick a window, so one click is
+ * enough, as macOS's own window screenshot). A click on the desktop picks nothing. Esc cancels (main also hears Esc, in
+ * case this page cannot). Over the desktop, or once the pointer leaves for another display, nothing is drawn. While the
+ * pointer is on the card, the window it belongs to stays the one shown, and a click there picks that window even where
+ * the card, kept inside the display, lies over another one.
  */
 export function PickerApp() {
   const [view, setView] = useState<PickerView | undefined>(undefined);
   const [hovered, setHovered] = useState<PickerWindow | undefined>(undefined);
   const card = useRef<HTMLDivElement>(null);
+  // The window the card shows, read by the click without re-registering the listeners on every move.
+  const shown = useRef<PickerWindow | undefined>(undefined);
+  shown.current = hovered;
   const [placed, setPlaced] = useState<{ left: number; top: number } | undefined>(undefined);
 
   useEffect(() => {
@@ -50,19 +56,40 @@ export function PickerApp() {
     // The pointer went to another display's overlay or off this one: this one no longer points at anything (review pass 1, F1).
     const leave = (): void => { setHovered(undefined); };
     const out = (event: MouseEvent): void => { if (!event.relatedTarget) setHovered(undefined); };
-    // Only the button picks: with several displays the keys reach the overlay that had focus, not the one pointed at
-    // (review of 2026-12-01). Esc cancels from any of them, and main hears it too.
+    // A primary click picks the window under it; on the card, the card's window. Keys never pick: with several displays
+    // they reach the overlay that had focus, not the one pointed at (review of 2026-12-01). Esc cancels from any of
+    // them, and main hears it too.
+    // A click is a press and a release on the same window: a press on the desktop dragged onto a window picks nothing
+    // (review pass 1).
+    const under = (event: PointerEvent): PickerWindow | undefined =>
+      onCard(event) ? shown.current : view ? windowAt(view.windows, { x: event.clientX, y: event.clientY }) : undefined;
+    let pressed: number | undefined;
+    const press = (event: PointerEvent): void => { pressed = event.button === 0 ? under(event)?.id : undefined; };
+    const click = (event: PointerEvent): void => {
+      const from = pressed;
+      pressed = undefined;
+      if (event.button !== 0 || from === undefined) return;
+      const target = under(event);
+      if (target?.id === from) window.picker?.pick(target.id);
+    };
+    const cancelPress = (): void => { pressed = undefined; };
     const key = (event: KeyboardEvent): void => { if (event.key === "Escape") window.picker?.cancel(); };
     document.addEventListener("pointermove", move);
     document.documentElement.addEventListener("pointerleave", leave);
     window.addEventListener("mouseout", out);
     window.addEventListener("blur", leave);
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("pointerup", click);
+    document.addEventListener("pointercancel", cancelPress);
     document.addEventListener("keydown", key);
     return () => {
       document.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
       window.removeEventListener("mouseout", out);
       window.removeEventListener("blur", leave);
+      document.removeEventListener("pointerdown", press);
+      document.removeEventListener("pointerup", click);
+      document.removeEventListener("pointercancel", cancelPress);
       document.removeEventListener("keydown", key);
     };
   }, [view]);
@@ -83,7 +110,7 @@ export function PickerApp() {
         style={placed ?? { left: MARGIN, top: MARGIN, visibility: "hidden" }}>
         <div className="picker-title">{title}</div>
         {hovered.app && <div className="picker-app">{hovered.app}</div>}
-        <button type="button" className="picker-record" onClick={() => window.picker?.pick(hovered.id)}>{view.words.record}</button>
+        <div className="picker-click">{view.words.click}</div>
         <div className="picker-hint">{view.words.escape}</div>
         {hovered.browser && <div className="picker-hint picker-tab">{view.words.browserHint}</div>}
       </div>

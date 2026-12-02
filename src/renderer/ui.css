@@ -1525,9 +1525,32 @@
   .studio-picker[data-problem] .studio-picker-lock {
     color: currentColor;
   }
+  /* A source's menu never reaches past the window: the room Base UI finds beside its button caps it (2026-12-02: in a
+     short window the Window menu opened above its button and its search was cut off at the window's top). */
   .studio-picker-menu {
-    max-height: min(70vh, 32rem);
+    max-height: min(70vh, 32rem, var(--available-height, 100vh));
     overflow-x: hidden;
+    overflow-y: auto;
+  }
+  /* In the Window menu only the grid scrolls, so the search above it and Search again and Record only this app's sound
+     below it stay in sight however short the window (2026-12-02); a few rows' room is kept, below which the whole
+     menu scrolls as the others do. */
+  .studio-window-menu > * {
+    flex-shrink: 0;
+  }
+  .studio-window-menu > .studio-window-pane {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 0;
+  }
+  /* The search and the grid's least room are kept, so in a very short window the menu scrolls rather than the grid
+     running under Search again and the switch (review pass 1). */
+  .studio-window-menu > .studio-window-pane:has(> .studio-window-grid) {
+    min-height: calc(--spacing(9) + --spacing(24));
+  }
+  .studio-window-pane > .studio-window-grid {
+    min-height: --spacing(24);
     overflow-y: auto;
   }
   /* A source's or the preview rate's choices as a plain column of radio buttons (2026-11-01, as Save a copy…): no

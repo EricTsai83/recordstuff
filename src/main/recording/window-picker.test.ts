@@ -7,7 +7,7 @@ const window = (id: number, x: number, order: number, appId = "com.apple.Notes")
   frame: { x, y: 100, width: 800, height: 600 },
 });
 const displays = [{ id: "1", bounds: { x: 0, y: 0, width: 1920, height: 1080 } }, { id: "2", bounds: { x: -1080, y: 0, width: 1080, height: 1920 } }];
-const words = { record: "Record this window", browserHint: "Drag the tab out", untitled: "Untitled", escape: "Esc to cancel" };
+const words = { click: "Click to record", browserHint: "Drag the tab out", untitled: "Untitled", escape: "Esc to cancel" };
 
 function setup(listed: readonly WindowInfo[] | Error = [window(1, 100, 0), window(2, -900, 1, "com.google.Chrome")]) {
   let answer!: { resolve: (windows: readonly WindowInfo[]) => void; reject: (cause: Error) => void };
