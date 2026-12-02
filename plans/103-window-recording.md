@@ -66,6 +66,7 @@ Made with the maintainer on 2026-11-29 (D1–D17; D17 proposed by the agent and 
 - **D3 (amended 2026-12-01, after the step 8 round):** the label became a card at the window's centre with a `Record this window` button, as macOS's own picker does, and the outline rounded with a glow; only the button picks. The maintainer chose it from rendered options, after looking at Google Meet's and macOS's pickers.
 - **D3 — picking:** outline and label (the agent's recommendation over dimming the rest or a toolbar), the browser hint, Esc to cancel.
 - **D4 — the Studio's window grid** with search, covered windows included. Minimized windows were included on 2026-11-29 and left out on 2026-11-30 (D18).
+- **D4 (amended 2026-12-02, after the step 8 round):** the grid is three cards across in a menu 36rem wide (two, then one, in a narrower window), so six windows, Search again and `Record only this app's sound` show at once in the default window; the menu had been one card wide, as the popover's own width outweighed the grid's. The maintainer chose it from rendered options over two large cards across (macOS's style, which pushed the switch below the scroll) and a list.
 - **D5 — remembering:** app and title; one match is used, none or several opens picking.
 - **D6 — countdown:** window brought forward, digit at its top-right, no outline.
 - **D7 — no outline of our own** during a recording, and no setting for one.

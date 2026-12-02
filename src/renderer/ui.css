@@ -1542,13 +1542,12 @@
     font-size: var(--text-2xs);
     outline: none;
   }
-  /* The window picker (plan 103, D4): wider than the other sources' menus, for a grid of thumbnails two or three across. */
-  .studio-window-menu {
-    width: min(32rem, calc(100vw - --spacing(8)));
-  }
+  /* The window picker's grid (plan 103, D4; three across since 2026-12-02, the maintainer's choice from rendered options):
+     three cards a row, so six windows, Search again and the app's sound switch show at once in the default window; a
+     menu too narrow for three 8rem cards holds two, then one. Its width is set where the menu is (studio.tsx). */
   .studio-window-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(8rem, calc((100% - 2 * --spacing(2)) / 3)), 1fr));
     gap: --spacing(2);
   }
   .studio-window-choice {
@@ -1582,6 +1581,7 @@
     place-items: center;
     aspect-ratio: 16 / 10;
     overflow: hidden;
+    margin-block-end: --spacing(1);
     border-radius: var(--radius-sm);
     background: var(--muted);
     color: var(--muted-foreground);

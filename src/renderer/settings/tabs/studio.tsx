@@ -213,7 +213,10 @@ function Picker({ group }: { group: SettingsGroup }) {
         data-locked-source={picker.locked ? id : undefined} className="inline-flex min-w-0 max-w-full">
       <Popover>
         <PopoverTrigger render={button} />
-      <PopoverContent align="start" className={cn("studio-picker-menu gap-2", picker.input === "window" ? "studio-window-menu" : "w-80")}>
+      {/* The window picker is wider than the other sources' menus, for its grid of thumbnails three across (plan 103, D4).
+          A utility, since the popover's own width (a utility too) outweighed a component class: until 2026-12-02 the grid
+          was one card wide. */}
+      <PopoverContent align="start" className={cn("studio-picker-menu gap-2", picker.input === "window" ? "studio-window-menu w-[min(36rem,calc(100vw-2rem))]" : "w-80")}>
         {problem && <p className="studio-picker-problem"><TriangleAlert aria-hidden="true" />{picker.problem}</p>}
         {on && <SwitchRow group={on} />}
         {picker.input === "window" ? <WindowGrid group={group} id={id} /> : (
