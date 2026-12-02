@@ -1,6 +1,6 @@
 ---
 name: native-acceptance
-description: 驗收 RecordStuff 透過 pnpm start:app 建置啟動的 macOS 原生選單列 App。執行者不限：任何能在本機執行指令並看得到截圖的 agent（例如 Claude）先選定並執行專案 runner（Tray、設定入口、快捷鍵錄影、通知、播放），再判讀 runner 與自己保存的截圖及報告；只有沒有 runner、需要即時 computer use 的操作才使用 computer use 或委派 Codex GPT-6 Astra。腳本、agent 觀察與人工證據分開標示。案例需要維護者動手（睡眠、插拔、藍牙、系統設定）時用引導式人機分工：維護者只做硬體與系統動作，其餘由執行者以 runner 與 pnpm native:input 完成。適用於要求實際操作 App、桌面驗收或功能 smoke test；不以單元測試、瀏覽器頁面或直接呼叫錄影邏輯的腳本（matrix、autorecord）代替原生 UI 驗收。
+description: 驗收 RecordStuff 透過 pnpm start:app 建置啟動的 macOS 原生選單列 App。執行者不限：任何能在本機執行指令並看得到截圖的 agent（例如 Claude）先選定並執行專案 runner（Tray、設定入口、快捷鍵錄影、通知、播放），再判讀 runner 與自己保存的截圖及報告；只有沒有 runner、需要即時 computer use 的操作才使用 computer use 或委派 Codex。腳本、agent 觀察與人工證據分開標示。案例需要維護者動手（睡眠、插拔、藍牙、系統設定）時用引導式人機分工：維護者只做硬體與系統動作，其餘由執行者以 runner 與 pnpm native:input 完成。適用於要求實際操作 App、桌面驗收或功能 smoke test；不以單元測試、瀏覽器頁面或直接呼叫錄影邏輯的腳本（matrix、autorecord）代替原生 UI 驗收。
 ---
 
 # Native Acceptance
@@ -12,14 +12,14 @@ description: 驗收 RecordStuff 透過 pnpm start:app 建置啟動的 macOS 原�
 ## 執行者
 
 - **不限定執行者。** 能在本機執行指令、看得到截圖的 agent（例如 Claude）直接執行本 skill：自己執行 `pnpm start:app` 或 `pnpm open:app` 與本次範圍的 runner，讀取報告與 log，並以 `screencapture -x` 保存截圖後親自判讀（選單、視窗或橫幅用 `-R x,y,w,h` 對準其 frame；只拍主螢幕的 `-x` 拍不到副螢幕上的選單）。plan 063 的驗收就是由 Claude 這樣完成的。
-- 截圖判讀屬於「Computer Use 觀察」這類證據（[測試指南](../../../docs/zh-TW/testing.md#腳本-runner-或-computer-use)：agent 檢視截圖或即時桌面並判讀）；報告寫明觀察者與方式，例如「Claude 以 screencapture 截圖判讀」或「Astra computer use」。
-- 只有本次範圍需要**即時** computer use 操作（沒有 runner 的操作：在設定面板內變更設定、手動錄影時點擊素材、點擊播放器控制項、VoiceOver、下方的權限提示），而目前的 agent 沒有原生 computer use 工具時，才委派 Codex GPT-6 Astra（見下方「委派 Codex GPT-6 Astra」）。無法委派時，只有那些案例記 blocked，其餘 runner 照常執行。
+- 截圖判讀屬於「Computer Use 觀察」這類證據（[測試指南](../../../docs/zh-TW/testing.md#腳本-runner-或-computer-use)：agent 檢視截圖或即時桌面並判讀）；報告寫明觀察者與方式，例如「Claude 以 screencapture 截圖判讀」或「Codex computer use」。
+- 只有本次範圍需要**即時** computer use 操作（沒有 runner 的操作：在設定面板內變更設定、手動錄影時點擊素材、點擊播放器控制項、VoiceOver、下方的權限提示），而目前的 agent 沒有原生 computer use 工具時，才委派 Codex（見下方「委派 Codex」）。無法委派時，只有那些案例記 blocked，其餘 runner 照常執行。
 - 任何執行者在第一個會使用桌面的指令（包括 `pnpm start:app`、`pnpm open:app` 與每個 runner）之前都要完成[桌面交接](../../../docs/zh-TW/testing.md#測試前確認桌面交接)，收到回覆後才開始；控制權交還使用者後，下一輪重新交接。runner 的狀態列點擊會移動真正的游標，回合中有人操作可能關掉選單或改變選取，目前不會被偵測。
 - 同一時間只由一個執行者操作桌面；長時間步驟每 60 秒內確認存活並更新進度；讀取報告與證據後再下結論，CLI 成功退出不代表驗收通過。委派用的 Codex、模型或 computer use 工具不可用時，回報具體原因及 blocked，不默默替換。
 
-## 委派 Codex GPT-6 Astra
+## 委派 Codex
 
-需要即時 computer use 而目前 agent 沒有該工具時，使用 **`gpt-6-astra`、medium reasoning**。若目前已是 Astra 且具備原生桌面工具，直接依本 skill 執行，不再委派；否則從專案根目錄呼叫：
+需要即時 computer use 而目前 agent 沒有該工具時，委派 Codex、medium reasoning，**不指定模型**：沿用 Codex 當下設定的模型（維護者 2026-12-02 的決定）。若目前的 agent 已具備原生桌面工具，直接依本 skill 執行，不再委派；否則從專案根目錄呼叫：
 
 ```bash
 ACCEPTANCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/recordstuff-acceptance.XXXXXX")"
@@ -33,7 +33,6 @@ pnpm start:app > "$ACCEPTANCE_DIR/start-app.log" 2>&1; echo "EXIT=$?" >> "$ACCEP
 
 # 先依下方範本寫入 PROMPT，補上本次驗收範圍，再執行。
 codex exec -C "$PWD" \
-  --model gpt-6-astra \
   --config 'model_reasoning_effort="medium"' \
   --approve-for-me \
   --output-last-message "$REPORT" \
@@ -58,8 +57,8 @@ App 已由呼叫者以 pnpm start:app 建置並啟動，輸出在 <start-app.log
 以下是 2026-09-19 非互動環境的已知限制，不代表所有協作者的預設。先檢查本次工具與權限；不要因歷史失敗就假設本次一定受阻。當時 `approval: never`、`sandbox: workspace-write` 造成以下阻礙：
 
 - **App 操作核准**：computer use 第一次控制某個原生 App（Chrome、Safari、Finder、QuickTime Player…）都會發出核准請求；`approval: never` 直接拒絕，回傳 `Computer Use was not approved to use <App>`，而 `pressKey` 需要先由 `getApp` 取得 App 物件，所以連快捷鍵也送不出去。指令因此加 `--approve-for-me`，讓核准請求走 Codex 的自動審查；但 2026-09-19 21:20 的執行顯示自動審查同樣拒絕 Chrome、Safari、Finder、QuickTime Player（見 `docs/verification/measurements/2026-09-19T2120-computer-use/`）。因此**首次必須在互動式 Codex（ChatGPT App 或 `codex` TUI）跑一次本 skill，由使用者逐一允許需要的 App**，之後才嘗試非互動執行；仍被拒就維持互動式執行。不要用 `--dangerously-bypass-approvals-and-sandbox` 換取通過。
-- **`pnpm start:app` 的既有程序檢查**：`scripts/start-app.mjs` 用 `pgrep` 確認沒有 RecordStuff 在跑，workspace-write sandbox 禁止 `ps`／`pgrep`，腳本會以 `Could not check for a running RecordStuff.app.` 失敗。因此由呼叫者在 sandbox 外執行 `pnpm start:app`（先依「啟動正確的 App」處理既有副本），把輸出檔路徑寫進 prompt；Astra 讀該檔與本次 App log 作為啟動證據，不重建、不重開。發布驗收時呼叫者同樣要在乾淨 commit 上執行並記錄 HEAD SHA。
-- 若目前已是互動式 Astra 且具備原生桌面工具，這一節不適用：直接依「啟動正確的 App」自己執行 `pnpm start:app`。
+- **`pnpm start:app` 的既有程序檢查**：`scripts/start-app.mjs` 用 `pgrep` 確認沒有 RecordStuff 在跑，workspace-write sandbox 禁止 `ps`／`pgrep`，腳本會以 `Could not check for a running RecordStuff.app.` 失敗。因此由呼叫者在 sandbox 外執行 `pnpm start:app`（先依「啟動正確的 App」處理既有副本），把輸出檔路徑寫進 prompt；Codex 讀該檔與本次 App log 作為啟動證據，不重建、不重開。發布驗收時呼叫者同樣要在乾淨 commit 上執行並記錄 HEAD SHA。
+- 若目前的 agent 是互動式執行且具備原生桌面工具，這一節不適用：直接依「啟動正確的 App」自己執行 `pnpm start:app`。
 - App 控制權限透過目前工具支援的正式核准流程取得；不直接修改核准清單或重啟服務繞過核准。缺少權限時標示相關案例 blocked，繼續可獨立完成的檢查。
 
 - 計畫只需列出驗收範圍與預期結果並引用本 skill；委派時將相關需求及操作限制帶入 prompt，並以可持續追蹤的程序工作階段執行。模型選擇不會自動提供 computer use 工具。
@@ -102,11 +101,11 @@ App 已由呼叫者以 pnpm start:app 建置並啟動，輸出在 <start-app.log
 
 依[腳本 runner 或 Computer Use](../../../docs/zh-TW/testing.md#腳本-runner-或-computer-use) 與[驗收對照](../../../docs/zh-TW/acceptance.md#腳本-runner-或-computer-use)選定每項操作。維護者 2026-10-02 核准以已提交的 runner 操作 RecordStuff 自己的 Tray 選單、設定視窗與選單項目（[限制](../../../docs/zh-TW/acceptance.md#依影響追加案例)），因此：
 
-- **由 runner 操作**：Tray 選單的結構、開始／停止、三種取消、以鍵盤選「開啟 RecordStuff」與結束用 `pnpm acceptance:tray`（見下方「Tray」）；以快捷鍵開設定與視窗狀態用 `pnpm acceptance:settings-shortcut -- --observe`；背景套件無法回答的設定視窗框與啟用、真正的註冊被拒與真實視窗狀態、在螢幕上的全螢幕與焦點交還，用 `pnpm acceptance:recipe -- native-ui`（`out/` 產物，一次建置；RecordStuff 執行中時播放器 runner 會拒絕執行）；快捷鍵錄影用 `pnpm acceptance`；存檔通知 → Finder 用 `pnpm acceptance:notification`；播放用 `pnpm acceptance:playback`；延後退出通知用 `pnpm acceptance:quit-dialog`。runner 需要 `pgrep` 與桌面：執行者能在 sandbox 外執行時就自己執行；委派到 sandbox 內的 Astra 時，由呼叫者執行後把報告路徑寫進 prompt。
+- **由 runner 操作**：Tray 選單的結構、開始／停止、三種取消、以鍵盤選「開啟 RecordStuff」與結束用 `pnpm acceptance:tray`（見下方「Tray」）；以快捷鍵開設定與視窗狀態用 `pnpm acceptance:settings-shortcut -- --observe`；背景套件無法回答的設定視窗框與啟用、真正的註冊被拒與真實視窗狀態、在螢幕上的全螢幕與焦點交還，用 `pnpm acceptance:recipe -- native-ui`（`out/` 產物，一次建置；RecordStuff 執行中時播放器 runner 會拒絕執行）；快捷鍵錄影用 `pnpm acceptance`；存檔通知 → Finder 用 `pnpm acceptance:notification`；播放用 `pnpm acceptance:playback`；延後退出通知用 `pnpm acceptance:quit-dialog`。runner 需要 `pgrep` 與桌面：執行者能在 sandbox 外執行時就自己執行；委派到 sandbox 內的 Codex 時，由呼叫者執行後把報告路徑寫進 prompt。
 - **剪輯畫面**：功能（相機場景、匯出、修剪把手按住與放開、選取範圍、滑過預覽、快捷鍵面板、Tray 的「開始可剪輯錄影」）用 `pnpm acceptance:editor`；第一次使用者看不看得懂、用詞與版面，用 [剪輯畫面易用性 skill](../edit-view-usability/SKILL.md) 委派 Computer Use 觀察。
 - **全功能探索試用**：維護者要求以 Computer Use 試用各種功能、找體驗／效能／layout shift 問題並修正時，用 [探索式試用 skill](../app-exploratory-review/SKILL.md)。
 - **由執行者觀察**：判讀 runner 與自己保存的截圖（選單外觀、淺色／深色選單列、對齊與可讀性、倒數數字、通知橫幅是否可見與截斷、設定排版）。
-- **由 computer use 操作**（目前 agent 沒有工具時委派 Astra）：沒有 runner 的操作，包括在設定面板內變更設定、手動錄影時點擊素材的開始控制項、案例要求時點擊播放器自身的控制項、VoiceOver，與下方的權限提示。
+- **由 computer use 操作**（目前 agent 沒有工具時委派 Codex）：沒有 runner 的操作，包括在設定面板內變更設定、手動錄影時點擊素材的開始控制項、案例要求時點擊播放器自身的控制項、VoiceOver，與下方的權限提示。
 - 沒有 runner 涵蓋的操作，執行者可以自行用輔助使用動作（AppleScript、System Events、JXA 的 AX API）或 CoreGraphics 事件操作受測的 RecordStuff bundle（以執行檔路徑與 pid 比對，維護者 2026-10-18 決定），優先使用已做好這些比對的 [`pnpm native:input`](../../../docs/zh-TW/system-design/tooling.md#執行者輸入)；報告把這些步驟標為執行者輸入，與 runner 證據分開。IPC、renderer evaluate、Playwright 與測試 hook 仍不得代替原生 UI。runner 與執行者的點擊都會移動真正的游標，所以同樣需要桌面交接。
 - runner 的通過是腳本輸入證據，不能當作視覺或主觀判斷；runner 結果與畫面所見不符時，記為 runner 失敗，不是產品通過。
 
@@ -164,7 +163,7 @@ pnpm acceptance     # 全螢幕開素材 → System Events 送快捷鍵 → 錄 
 
 執行者在這條路徑的工作：
 
-1. 依序執行 `pnpm start:app` 與 `pnpm acceptance`，本次範圍需要播放時再對存下的檔案執行 `pnpm acceptance:playback -- <path>`。委派到 sandbox 內的 Astra 時（sandbox 禁止 `ps`／`pgrep`，見「非互動執行的前置」），改由呼叫者在 sandbox 外執行並把各指令的輸出檔路徑與報告目錄寫進 prompt，Astra 不重跑這些指令、不重建、不重開 App。
+1. 依序執行 `pnpm start:app` 與 `pnpm acceptance`，本次範圍需要播放時再對存下的檔案執行 `pnpm acceptance:playback -- <path>`。委派到 sandbox 內的 Codex 時（sandbox 禁止 `ps`／`pgrep`，見「非互動執行的前置」），改由呼叫者在 sandbox 外執行並把各指令的輸出檔路徑與報告目錄寫進 prompt，Codex 不重跑這些指令、不重建、不重開 App。
 2. 讀取腳本報告、`verify.json` 與本次 App log；核對送鍵到 `pressed` 的延遲、`state` 順序、`saved` 路徑與完整性層級結果；引用原始報告與 `verify.json`，摘要整體判定、fail／n/a 和證據限制，不逐項重抄指標，也不重跑同一檔案的相同分析；不把腳本的 pass 當成未執行的 UI 或播放案例通過。
 3. 播放案例由 `pnpm acceptance:playback -- <path>` 以腳本輸入完成：它判定時長與尺寸、即時播放、seek、seek 後畫面改變與播放到結尾，並自行關閉文件、退出播放器（見[播放檢查](../../../docs/zh-TW/system-design/tooling.md#播放檢查)）。讀取並引用它的 `report.md`／`result.json`；QuickTime Player 已在執行時它回 blocked（exit 2），不要為了讓它執行而關閉使用者的文件或強制退出。只有案例要求點擊播放器自身的控制項時，才以 `open -a "QuickTime Player" <path>` 開啟，用 computer use 按控制項、確認進度前進並截一張畫面存入報告目錄，再依下方「播放器收尾」清理本次視窗；QuickTime 需在 Computer Use 核准清單內，不在則記 blocked。聽感需要聆聽者，維持未驗或由維護者判斷。
 4. 本次範圍需要的 Tray 案例（例如錄影中的選單狀態、點擊圖示開啟選單）由 `pnpm acceptance:tray` 完成，見上方「Tray」；語言／快捷鍵設定僅在相關變更或使用者指定時加入。主觀聽感維持未驗。除了已提交的 runner，不要用 `osascript` 或其他自動化代按 Tray UI。

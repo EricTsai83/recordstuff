@@ -24,7 +24,7 @@ Computer Use 的游標無法按住拖曳停在中途，也無法不按鍵移動�
 2. **準備。** 備份 `~/Library/Application Support/recordstuff/settings.json`（例如到 `/tmp/rs-explore/settings.backup.json`），記錄目前 commit。依 AGENTS.md 啟動 `caffeinate -d -i -t 5400`，回合與修正驗證結束後停止。
 3. **桌面交接。** 說明本輪範圍（會操作哪些畫面、會錄 5–10 秒短片、目標螢幕、Computer Use 可能要求核准控制 RecordStuff／QuickTime／Finder），請維護者回覆「好了」後停止輸出等待。每一輪都重新交接。
 4. **建置。** 收到回覆後執行 `pnpm start:app`，把輸出存檔（例如 `/tmp/rs-explore/start-app.log`）並確認 exit 0 與開啟的是 `dist/mac-arm64/RecordStuff.app`。
-5. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex `gpt-6-astra`、reasoning medium**（T3 中用 `delegate_task`，`role: "test"`，`mode: "async"`，每一輪各自的 `clientRequestId`）。提示用下方範本，填入螢幕座標與本輪範圍。等待完成通知，不要輪詢、不要同時操作桌面。
+5. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex、reasoning medium，不指定模型**（沿用當下設定的模型；T3 中用 `delegate_task`，不填 `target.model`，`role: "test"`，`mode: "async"`，每一輪各自的 `clientRequestId`）。提示用下方範本，填入螢幕座標與本輪範圍。等待完成通知，不要輪詢、不要同時操作桌面。
 6. **核對。** 讀報告並逐張看截圖；每項發現對照 App log 與程式碼，分成「確認的產品問題」「測試工具限制」「誤判」。無法判定的寫明缺什麼證據。
 7. **先列出、再問、再修。** 向維護者列出全部發現（附截圖路徑或內嵌圖片、嚴重度、重現步驟）。涉及設計取捨、用詞、預設值或行為改變的，用提問讓維護者決定，不自行假設；明確的 bug 也先列出再修。修正一律依 [implement-with-review](../implement-with-review/SKILL.md) 實作與審查，測試範圍依[共用測試規則](../../../docs/zh-TW/testing.md)選擇。
 8. **複驗。** 修正後重建，只針對修過的發現做一輪較小的 Computer Use 複驗（重新交接），附修正前後截圖。
