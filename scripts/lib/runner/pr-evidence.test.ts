@@ -3,7 +3,7 @@ import { SECTIONS, evidenceProblems } from "./pr-evidence.mts";
 
 const body = (parts: { skills?: string; checks?: string; risk?: string; unverified?: string } = {}) => [
   "Recording one window needs settings to name a window. Now they do.",
-  "", "## Skills", parts.skills ?? "- implement-with-review, file-pr\n- statechart: skipped — no racing events",
+  "", "## Skills", parts.skills ?? "- sol-loop, file-pr\n- statechart: skipped — no racing events",
   "", "## Checks", parts.checks ?? "- `pnpm check`: passed",
   "", "## Risk", parts.risk ?? "- Risk: medium — the capture protocol changes; no user path reaches it yet",
   "", "## Not verified", parts.unverified ?? "- the recording smoke round, deferred to step 8",

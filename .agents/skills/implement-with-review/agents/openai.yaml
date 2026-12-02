@@ -1,4 +1,0 @@
-interface:
-  display_name: "Implement with Review"
-  short_description: "Implement, then a read-only review by another provider's model; a two-reviewer panel for high-risk work."
-  default_prompt: "Use $implement-with-review to implement this change and have it reviewed."

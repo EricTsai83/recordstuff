@@ -158,7 +158,7 @@ App 的更新檢查讀取本網站的 `release.json`，因此 `scripts/lib/relea
 
 ## 自動化與產生物
 
-`.github/workflows/check.yml` 在兩個平台上執行 `pnpm check`（含 Cargo 測試與引擎載入）、背景 UI 套件與其 drills、Windows 安裝檔，以及 `native-windows` job 的引擎實際錄影；`release.yml` 在推送 `v*` tag 時建置、簽署、驗證並發布，並在不使用快取的情況下從原始碼編譯引擎；`website.yml` 在網站變更、手動觸發，或穩定版發布後被呼叫時部署網站。`.agents/skills/` 與 `.claude/skills/` 是開發用 skill 定義，不屬於任何一項交付物。Claude Code 只使用 `.claude/skills/`，其他 agent 使用 `.agents/skills/`：`.agents/skills/` 中的每個 skill 在 `.claude/skills/` 都有同名的相對連結（vendored 的 pstack 與 tstack skill 於 2026-11-29，其餘於 2026-12-01），只有實作加審查的 skill 依維護者 2026-09 的決定在兩個目錄各自保留一份。
+`.github/workflows/check.yml` 在兩個平台上執行 `pnpm check`（含 Cargo 測試與引擎載入）、背景 UI 套件與其 drills、Windows 安裝檔，以及 `native-windows` job 的引擎實際錄影；`release.yml` 在推送 `v*` tag 時建置、簽署、驗證並發布，並在不使用快取的情況下從原始碼編譯引擎；`website.yml` 在網站變更、手動觸發，或穩定版發布後被呼叫時部署網站。`.agents/skills/` 與 `.claude/skills/` 是開發用 skill 定義，不屬於任何一項交付物。Claude Code 只使用 `.claude/skills/`，其他 agent 使用 `.agents/skills/`：`.agents/skills/` 中的每個 skill 在 `.claude/skills/` 都有同名的相對連結（vendored 的 pstack 與 tstack skill 於 2026-11-29，其餘於 2026-12-01）。
 
 所有產生物都不納管、且可重建：`pnpm build` 產生 `out/`（在 macOS 與 Windows 上，除非 `RECORDSTUFF_SKIP_NATIVE=1`，還包括由 Cargo 產生的 `out/native/recordstuff-capture.node`），Cargo 產生 `native/capture/target/`，`pnpm start:app` 與 `pnpm dist:mac` 產生 `dist/`，網站建置產生 `website/dist/` 與 `website/.astro/`，`pnpm install` 產生 `node_modules/`，本機驗證產生 `docs/verification/measurements/`。
 

@@ -21,7 +21,7 @@ Also `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which AGENTS.
 - Shortened on 2026-12-02 at the maintainer's request, to what the work on plan 103 used:
   - `interrogate` starts its adversaries with T3 Code's `delegate_task`, each in its own worktree, and no longer borrows `arena`'s phases.
   - `arena` and the Claude Code adapter (`claude-code.md`), which only `arena`, `architect` and `interrogate` read, are removed.
-  - `in-your-own-words`, `architect` and `principle-experience-first` are now one line each in [AGENTS.md](../../AGENTS.md#issues-skills-and-delivery) and the [implement-with-review](../skills/implement-with-review/SKILL.md) skill; `principle-exhaust-the-design-space` is the prototype playbook's step 4.
+  - `in-your-own-words`, `architect` and `principle-experience-first` are now one line each in [AGENTS.md](../../AGENTS.md#issues-skills-and-delivery); `principle-exhaust-the-design-space` is the prototype playbook's step 4.
   - `sharpen` and `reframe`, never used, are removed.
 
 ## Updating
