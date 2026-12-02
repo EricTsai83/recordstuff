@@ -52,6 +52,8 @@ export type AppAction =
   | "openNotificationSettings"
   /** System Settings → Privacy & Security → Microphone (plan 074), macOS only. */
   | "openMicrophoneSettings"
+  /** System Settings → Privacy & Security → Accessibility (2026-12-02), macOS only. */
+  | "openAccessibilitySettings"
   /** Settings' Search for devices (plan 079, D2): the audio inputs listed again at once. */
   | "searchMicrophones"
   /** System Settings → Privacy & Security → Camera on macOS, Settings → Privacy & security → Camera on Windows (plan 075). */
@@ -125,6 +127,8 @@ export type AppAction =
   | { setEditableRecording: boolean }
   /** Open the Recording Studio as a recording starts (2026-10-28). */
   | { setStudioOnStart: boolean }
+  /** Raise the recorded window itself, through Accessibility (2026-12-02); macOS only. */
+  | { setRaiseWindow: boolean }
   /** The System audio switch (plan 101): whether recordings capture the system's sound. */
   | { setSystemAudio: boolean }
   | { setMicrophone: boolean }
@@ -233,6 +237,11 @@ export interface AppContext {
   editableRecording?: boolean;
   /** The stored switch that opens the Recording Studio as a recording starts (2026-10-28); absent is off. */
   studioOnStart?: boolean;
+  /**
+   * Bring the recorded window to the front (2026-12-02), macOS only: the stored switch, and whether RecordStuff may use
+   * Accessibility (absent where unknown); absent is off.
+   */
+  raiseWindow?: { enabled: boolean; allowed?: boolean };
   /** The stored System audio switch (plan 101); absent is on. */
   systemAudio?: boolean;
   /** The microphone (plan 074); absent is off with nothing known about the inputs. */

@@ -595,21 +595,16 @@ impl NativeCapture {
         AsyncTask::new(WindowsTask)
     }
 
-    /// Brings a window to the front on Windows (plan 103, D6 and D10): restored when minimized and raised; true when it
-    /// also became the foreground window. False on macOS, where main activates the app instead. Rejects with
-    /// `window_unavailable` when the window is gone.
-    #[napi]
-    pub fn raise_window(&self, window_id: i64) -> Result<bool> {
+    /// Brings a window to the front (plan 103, D6 and D10). On Windows it is restored when minimized and raised; true
+    /// when it also became the foreground window. On macOS it is made its app's main window and raised above the app's
+    /// others through Accessibility (2026-12-02, the maintainer's choice), which main asks for only while **Bring the
+    /// recorded window to the front** is on; true when the window was found and raised. Runs off the JavaScript thread,
+    /// since the window's app answers it. Rejects with `window_unavailable` when the window is gone and, on macOS, with
+    /// `accessibility_not_allowed` without the permission.
+    #[napi(ts_return_type = "Promise<boolean>")]
+    pub fn raise_window(&self, window_id: i64) -> Result<AsyncTask<RaiseWindowTask>> {
         let window_id = u64::try_from(window_id).map_err(|_| failure(core::WINDOW_UNAVAILABLE, format!("{window_id} is not a window id")))?;
-        #[cfg(windows)]
-        {
-            platform::raise::raise(window_id).map_err(|e| failure(e.code, e.detail))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = window_id;
-            Ok(false)
-        }
+        Ok(AsyncTask::new(RaiseWindowTask { window_id }))
     }
 
     /// A thumbnail of one window (plan 103, step 4), within `maxWidth`×`maxHeight`, covered or not; never asked while a
@@ -919,6 +914,34 @@ impl Task for WindowThumbnailTask {
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
         Ok(WindowThumbnail { width: output.width, height: output.height, bgra: output.bgra.into() })
+    }
+}
+
+pub struct RaiseWindowTask {
+    window_id: u64,
+}
+
+impl Task for RaiseWindowTask {
+    type Output = bool;
+    type JsValue = bool;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        #[cfg(windows)]
+        {
+            platform::raise::raise(self.window_id).map_err(|e| failure(e.code, e.detail))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            platform::raise::raise(self.window_id).map_err(|e| failure(e.code, e.detail))
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            Ok(false)
+        }
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
     }
 }
 

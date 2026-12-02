@@ -10,7 +10,7 @@ import { COUNTDOWN_CHOICES } from "../../../shared/countdown";
 import { SHOW_SYSTEM_UI } from "../../../shared/system-ui";
 import { DEFAULT_FILE_NAME_TEMPLATE, FILE_NAME_TOKEN_LIST, formatFileName } from "../../../shared/file-name";
 import type { SettingsChoice } from "../../../shared/settings-panel";
-import { abbreviateHome, type AppContext } from "../../app/ui-model";
+import { abbreviateHome, type AppAction, type AppContext } from "../../app/ui-model";
 import { recordedSize } from "./camera";
 import { type Group, group, switchChoices } from "./group";
 
@@ -199,6 +199,28 @@ export function studioOnStartGroup(ctx: AppContext, enabled: boolean): Group {
   return { ...group("studioOnStart", t("Open Recording Studio when recording starts", language), enabled,
     switchChoices(language, ctx.studioOnStart ?? false, (value) => ({ setStudioOnStart: value }))),
   info: t("Opens with the recording's preview without taking keyboard focus, so your keys still go to the app you are using. It is not recorded.", language) };
+}
+
+/**
+ * Raises the window being recorded itself, above its app's other windows, as the recording starts and from the tray's
+ * line naming it (2026-12-02, the maintainer's choice after plan 103: in Recording settings alone, as a choice made once,
+ * off by default). macOS only: Windows raises the window without a permission, so it shows no switch. Accessibility is
+ * asked as it is turned on (actions.ts); macOS gives no refusal to answer, so the switch stays on and, until RecordStuff
+ * is allowed, says that only the window's app comes forward and opens the pane that allows it.
+ */
+export function raiseWindowGroup(ctx: AppContext, enabled: boolean): Group {
+  const language = ctx.language;
+  const raise = ctx.raiseWindow ?? { enabled: false };
+  const result: Group = { ...group("raiseWindow", t("Bring the recorded window to the front", language), enabled,
+    switchChoices(language, raise.enabled, (value) => ({ setRaiseWindow: value }))),
+  info: t("When you record one window, that window comes in front of its app's other windows as the recording starts and when you click its line in the menu bar menu; otherwise only its app comes forward. Needs Accessibility permission.", language) };
+  if (raise.enabled && raise.allowed === false) {
+    result.note = t("macOS does not allow RecordStuff to use Accessibility yet, so only the window's app comes forward. Allow RecordStuff in System Settings → Privacy & Security → Accessibility.", language);
+    result.noteKind = "status";
+    result.actions = [{ id: "openSettings", label: t("Open Accessibility settings…", language), enabled: true, checked: false,
+      action: "openAccessibilitySettings" satisfies AppAction }];
+  }
+  return result;
 }
 
 /**

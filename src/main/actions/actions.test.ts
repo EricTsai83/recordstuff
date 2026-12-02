@@ -245,15 +245,59 @@ describe("createActionHandler", () => {
       { setDisplay: { kind: "primary" } }, { setUpdateChecks: false }, { setNotifications: false },
       { setTrayClick: "menu" }, { setFileNameTemplate: "{date}" }, { setLibraryLayout: "list" }, { setLibraryPreviewSound: true },
       { setAppearance: "dark" }, { setLanguage: "zh-TW" }, { setCountdown: 3 }, { setCountdownSound: true }, { setHideMenuBar: true }, { setHideDock: true }, { setHideDesktop: true },
-      { setStudioOnStart: true },
+      { setStudioOnStart: true }, { setRaiseWindow: true },
       { setQuality: { level: "standard", resolutionCap: "1080p", frameRate: 30 } },
       { setSystemAudio: false }, { setMicrophone: false }, { setMicrophoneDevice: null },
     ] as AppAction[];
     for (const action of actions) await act(action);
     expect(Object.fromEntries(saves.map(({ what, save }) => [what, save.locked === true]))).toEqual({
       display: true, "update checks": true, notifications: true, "tray click": false, "file name": true,
-      "library layout": false, "library preview sound": false, appearance: false, language: false, countdown: true, "countdown sound": true, "hide menu bar": true, "hide Dock": true, "hide desktop icons and widgets": true, "Recording Studio on start": true, quality: true,
+      "library layout": false, "library preview sound": false, appearance: false, language: false, countdown: true, "countdown sound": true, "hide menu bar": true, "hide Dock": true, "hide desktop icons and widgets": true, "Recording Studio on start": true, "raise the recorded window": true, quality: true,
       "system audio": true, microphone: true, "microphone device": true,
+    });
+  });
+
+  describe("Bring the recorded window to the front (2026-12-02)", () => {
+    function raiseHarness(platform: NodeJS.Platform, allowed: boolean) {
+      const settings = { language: "en", raiseWindow: false, setRaiseWindow: vi.fn(async (on: boolean) => { settings.raiseWindow = on; }) };
+      const askAccessibility = vi.fn(() => allowed), openAccessibilitySettings = vi.fn(async () => {});
+      const savePreference = vi.fn(async (_what: string, save: PreferenceSave) => { await save.write(); save.applied?.(); });
+      const ctx = harness({ platform, settings, askAccessibility, openAccessibilitySettings, savePreference } as unknown as Partial<ActionDeps>);
+      return { ...ctx, settings, askAccessibility, openAccessibilitySettings, savePreference };
+    }
+
+    it("saves the switch locked with the recording's preferences and asks for Accessibility only as it is turned on", async () => {
+      const ctx = raiseHarness("darwin", false);
+      await ctx.act({ setRaiseWindow: true });
+      expect(ctx.settings.raiseWindow).toBe(true);
+      expect(ctx.savePreference.mock.calls.map(([what, save]) => [what, save.locked])).toEqual([["raise the recorded window", true]]);
+      expect(ctx.askAccessibility).toHaveBeenCalledOnce();
+      // macOS gives no refusal to answer: the switch stays on, its row saying what to allow.
+      expect(vi.mocked(ctx.deps.log).mock.calls.map((call) => call[0])).toContainEqual(expect.stringContaining("Accessibility is not allowed yet"));
+      await ctx.act({ setRaiseWindow: true });
+      await ctx.act({ setRaiseWindow: false });
+      expect(ctx.settings.raiseWindow).toBe(false);
+      expect(ctx.askAccessibility, "neither when already on nor when turned off").toHaveBeenCalledOnce();
+      expect(ctx.deps.refresh).toHaveBeenCalledTimes(3);
+    });
+
+    it("logs nothing to allow when Accessibility is allowed, and changes nothing on Windows", async () => {
+      const mac = raiseHarness("darwin", true);
+      await mac.act({ setRaiseWindow: true });
+      expect(vi.mocked(mac.deps.log).mock.calls.map((call) => call[0])).not.toContainEqual(expect.stringContaining("Accessibility"));
+      const windows = raiseHarness("win32", true);
+      await windows.act({ setRaiseWindow: true });
+      expect([windows.settings.raiseWindow, windows.savePreference.mock.calls.length, windows.askAccessibility.mock.calls.length]).toEqual([false, 0, 0]);
+    });
+
+    it("opens Accessibility settings on macOS only and reports whether it opened", async () => {
+      const mac = raiseHarness("darwin", false);
+      expect(await mac.act("openAccessibilitySettings")).toBe(true);
+      mac.openAccessibilitySettings.mockRejectedValueOnce(new Error("refused"));
+      expect(await mac.act("openAccessibilitySettings")).toBe(false);
+      const windows = raiseHarness("win32", false);
+      expect(await windows.act("openAccessibilitySettings")).toBe(false);
+      expect(windows.openAccessibilitySettings).not.toHaveBeenCalled();
     });
   });
 

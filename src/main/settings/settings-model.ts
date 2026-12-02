@@ -29,7 +29,7 @@ import { hotkeyGroup, languageGroup, notificationsGroup, proposesHotkey, shortcu
 import { type Group, group, withSectionHeadings } from "./model/group";
 import { dateFormats, failuresTab, projectResult, resultActions } from "./model/history";
 import { libraryView } from "./model/library";
-import { countdownGroup, countdownSoundGroup, editableRecordingGroup, studioOnStartGroup, fileNameGroup, systemUiGroups, outputFolderGroup, qualityGroups, screenGroup } from "./model/recording";
+import { countdownGroup, countdownSoundGroup, editableRecordingGroup, raiseWindowGroup, studioOnStartGroup, fileNameGroup, systemUiGroups, outputFolderGroup, qualityGroups, screenGroup } from "./model/recording";
 import { STATUS_ACTIONS, settingsStatus } from "./model/status";
 import { studioGroups } from "./model/studio";
 import { inputProblems } from "./model/inputs";
@@ -66,6 +66,7 @@ function ungroupedSettings(state: RecordingState, ctx: AppContext): Group[] {
     countdownGroup(ctx, unlocked),
     countdownSoundGroup(ctx, unlocked),
     studioOnStartGroup(ctx, unlocked),
+    ...(ctx.platform === "darwin" ? [raiseWindowGroup(ctx, unlocked)] : []),
     systemAudioGroup(ctx, unlocked),
     microphoneGroup(ctx, unlocked),
     microphoneDeviceGroup(ctx, unlocked),

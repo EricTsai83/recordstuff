@@ -53,7 +53,7 @@ export interface ActionDeps {
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
@@ -101,6 +101,8 @@ export interface ActionDeps {
   openMicrophoneSettings(): Promise<void>;
   /** The camera's privacy page, on macOS and Windows (plan 075). */
   openCameraSettings(): Promise<void>;
+  /** System Settings → Privacy & Security → Accessibility (2026-12-02), macOS only. */
+  openAccessibilitySettings(): Promise<void>;
   openOptionalFeatures(): Promise<void>;
   /**
    * Asks macOS for the microphone when it never has (plan 074): the prompt then follows the user's own click. Answers
@@ -109,6 +111,11 @@ export interface ActionDeps {
   askMicrophoneAccess(): Promise<boolean>;
   /** The same for the camera (plan 075). */
   askCameraAccess(): Promise<boolean>;
+  /**
+   * Asks macOS for Accessibility while it does not allow it (2026-12-02), showing its notice; answers whether it is
+   * allowed now. macOS gives no refusal to wait for: a grant comes later, in System Settings.
+   */
+  askAccessibility(): boolean;
   /**
    * The first-launch guide (2026-10-26): shown in the main window, and closed for good once finished or set aside;
    * `finish` saves that first and answers whether it did, the guide staying open when it did not (review F3).
@@ -171,6 +178,21 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         write: () => settings.setStudioOnStart(action.setStudioOnStart),
         applied: () => log(`settings: open the Recording Studio as a recording starts ${settings.studioOnStart ? "on" : "off"}`),
       });
+    } else if ("setRaiseWindow" in action) {
+      // macOS only (2026-12-02): Windows raises the window itself without a permission and shows no switch.
+      if (deps.platform !== "darwin") return;
+      const turningOn = action.setRaiseWindow && !settings.raiseWindow;
+      await deps.savePreference("raise the recorded window", {
+        locked: true,
+        write: () => settings.setRaiseWindow(action.setRaiseWindow),
+        applied: () => log(`settings: raise the recorded window ${settings.raiseWindow ? "on" : "off"}`),
+      });
+      // Asked at the user's own press, as the microphone and the camera are. macOS answers nothing to wait for, so the
+      // switch stays on and its row says what to allow until the grant is read on the window's next focus.
+      if (turningOn && settings.raiseWindow && !deps.askAccessibility()) {
+        log("settings: Accessibility is not allowed yet: only the recorded window's app comes forward until it is");
+      }
+      deps.refresh();
     } else if ("setSystemAudio" in action) {
       // Locked while recording, as the microphone (plan 101): the Studio's Don't record is the recording in progress's.
       await deps.savePreference("system audio", {
@@ -580,6 +602,10 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       case "searchMicrophones":
         void deps.searchMicrophones?.().catch((error: unknown) => log(`microphone: search failed: ${String(error)}`));
         return true;
+      case "openAccessibilitySettings":
+        if (deps.platform !== "darwin") return false;
+        try { await deps.openAccessibilitySettings(); return true; }
+        catch (error) { log(`accessibility: open settings failed: ${String(error)}`); return false; }
       case "openCameraSettings":
         if (deps.platform !== "darwin" && deps.platform !== "win32") return false;
         try { await deps.openCameraSettings(); return true; }
