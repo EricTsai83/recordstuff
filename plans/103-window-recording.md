@@ -63,6 +63,7 @@ Made with the maintainer on 2026-11-29 (D1–D17; D17 proposed by the agent and 
 
 - **D1 — scope:** one window, macOS and Windows. No tab recording, no web-content cropping, no browser extension.
 - **D2 — tray:** no window list; `Start recording: <source>`, `Record another window…`, `Record screen ▸`.
+- **D3 (amended 2026-12-01, after the step 8 round):** the label became a card at the window's centre with a `Record this window` button, as macOS's own picker does, and the outline rounded with a glow; only the button picks. The maintainer chose it from rendered options, after looking at Google Meet's and macOS's pickers.
 - **D3 — picking:** outline and label (the agent's recommendation over dimming the rest or a toolbar), the browser hint, Esc to cancel.
 - **D4 — the Studio's window grid** with search, covered windows included. Minimized windows were included on 2026-11-29 and left out on 2026-11-30 (D18).
 - **D5 — remembering:** app and title; one match is used, none or several opens picking.

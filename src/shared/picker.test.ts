@@ -27,15 +27,15 @@ describe("picker hit-testing (plan 103, step 3)", () => {
   });
 
   it("accepts only a well-formed view", () => {
-    const words = { click: "c", browserHint: "b", untitled: "u", escape: "e" };
+    const words = { record: "c", browserHint: "b", untitled: "u", escape: "e" };
     expect(isPickerView({ windows: [{ id: 1, app: "Notes", title: "", browser: false, x: 0, y: 0, width: 10, height: 10 }], words })).toBe(true);
     expect(isPickerView({ windows: [{ id: 1, app: "Notes", title: "", browser: false, x: Number.NaN, y: 0, width: 10, height: 10 }], words })).toBe(false);
-    expect(isPickerView({ windows: [], words: { click: "c" } })).toBe(false);
+    expect(isPickerView({ windows: [], words: { record: "c" } })).toBe(false);
   });
 
   it("says its words in the app's language", () => {
-    expect(pickerWords("en")).toEqual({ click: "Click to record", escape: "Esc to cancel", untitled: "Untitled window", browserHint: "To record one tab, drag it out into its own window" });
-    expect(pickerWords("zh-TW").click).toBe("點一下開始錄影");
+    expect(pickerWords("en")).toEqual({ record: "Record this window", escape: "Esc to cancel", untitled: "Untitled window", browserHint: "To record one tab, drag it out into its own window" });
+    expect(pickerWords("zh-TW").record).toBe("錄這個視窗");
     expect(isPickerView({ windows: [], words: pickerWords("zh-TW") })).toBe(true);
   });
 });
