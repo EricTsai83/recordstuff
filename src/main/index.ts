@@ -65,7 +65,8 @@ import { createUncaughtExceptionHandler } from "./app/fault-dialog";
 import { createFileLogger, flushBeforeExit } from "./lib/log";
 import { stackOf } from "./lib/errors";
 import { createRunId, logSessionEvent } from "./recording/session-log";
-import { PermissionWatcher, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings } from "./permission/permission";
+import { createBringForward } from "./recording/bring-forward";
+import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings, openAccessibilitySettings } from "./permission/permission";
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
 import { startProblems } from "./settings/model/inputs";
@@ -786,20 +787,17 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     log,
   });
   const gallery = windowGallery;
-  /**
-   * Brings a recorded window forward (plan 103, D6 and D10): on macOS its app is activated through Launch Services, which
-   * step 0 found works from a menu bar app with no new permission (that window usually, not always, and a minimized one
-   * is not restored); on Windows the session's process restores and raises the window itself.
-   */
-  const bringForward = (window: { id: number; app: { name: string; path: string } }, sessionId: string): void => {
-    if (process.platform === "win32") { host.raiseWindow(sessionId, window.id); return; }
-    // Only an app bundle is opened (plan 103 step 6, interrogate): opening a bare executable runs a second copy in Terminal.
-    if (process.platform !== "darwin" || !/\.app\/?$/i.test(window.app.path)) {
-      if (process.platform === "darwin") log(`window: ${window.app.name} has no app bundle to bring forward`);
-      return;
-    }
-    void shell.openPath(window.app.path).then((error) => log(error ? `window: bringing ${window.app.name} forward failed: ${error}` : `window: brought ${window.app.name} forward`));
-  };
+  /** Whether Accessibility was allowed when the settings window last came to the front (2026-12-02). */
+  let accessibilityShown: boolean | undefined;
+  // Brings a recorded window forward (plan 103, D6 and D10; the window itself on macOS since 2026-12-02).
+  const bringForward = createBringForward({
+    platform: process.platform,
+    openPath: (path) => shell.openPath(path),
+    raiseWindow: (sessionId, windowId) => host.raiseWindow(sessionId, windowId),
+    raiseSetting: () => settings.raiseWindow,
+    accessibilityAllowed,
+    log,
+  });
   /** The session's window as main hands it to the recorder: the window found, and whether only its app's sound is taken. */
   const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly,
     frame: { ...window.frame } });
@@ -904,7 +902,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       const since = Date.parse(recorder.state.startedAt);
       return { recordingWindow: { app: window.app.name || window.app.id, title: window.title, ...(Number.isFinite(since) ? { elapsedSeconds: (Date.now() - since) / 1000 } : {}) } };
     })(),
-    ...(captureArea && recorder.previewSessionId !== undefined ? { captureArea } : {}), editableRecording: settings.editableRecording, studioOnStart: settings.studioOnStart, ...(displayMedia.failure ? { displayFailure: displayMedia.failure } : {}),
+    ...(captureArea && recorder.previewSessionId !== undefined ? { captureArea } : {}), editableRecording: settings.editableRecording, studioOnStart: settings.studioOnStart,
+    ...(process.platform === "darwin" ? { raiseWindow: { enabled: settings.raiseWindow, ...(() => { const allowed = accessibilityAllowed(); return allowed === undefined ? {} : { allowed }; })() } } : {}),
+    ...(displayMedia.failure ? { displayFailure: displayMedia.failure } : {}),
     systemAudio: settings.systemAudio,
     microphone: (() => {
       const device = settings.microphoneDevice, access = microphoneAccess();
@@ -1004,7 +1004,15 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     capture: armed => shortcuts.capture(armed),
     // While the window is open the Recordings tab follows the folder: a video deleted in Finder leaves at once.
     // The output folder's watch (plan 100) starts again too, if a folder away until now is back.
-    activated: () => { library.watch(); void library.refresh(); devices.refresh(); folderWatch.start(); },
+    activated: () => {
+      library.watch(); void library.refresh(); devices.refresh(); folderWatch.start();
+      // Accessibility is granted in System Settings with no event to hear (2026-12-02): read again as the user comes
+      // back, so Bring the recorded window to the front stops saying what to allow once it is allowed.
+      if (settings.raiseWindow) {
+        const allowed = accessibilityAllowed();
+        if (allowed !== accessibilityShown) { accessibilityShown = allowed; refreshUi(); }
+      }
+    },
     quitRequested: quitInProgress,
     opened: () => appMenu.windowOpened(),
     closed: settingsGone,
@@ -1411,6 +1419,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     revealFile: file => shell.showItemInFolder(file),
     openScreenCaptureSettings, openNotificationSettings, openMicrophoneSettings, openOptionalFeatures,
     openCameraSettings: () => openCameraSettings(),
+    openAccessibilitySettings: () => openAccessibilitySettings(),
+    askAccessibility: () => askAccessibility(),
     askCameraAccess: async () => {
       const allowed = await askCameraAccess();
       // The default camera's name for the menu, now that the camera is on.

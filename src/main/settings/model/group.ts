@@ -28,7 +28,7 @@ export function group(
 }
 
 /** Rows drawn as an on/off switch, and as a row of segments; any other choice row is a menu. */
-const SWITCHES = new Set(["notifications", "updateChecks", "countdownSound", "studioOnStart", "hideMenuBar", "hideDock", "hideDesktop", "hideTaskbar",
+const SWITCHES = new Set(["notifications", "updateChecks", "countdownSound", "studioOnStart", "raiseWindow", "hideMenuBar", "hideDock", "hideDesktop", "hideTaskbar",
   "editableRecording", "recordSystemAudio", "microphone", "camera", "studioCamera", "studioMicrophone", "studioHideMenuBar", "studioHideDock", "studioHideDesktop",
   "studioHideTaskbar", "cameraShown", "cameraMirror", "studioAppAudioOnly"]);
 const SEGMENTED = new Set(["countdown", "videoQuality", "language", "appearance"]);
@@ -45,7 +45,7 @@ const STUDIO_SECTIONS = new Set(["studioChoices", "studioPreview", "studioLive"]
 /** Related rows share an inset list; a section's first row carries its heading. */
 const SECTIONS: Record<string, string> = {
   screen: "source", hideMenuBar: "source", hideDock: "source", hideDesktop: "source", hideTaskbar: "source", outputFolder: "source", fileName: "source", editableRecording: "source",
-  countdown: "countdown", countdownSound: "countdown", studioOnStart: "countdown",
+  countdown: "countdown", countdownSound: "countdown", studioOnStart: "countdown", raiseWindow: "countdown",
   recordSystemAudio: "audio", microphone: "audio", microphoneDevice: "audio", microphoneLevel: "audio",
   camera: "camera", cameraDevice: "camera", cameraTest: "camera", cameraStudio: "camera",
   studioControls: "studioChoices", studioType: "studioChoices", studioScreen: "studioChoices", studioWindow: "studioChoices", studioAppAudioOnly: "studioChoices",

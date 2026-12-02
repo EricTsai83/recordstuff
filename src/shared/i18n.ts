@@ -469,6 +469,12 @@ export const ZH_TW = {
   "Open Recording Studio when recording starts": "開始錄影時開啟錄影工作室",
   "Opens with the recording's preview without taking keyboard focus, so your keys still go to the app you are using. It is not recorded.":
     "開啟並顯示錄影預覽，不會搶走鍵盤焦點，按鍵仍會送到你正在使用的 App。錄影工作室不會被錄進影片。",
+  "Bring the recorded window to the front": "將錄影的視窗移到最上層",
+  "When you record one window, that window comes in front of its app's other windows as the recording starts and when you click its line in the menu bar menu; otherwise only its app comes forward. Needs Accessibility permission.":
+    "錄一個視窗時，開始錄影和點選單列選單裡它的那一行時，讓那個視窗移到它的 App 其他視窗前面；關閉時只會把它的 App 叫到前面。需要「輔助使用」權限。",
+  "macOS does not allow RecordStuff to use Accessibility yet, so only the window's app comes forward. Allow RecordStuff in System Settings → Privacy & Security → Accessibility.":
+    "macOS 還沒允許 RecordStuff 使用「輔助使用」，所以目前只會把視窗的 App 叫到前面。請在「系統設定 → 隱私權與安全性 → 輔助使用」中允許 RecordStuff。",
+  "Open Accessibility settings…": "開啟輔助使用設定…",
   "More about {label}": "{label}的說明",
   "Could not register {value}; another app may be using it. Open RecordStuff to choose another shortcut.":
     "無法註冊 {value}，可能被其他 App 佔用。請開啟 RecordStuff 改用其他快捷鍵。",

@@ -85,6 +85,28 @@ export function openCameraSettings(platform: NodeJS.Platform = process.platform)
   return shell.openExternal(platform === "win32" ? WINDOWS_CAMERA_SETTINGS_URL : CAMERA_SETTINGS_URL);
 }
 
+/**
+ * Accessibility (2026-12-02, the maintainer's choice after plan 103): what lets **Bring the recorded window to the
+ * front** raise the window itself rather than only activate its app. macOS has no allow-or-deny prompt for it: asking
+ * shows the system's notice, which sends the user to System Settings and lists RecordStuff there turned off, and a grant
+ * is learned only by reading it again. Reading never asks.
+ */
+const ACCESSIBILITY_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+export function openAccessibilitySettings(): Promise<void> {
+  return shell.openExternal(ACCESSIBILITY_SETTINGS_URL);
+}
+
+/** Whether RecordStuff may use Accessibility, on macOS; undefined where there is none to read. Never asks. */
+export function accessibilityAllowed(platform: NodeJS.Platform = process.platform): boolean | undefined {
+  return platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : undefined;
+}
+
+/** Asks macOS while it does not allow it, showing its notice; answers whether it is allowed now. True elsewhere. */
+export function askAccessibility(platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "darwin" || systemPreferences.isTrustedAccessibilityClient(true);
+}
+
 /** Windows Settings → Optional features, where the Media Feature Pack is installed (plan 078). */
 const OPTIONAL_FEATURES_URL = "ms-settings:optionalfeatures";
 

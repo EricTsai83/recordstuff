@@ -77,8 +77,11 @@ interface NativeCapture {
   microphones(): Promise<MicrophoneDevice[]>;
   /** Plan 103, step 3: the windows on screen a person can pick, front to back. */
   windows?(): Promise<ListedWindow[]>;
-  /** Plan 103, D6 and D10: the window restored and raised on Windows; true when it became the foreground window. */
-  raiseWindow?(windowId: number): boolean;
+  /**
+   * Plan 103, D6 and D10: the window restored and raised on Windows, true when it became the foreground window; on macOS
+   * made its app's main window and raised through Accessibility (2026-12-02), true when it was found and raised.
+   */
+  raiseWindow?(windowId: number): Promise<boolean>;
   /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
   windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
   /** Plan 075: the cameras. */
@@ -351,12 +354,7 @@ export class NativeHost {
         return;
       case "raiseWindow":
         if (this.session?.id !== message.sessionId || !this.capture.raiseWindow) return;
-        try {
-          const foreground = this.capture.raiseWindow(message.windowId);
-          this.log(`window ${message.windowId}: raised${foreground ? " and in front" : "; Windows kept another window in front"}`);
-        } catch (cause) {
-          this.log(`window ${message.windowId}: not raised: ${engineFailure(cause).detail}`);
-        }
+        void this.raiseWindow(message.windowId);
         return;
       case "cameraLayout":
         this.cameraLayout(message.sessionId, message.camera, message.hidden);
@@ -522,6 +520,22 @@ export class NativeHost {
     } catch (cause) {
       const { code, detail } = engineFailure(cause);
       this.send({ type: "screenAccess", answer: code === "permission_denied" ? "denied" : "unknown", detail });
+    }
+  }
+
+  /**
+   * The session's window brought to the front (plan 103, D6 and D10; on macOS since 2026-12-02 too), off this thread
+   * since the window's app answers it; only logged, as nothing waits for it.
+   */
+  private async raiseWindow(windowId: number): Promise<void> {
+    try {
+      const raised = await this.capture.raiseWindow!(windowId);
+      const outcome = process.platform === "win32"
+        ? (raised ? "raised and in front" : "raised; Windows kept another window in front")
+        : (raised ? "raised" : "not raised: not found among its app's windows");
+      this.log(`window ${windowId}: ${outcome}`);
+    } catch (cause) {
+      this.log(`window ${windowId}: not raised: ${engineFailure(cause).detail}`);
     }
   }
 

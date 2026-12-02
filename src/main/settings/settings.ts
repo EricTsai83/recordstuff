@@ -94,6 +94,12 @@ export interface Settings {
    * (2026-10-28, the maintainer's request); off by default.
    */
   studioOnStart: boolean;
+  /**
+   * On macOS, whether the window being recorded is itself raised above its app's other windows as the recording starts
+   * and from the tray's line naming it, through Accessibility, rather than only its app activated (2026-12-02, the
+   * maintainer's choice after plan 103); off by default, so nothing asks for Accessibility until it is turned on.
+   */
+  raiseWindow: boolean;
   /** Seconds before capture begins; 0 is Off (plan 040). */
   countdown: CountdownSeconds;
   /** A tick with each countdown digit (plan 046); kept while the countdown is Off. */
@@ -191,6 +197,8 @@ export function defaultSettings(outputDir: string): Settings {
     editableRecording: false,
     // Off: a recording starts as it always has, with no window opening over the app being recorded.
     studioOnStart: false,
+    // Off: only the window's app is activated, which needs no permission.
+    raiseWindow: false,
     countdown: DEFAULT_COUNTDOWN,
     countdownSound: DEFAULT_COUNTDOWN_SOUND,
     systemAudio: true,
@@ -292,6 +300,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const hideDesktop = field("hideDesktop", isBoolean, defaults.hideDesktop, `hideDesktop is not a boolean: using ${defaults.hideDesktop ? "on" : "off"}`);
   const editableRecording = field("editableRecording", isBoolean, defaults.editableRecording, `editableRecording is not a boolean: using ${defaults.editableRecording ? "on" : "off"}`);
   const studioOnStart = field("studioOnStart", isBoolean, defaults.studioOnStart, `studioOnStart is not a boolean: using ${defaults.studioOnStart ? "on" : "off"}`);
+  const raiseWindow = field("raiseWindow", isBoolean, defaults.raiseWindow, `raiseWindow is not a boolean: using ${defaults.raiseWindow ? "on" : "off"}`);
   const countdown = field("countdown", isCountdownSeconds, DEFAULT_COUNTDOWN, `countdown is unsupported: using ${DEFAULT_COUNTDOWN} seconds`);
   const countdownSound = field("countdownSound", isBoolean, DEFAULT_COUNTDOWN_SOUND, `countdownSound is not a boolean: using ${DEFAULT_COUNTDOWN_SOUND ? "on" : "off"}`);
   const systemAudio = field("systemAudio", isBoolean, defaults.systemAudio, `systemAudio is not a boolean: using ${defaults.systemAudio ? "on" : "off"}`);
@@ -322,7 +331,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const libraryShown = field<string | null | undefined>("libraryShown", isShown, undefined, "libraryShown is invalid: showing every recording");
   // Absent in every file written before the guide: done, so only a new install, which has no file, sees it.
   const onboardingDone = field("onboardingDone", isBoolean, true, "onboardingDone is not a boolean: the guide stays closed");
-  return { settings: { appearance, source: copySource(source), appAudioOnly, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
+  return { settings: { appearance, source: copySource(source), appAudioOnly, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
     updates: notifiedVersion === undefined ? updates : { ...updates, notifiedVersion }, notifications, countdown, countdownSound,
     systemAudio, microphone, ...(microphoneDevice === undefined ? {} : { microphoneDevice: { id: microphoneDevice.id, label: microphoneDevice.label } }),
     audioVolume: { system: audioVolume.system, microphone: audioVolume.microphone },
@@ -416,6 +425,12 @@ export class SettingsStore {
 
   setStudioOnStart(enabled: boolean): Promise<void> {
     return this.setSwitch("studioOnStart", enabled, "Recording Studio on start");
+  }
+
+  get raiseWindow(): boolean { return this.settings.raiseWindow; }
+
+  setRaiseWindow(enabled: boolean): Promise<void> {
+    return this.setSwitch("raiseWindow", enabled, "raise the recorded window");
   }
 
   get outputDir(): string {

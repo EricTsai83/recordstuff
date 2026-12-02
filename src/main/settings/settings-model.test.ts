@@ -81,6 +81,7 @@ describe("settingsView", () => {
       "countdown",
       "countdownSound",
       "studioOnStart",
+      "raiseWindow",
       "recordSystemAudio",
       "microphone",
       "microphoneDevice",
@@ -236,7 +237,7 @@ describe("tabs follow sections", () => {
     for (const group of groups) tabs.set(group.section!, (tabs.get(group.section!) ?? new Set()).add(group.tab));
     expect([...tabs.values()].every(sectionTabs => sectionTabs.size === 1)).toBe(true);
     expect(groups.filter(group => group.tab === "recording").map(group => group.section))
-      .toEqual(["source", "source", "source", "source", "source", "source", "source", "countdown", "countdown", "countdown", "audio", "audio", "audio", "video", "video", "video"]);
+      .toEqual(["source", "source", "source", "source", "source", "source", "source", "countdown", "countdown", "countdown", "countdown", "audio", "audio", "audio", "video", "video", "video"]);
   });
 });
 
@@ -1118,7 +1119,36 @@ describe("update actions in General", () => {
     expect(settingsAction(idle, ctx, "updates", "open")).toBeUndefined();
   });
   it("places quality controls in Recording", () => {
-    expect(settingsView(idle, context).groups.filter(g => g.tab === "recording").map(g => g.id)).toEqual(["screen", "hideMenuBar", "hideDock", "hideDesktop", "outputFolder", "fileName", "editableRecording", "countdown", "countdownSound", "studioOnStart", "recordSystemAudio", "microphone", "microphoneDevice", "videoQuality", "resolutionCap", "frameRate"]);
+    expect(settingsView(idle, context).groups.filter(g => g.tab === "recording").map(g => g.id)).toEqual(["screen", "hideMenuBar", "hideDock", "hideDesktop", "outputFolder", "fileName", "editableRecording", "countdown", "countdownSound", "studioOnStart", "raiseWindow", "recordSystemAudio", "microphone", "microphoneDevice", "videoQuality", "resolutionCap", "frameRate"]);
+  });
+});
+
+describe("Bring the recorded window to the front (2026-12-02)", () => {
+  const recording: RecordingState = { type: "recording", sessionId: "s1", startedAt: "2026-12-02T00:00:00.000Z" } as RecordingState;
+  it("is a switch under the countdown on macOS, off until turned on, locked while recording, and absent on Windows", () => {
+    expect(group(idle, context, "raiseWindow")).toMatchObject({ label: "Bring the recorded window to the front", control: "switch", tab: "recording",
+      section: "countdown", enabled: true });
+    expect(group(idle, context, "raiseWindow")?.info).toContain("Needs Accessibility permission.");
+    expect(checked(idle, context, "raiseWindow")).toBe("off");
+    expect(checked(idle, { ...context, raiseWindow: { enabled: true, allowed: true } }, "raiseWindow")).toBe("on");
+    expect(settingsAction(idle, context, "raiseWindow", "on")).toEqual({ setRaiseWindow: true });
+    expect(group(recording, context, "raiseWindow")?.enabled).toBe(false);
+    expect(group(idle, { ...context, platform: "win32" }, "raiseWindow")).toBeUndefined();
+    expect(group(idle, { ...context, language: "zh-TW" }, "raiseWindow")).toMatchObject({ label: "將錄影的視窗移到最上層" });
+  });
+
+  it("says only the app comes forward and opens Accessibility settings while on without the permission, and nothing once allowed", () => {
+    const refused = group(idle, { ...context, raiseWindow: { enabled: true, allowed: false } }, "raiseWindow");
+    expect(refused?.note).toContain("only the window's app comes forward");
+    expect(refused?.noteKind).toBe("status");
+    expect(refused?.actions?.map(a => [a.id, a.label])).toEqual([["openSettings", "Open Accessibility settings…"]]);
+    expect(settingsAction(idle, { ...context, raiseWindow: { enabled: true, allowed: false } }, "raiseWindow", "openSettings")).toBe("openAccessibilitySettings");
+    expect(settingsAction(idle, { ...context, raiseWindow: { enabled: true, allowed: true } }, "raiseWindow", "openSettings")).toBeUndefined();
+    for (const raiseWindow of [{ enabled: true, allowed: true }, { enabled: false, allowed: false }, { enabled: true }]) {
+      const quiet = group(idle, { ...context, raiseWindow }, "raiseWindow");
+      expect(quiet?.note, JSON.stringify(raiseWindow)).toBeUndefined();
+      expect(quiet?.actions, JSON.stringify(raiseWindow)).toBeUndefined();
+    }
   });
 });
 
@@ -1329,7 +1359,7 @@ describe("screen choice", () => {
 it("declares presentation without changing choice identities, and authorizes only fixed links", () => {
   const groups = settingsView(idle, context).groups;
   expect(groups.map(g => [g.id, g.control, g.section])).toEqual([
-    ["screen", "menu", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"],
+    ["screen", "menu", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"], ["raiseWindow", "switch", "countdown"],
     ["recordSystemAudio", "switch", "audio"], ["microphone", "switch", "audio"], ["microphoneDevice", "menu", "audio"], ["studioControls", "menu", "studioChoices"], ["studioType", "menu", "studioChoices"],
     ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioWindow", "menu", "studioChoices"], ["studioAppAudioOnly", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
     ["studioMicrophone", "switch", "studioChoices"], ["systemAudio", "meter", "studioLive"], ["systemGain", "slider", "studioLive"],
