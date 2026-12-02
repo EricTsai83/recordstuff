@@ -1,11 +1,11 @@
 <!--
 Open with the problem in plain words, then the solution (the file-pr skill); no implementation inventory first.
-The four sections below are checked by .github/workflows/pr-evidence.yml (AGENTS.md, "Plans, skills and delivery").
+The four sections below are checked by .github/workflows/pr-evidence.yml (AGENTS.md, "Issues, skills and delivery").
 -->
 
 ## Skills
 
-<!-- The skills used, and one line `<skill>: skipped — <why>` for a stage skill you weighed and left out. -->
+<!-- The skills used, and for the review its reviewers, passes and findings. One line `<skill>: skipped — <why>` only for a skill whose condition held and was left out (AGENTS.md); a skill whose condition never arose needs no line. -->
 
 ## Checks
 

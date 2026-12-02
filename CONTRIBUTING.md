@@ -8,7 +8,7 @@ You can contribute by reporting bugs, improving documentation and translations, 
 
 For bugs, include steps to reproduce, expected and actual behavior, the app version or commit, and your OS version and hardware. For recording issues, also include display resolution, quality settings, and the audio output device. Attach relevant logs or a short sample when useful, after removing private information. On macOS, `pnpm log` follows the application log.
 
-For a feature or a substantial design change, open an issue describing the problem and proposed behavior so the scope can be discussed before implementation. The [system design](docs/system-design/README.md) and [remaining plans](plans/README.md) provide context for existing behavior and work in progress.
+For a feature or a substantial design change, open an issue describing the problem and proposed behavior so the scope can be discussed before implementation. The [system design](docs/system-design/README.md) and the [open issues](https://github.com/EricTsai83/recordstuff/issues) provide context for existing behavior and work in progress.
 
 ## Set up development
 
@@ -57,7 +57,7 @@ Prefer composing existing shadcn primitives for common UI: Field for labelled se
 App messages live in `src/shared/i18n.ts`. When adding or changing a message, update the English and Traditional Chinese entries and keep named placeholders consistent; the compiler checks that every call passes each placeholder's value. When changing documented behavior or commands, update the relevant documentation and its existing translation. Keep document links valid relative to each file.
 
 
-Keep all execution plans in the root `plans/` directory: `<name>.md` for English and `<name>.zh-TW.md` for Traditional Chinese. Their indexes are `plans/README.md` and `plans/README.zh-TW.md`; other translated documentation remains under `docs/zh-TW/`.
+Implementation plans and research notes are not committed. Most work goes straight to a pull request; only work that needs a maintainer decision or takes several pull requests is tracked in a GitHub issue first. A merged pull request is the record of its change. Translated documentation lives under `docs/zh-TW/`.
 
 ## Verify your change
 

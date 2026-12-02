@@ -8,26 +8,22 @@ Skills, in [`../skills/`](../skills):
 
 | Skill | Use |
 | --- | --- |
-| `in-your-own-words` | Restate the goal and the problem before designing. |
-| `sharpen` | Make a task deeper, not bigger, and rewrite the request. |
-| `reframe` | Name what is being built in the field's own words. |
-| `architect` | Sketch types, signatures and module structure before code. |
-| `arena` | Parallel candidates for one artifact, then graft the best parts; `architect` and `interrogate` call it. |
-| `interrogate` | Adversarial multi-model review that keeps only findings proven by a run. |
+| `interrogate` | Adversarial review by models from different providers that keeps only findings proven by a run. |
 | `statechart` | Check a TLA+ model and draw it as a Mermaid statechart (`scripts/test` left out). |
-| `principle-exhaust-the-design-space` | Build 2–3 competing prototypes for a novel interaction. |
-| `principle-experience-first` | Choose user experience over implementation convenience in scope trade-offs. |
 
-Also: [the Claude Code adapter](claude-code.md), which `architect`, `arena` and `interrogate` read first (their links were changed from `../../docs/harness/claude-code.md` to this copy), and `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which the plan rules use. `poteto-mode` itself and the skills only it routes to are not copied.
-
-The model choices that `setup-pstack` would write to `~/.claude/rules/pstack-models.md` are absent, so each skill uses its default (see the adapter's Models table). This repository's own rules ([AGENTS.md](../../AGENTS.md), [plans](../../plans/README.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
+Also `poteto-mode`'s [prototype playbook](playbooks/prototype.md), which AGENTS.md uses. This repository's own rules ([AGENTS.md](../../AGENTS.md), [testing policy](../../docs/testing.md)) take precedence over anything in these skills.
 
 ## Local changes
 
 - `statechart` runs TLC on [tla-ts](https://github.com/aidenybai/tla-ts) instead of Java (2026-11-29): `findTlc` and the SANY error run in `scripts/run.ts`, and the Run section of its `SKILL.md`.
 - `statechart`'s Lean 4 proof charts are removed (2026-11-29): `scripts/lean/`, its CLI mode, and its sections in `SKILL.md` and `references/render.md`.
-- The adapter's last section maps skills that were not copied, and the prototype playbook names this repository's skills and plans (2026-11-29).
+- The prototype playbook names this repository's skills and plans (2026-11-29).
+- Shortened on 2026-12-02 at the maintainer's request, to what the work on plan 103 used:
+  - `interrogate` starts its adversaries with T3 Code's `delegate_task`, each in its own worktree, and no longer borrows `arena`'s phases.
+  - `arena` and the Claude Code adapter (`claude-code.md`), which only `arena`, `architect` and `interrogate` read, are removed.
+  - `in-your-own-words`, `architect` and `principle-experience-first` are now one line each in [AGENTS.md](../../AGENTS.md#issues-skills-and-delivery) and the [implement-with-review](../skills/implement-with-review/SKILL.md) skill; `principle-exhaust-the-design-space` is the prototype playbook's step 4.
+  - `sharpen` and `reframe`, never used, are removed.
 
 ## Updating
 
-Copy the same folders again from a newer commit of `harness/pstack/claude-code`, reapply the adapter link change and the local changes above, and update the commit above.
+Copy the same folders again from a newer commit of `harness/pstack/claude-code`, reapply the local changes above, and update the commit above.

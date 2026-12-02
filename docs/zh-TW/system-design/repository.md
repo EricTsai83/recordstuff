@@ -15,7 +15,6 @@
 | `scripts/` | 開發者工具：建置啟動、簽署、發布、錄影驗證與驗收 |
 | `tests/` | 同時需要瀏覽器 DOM 與 Node API 的跨程序測試，以及原始碼邊界檢查 |
 | `docs/` | 系統設計、驗證證據，以及繁體中文鏡像 |
-| `plans/` | 只放尚未完成的執行計畫 |
 | `resources/` | App 執行期需要的資源，以及安裝說明 |
 | `build/` | electron-builder 使用的打包圖檔 |
 | `website/` | 發布於 record.ericts.com 的 Astro 網站，獨立套件 |
@@ -125,22 +124,21 @@ scripts:   runner, release ← verification ← audio;  runner, verification ←
 
 | 位置 | 用途 |
 | --- | --- |
-| `docs/system-design/` | 程式目前的行為。完成的計畫併入此處後即移除 |
+| `docs/system-design/` | 程式目前的行為，以及比單次修改活得久的決定與限制 |
 | `docs/verification/README.md` | 整理過的證據：量到什麼、數字與限制 |
 | `docs/verification/releases/<version>.md` | 各版本的驗證事實 |
 | `docs/verification/measurements/` | `pnpm verify`、`matrix`、`acceptance*`、`audio:quality` 寫出的原始執行結果。已 gitignore，不可被納管文件連結 |
 | `docs/learning/` | 可獨立閱讀的 HTML 設計模式文章，以本專案為範例說明可遷移的設計判斷；是設計理由，不是目前行為。以撰寫時要求的語言寫成、不做鏡像；由 `docs/learning/README.md` 索引 |
 | `docs/zh-TW/` | `docs/` 與 `CONTRIBUTING.md` 的繁體中文鏡像，路徑相對位置相同 |
-| `plans/` | 只放未完成工作，`<name>.md` 與 `<name>.zh-TW.md` 同層，由 `plans/README.md` 索引 |
 | `resources/INSTALL.md` | 給使用者的安裝／更新／移除指南，由發布頁與 README 連結 |
 
-翻譯刻意採用兩種規則：`docs/` 下的文件鏡像到 `docs/zh-TW/` 的同一相對路徑；計畫與根目錄說明則以 `.zh-TW.md` 後綴放在原檔旁。連結必須能從各檔案所在位置正確解析。
+翻譯刻意採用兩種規則：`docs/` 下的文件鏡像到 `docs/zh-TW/` 的同一相對路徑；根目錄說明則以 `.zh-TW.md` 後綴放在原檔旁。連結必須能從各檔案所在位置正確解析。
 
 ## 打包輸入
 
 - `build/` 是 electron-builder 的 `buildResources`：`icon.png`、macOS 的 `icon.icns`、Windows 的 `icon.ico`，以及 DMG 背景 `background.png` 與 `background@2x.png`。全部由 `pnpm icons` 以程式產生。
 - `resources/` 放 App 執行期所需資源：每個 tray 狀態（idle、busy、countdown、recording、warning）各一張 macOS template 圖（含 `@2x`）與一枚 Windows `.ico`（全部由 `pnpm icons` 產生，`scripts/make-icons.test.ts` 逐 byte 核對）、`entitlements.mac.plist`，以及雙語安裝指南。打包過濾只複製 `*.png` 與 `*.ico`，因此 entitlements 與指南不會進入出貨的 App。
-- `electron-builder.yml` 是共用打包設定，包含未簽章 Windows 安裝檔的 `win`／`nsis` 區段；`electron-builder.local.yml` 以 `extends` 延伸出本機免費自簽。`files` 只允許 `out/**` 與 `package.json`，因此 `src/`、`native/`、`scripts/`、`docs/`、`plans/` 的任何內容都不會抵達使用者。`asarUnpack: out/native/**` 讓引擎留在 asar 封存之外，因為原生程式碼無法從封存內載入；macOS 上 electron-builder 會隨 App 一起簽署它（見[系統架構](architecture.md#引擎的打包與簽署)）。
+- `electron-builder.yml` 是共用打包設定，包含未簽章 Windows 安裝檔的 `win`／`nsis` 區段；`electron-builder.local.yml` 以 `extends` 延伸出本機免費自簽。`files` 只允許 `out/**` 與 `package.json`，因此 `src/`、`native/`、`scripts/`、`docs/` 的任何內容都不會抵達使用者。`asarUnpack: out/native/**` 讓引擎留在 asar 封存之外，因為原生程式碼無法從封存內載入；macOS 上 electron-builder 會隨 App 一起簽署它（見[系統架構](architecture.md#引擎的打包與簽署)）。
 
 ## 網站
 
@@ -191,4 +189,4 @@ App 的更新檢查讀取本網站的 `release.json`，因此 `scripts/lib/relea
 - 手動或由 CI 執行的工具：入口放 `scripts/`，邏輯放進它所屬的 `scripts/lib/` 分組以便測試。
 - 關於行為的長期結論：`docs/system-design/`，並在同一次修改更新繁體中文鏡像。
 - 執行結果的證據：在 `docs/verification/README.md` 摘要；原始輸出留在已忽略的 `measurements/`。
-- 尚未完成的工作：`plans/`；行為寫入文件後即移除該計畫。
+- 尚未完成的工作：不放在這裡的檔案。多數工作直接開 pull request，需要維護者決定或要分成多個 pull request 的工作才有 GitHub issue；合併的 pull request 就是該次修改的紀錄（[AGENTS.md](../../../AGENTS.md#issues-skills-and-delivery)）。
