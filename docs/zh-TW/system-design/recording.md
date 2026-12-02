@@ -298,7 +298,7 @@ D6「隱藏選單列與 Dock」（「設定 → 錄影」中「螢幕」之後�
 
 ## 錄一個視窗
 
-plan 103（2026-11-29 至 2026-12-01）讓 macOS 與 Windows 都能只錄一個視窗，而不是整個螢幕。設計與決定 D1–D20 見[計畫](../../../plans/103-window-recording.zh-TW.md)。
+plan 103（2026-11-29 至 2026-12-02）讓 macOS 與 Windows 都能只錄一個視窗，而不是整個螢幕。決定 D1–D20（含 D3、D4、D20 的修訂）與驗證證據見[結案紀錄](../verification/history-2026-12.md#plan-103-結案--2026-12-02)。
 
 - **來源。** 設定第 6 版只存一個 `source`：`{ kind: "primary" } | { kind: "display", id, label } | { kind: "window", app: { id, name }, title }`（[display.ts](../../../src/shared/display.ts)）。第 5 版的 `display` 會讀成來源，更舊的檔案會重設，並保留一份 `.reset-backup`。App 在 macOS 是 bundle ID，在 Windows 是執行檔路徑。`display` 仍保留為衍生的檢視（來源是視窗時為主螢幕），給以螢幕為主的設定列使用。
 - **找到視窗。** 從閒置開始的每一次錄影都走同一條開始路徑（[source-start.ts](../../../src/main/recording/source-start.ts)）：螢幕立刻開始；視窗則問[來源判斷](../../../src/main/recording/source-resolver.ts)。來源判斷會先用這次執行選過的視窗（以 id 對應），條件是它還在畫面上、而且仍屬於記住的 App；否則用唯一一個 App 與標題都相符的視窗；一個都沒有或有好幾個時，打開點選畫面（D5）。記住的視窗被縮到最小時，視為找不到（D19）。點選期間按快捷鍵會取消點選，就像它會取消倒數；其他開始方式在這段時間一律忽略。`Recorder.startIfIdle(window)` 會把視窗放進這次錄影的快照。

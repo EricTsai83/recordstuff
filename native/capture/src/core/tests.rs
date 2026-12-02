@@ -1580,7 +1580,7 @@ fn a_camera_track_encoder_failure_loses_the_camera_once_and_not_the_recording() 
     assert!(rig.heard.failures.lock().unwrap().is_empty());
 }
 
-// Plan 103: the window being recorded going away, as the statechart's paths (plans/103-window-recording.md).
+// Plan 103: the window being recorded going away, as the statechart's paths (docs/verification/history-2026-12.md).
 
 /// A rig recording, its first frame encoded (the phase is RECORDING).
 fn recording(name: &str) -> Rig {

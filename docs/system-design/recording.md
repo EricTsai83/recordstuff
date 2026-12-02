@@ -298,7 +298,7 @@ D6, Hide menu bar and Dock (Settings → Recording, after Screen, off by default
 
 ## Window recording
 
-Plan 103 (2026-11-29 to 2026-12-01) records one window instead of a display, on macOS and Windows. The design and decisions D1–D20 are in [the plan](../../plans/103-window-recording.md).
+Plan 103 (2026-11-29 to 2026-12-02) records one window instead of a display, on macOS and Windows. Its decisions D1–D20, with the amendments to D3, D4 and D20, and its evidence are in [its closure record](../verification/history-2026-12.md#plan-103-closure--2026-12-02).
 
 - **The source.** Settings version 6 keep one `source`: `{ kind: "primary" } | { kind: "display", id, label } | { kind: "window", app: { id, name }, title }` ([display.ts](../../src/shared/display.ts)). Version 5's `display` is read as the source, and an older file is reset with a `.reset-backup` kept. The app is the bundle ID on macOS and the executable's path on Windows. `display` remains as a derived view (the primary display while a window is the source) for the display-based rows.
 - **Finding the window.** Every start from idle goes through one start path ([source-start.ts](../../src/main/recording/source-start.ts)): a display starts at once; a window asks the [source resolver](../../src/main/recording/source-resolver.ts). The resolver uses this run's window by its id while it is on screen and still the remembered app's; otherwise exactly one window with the remembered app and title; none or several open the click picker (D5). A remembered window that is minimized counts as not found (D19). The shortcut cancels picking, as it cancels a countdown, and any other start meanwhile is ignored. `Recorder.startIfIdle(window)` takes the window into the session's snapshot.

@@ -29,7 +29,8 @@ These are revision- and environment-specific results, not a declaration that the
 
 ## Evidence locations
 
-- [October 2026 history](history-2026-10.md): plan closures from October 2026 onward.
+- [December 2026 history](history-2026-12.md): plan closures from December 2026 onward, beginning with [plan 103](history-2026-12.md#plan-103-closure--2026-12-02).
+- [October 2026 history](history-2026-10.md): plan closures in October 2026.
 - Release records: [1.7.0](releases/1.7.0.md).
 - `docs/verification/measurements/`: gitignored raw runs, logs, media analyses and screenshots. Links to this directory are **local evidence references**, not downloadable repository artifacts; a fresh clone will not contain them. On 2026-09-26 the maintainer had every raw run recorded until then deleted from the maintainer machine, together with the test recordings in ~/Movies/RecordStuff; links to earlier runs no longer resolve anywhere, and the curated records in this directory are what remains.
 
