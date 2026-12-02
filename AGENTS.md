@@ -31,7 +31,7 @@
 
 - When executing or updating a plan, follow [plans/README.md](plans/README.md) for order, status, and completion handling.
 - When preparing a release, follow [release automation](docs/system-design/releases.md). Pushing a version tag triggers public publication.
-- In a task's own worktree, commit on its branch as the work goes (2026-12-02, at the maintainer's suggestion): a local commit there is the task's record and its way back, and what a review reads. Do not push, open a PR, or publish unless the user requests it. Executing a plan step is such a request for that step's push and pull request, and for merging it when it is low or medium risk (see Merging below); never for a high-risk merge, a tag or a release.
+- Do not commit, push, open a PR, or publish unless the user requests it. Executing a plan step is such a request for that step's branch, commits, push and pull request, and for merging it when it is low or medium risk (see Merging below); never for a high-risk merge, a tag or a release.
 
 ## Plans, skills and delivery
 

@@ -30,12 +30,12 @@ The panel's second reviewer shares the implementer's provider, so it is an indep
 
 1. Read the requirements, the repository instructions and the starting `git status`; preserve unrelated changes.
 2. Send the briefing below before the first edit.
-3. Implement without expanding scope, in the task's own worktree, committing on its branch as the work goes. Push or open a pull request only as the request or the plan step allows.
+3. Implement without expanding scope. Commit, push or open a pull request only as the request or the plan step allows; a review does not need a commit.
 4. Run the checks the [testing policy](../../../docs/testing.md) selects.
 5. Start the review (see Review) and wait for it without editing.
 6. Show every returned finding before any review-driven change, marked as not yet validated.
 7. Validate each finding against the code. Accept only a concrete correctness, regression, security, requirement or meaningful test-coverage problem; reject style, speculation and false positives, each with its reason.
-8. Show the decisions, fix the accepted findings, rerun the checks they affect and commit the fixes.
+8. Show the decisions, fix the accepted findings and rerun the checks they affect.
 9. If the fixes are material, run one more pass with the same reviewers. Two passes at most; fixes made after the last pass are checked by the implementer, and the report says so.
 10. Send the final report.
 
@@ -69,20 +69,20 @@ When the change touches data shapes, protocol or IPC messages, stored settings o
 Start the review only after the checks pass and every known problem is fixed; do not send work whose defects are already known.
 
 1. Call `orchestrator_capabilities` once per thread and confirm the reviewer's provider and model can run. Options go in `target.options`: `reasoningEffort` for Codex, `effort` for Claude.
-2. Commit the work on the task's branch, so that `git status --porcelain` prints nothing, and keep the id `git rev-parse HEAD` prints. The commit is what the reviewers read and the way back if one of them writes.
-3. Start each reviewer with `delegate_task`: `role: "review"`, `isolation: "shared"`, and the prompt below as `task`. Start the panel's two in one message.
+2. Record the checkout's state: the output of `git rev-parse HEAD` and of `(git status --porcelain; git diff HEAD) | shasum`.
+3. Start each reviewer with `delegate_task`: `role: "review"`, `isolation: "shared"` (a worktree would leave uncommitted edits out), and the prompt below as `task`. Start the panel's two in one message.
 4. Follow each task's `next`. Do not poll, sleep or write a watcher; the result arrives on its own. Do not edit files in the checkout while a reviewer runs.
-5. When a result arrives, check that `git rev-parse HEAD` prints the same id and `git status --porcelain` still prints nothing. `delegate_task` cannot enforce read-only, so anything else means a reviewer wrote: cancel any reviewer still running with `task_cancel`, go back with `git reset --hard <id>` and `git clean -fd`, discard that pass and report it.
+5. When a result arrives, take the two readings of step 2 again. They should match: the prompt tells the reviewer to change nothing, though `delegate_task` cannot enforce it. If they differ, a reviewer wrote: cancel any reviewer still running with `task_cancel`, show the user `git status` and what changed, and discard that pass. Uncommitted work has no earlier copy to go back to, so do not guess at a repair.
 6. If a reviewer reports nothing usable (access, quota, a tool error, malformed output), start it once more only when the cause is clearly correctable; otherwise use the fallback. Cancel a reviewer no longer needed with `task_cancel`.
 7. Nothing wakes the thread for a reviewer that hangs, and a running delegate is not polled. At any wake (the panel's other result, a message from the user), a reviewer that started more than 30 minutes ago and has sent no result is cancelled with `task_cancel` and replaced by the fallback. A lone reviewer that hangs is therefore noticed only at the user's next message; say so when it happens.
 
 The reviewer has none of this conversation, so the prompt carries everything:
 
-- the scope in its first line, with the checkout's absolute path, since a delegate does not start in a task worktree (for example "Review the commits <base>..HEAD in /abs/path"), and the changed files;
+- the scope in its first line, with the checkout's absolute path, since a delegate does not start in a task worktree (for example "Review the uncommitted changes in /abs/path" or "Review the commits <base>..HEAD in /abs/path"), and the changed files;
 - the requirements and what the change is meant to do;
 - the checks already run and their results, with the instruction not to run test suites, builds or package-manager commands, since those results are authoritative;
 - pre-existing changes to ignore;
-- "Read only: do not edit, create or delete any file, and do not commit";
+- the limit, said plainly: "This is a review only. Do not edit, create, move or delete any file, and do not stage, commit, stash or check out anything. Report what you would change; do not change it";
 - the output wanted: numbered findings with severity, file and line, failure mode and fix direction, or an explicit statement that there are none; no formatting, naming, subjective style or unrelated improvements.
 
 ### Fallback
