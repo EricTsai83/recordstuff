@@ -1,13 +1,13 @@
 /*
  * The window picker (plan 103, step 3, D3): over the person's own screen, so nothing but the outline of the window
- * under the pointer and its label is drawn; the rest stays clear. Colours, type and radii are the app's (ui.css).
+ * under the pointer and its label is drawn; the rest stays clear. Colours, type and radii are the app's (ui.css). The
+ * pointer stays the ordinary arrow (2026-12-02, the maintainer's choice; a crosshair until then).
  */
 :root,
 html,
 body,
 #root {
   background: transparent;
-  cursor: crosshair;
   user-select: none;
 }
 
@@ -22,7 +22,8 @@ body,
   pointer-events: none;
 }
 
-/* The card at the window's centre: its title and app, that a click records it, and how to cancel (2026-12-02). */
+/* The card at the window's centre: its title and app, that a click records it, and how to cancel (2026-12-02), on a
+   dark, slightly see-through panel whatever the window under it or the theme. */
 .picker-card {
   position: absolute;
   display: grid;
@@ -31,9 +32,9 @@ body,
   max-width: min(22rem, calc(100% - 1rem));
   padding: 0.875rem 1.125rem;
   border-radius: var(--radius-lg);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  box-shadow: var(--shadow-lg);
+  background: var(--picker-card);
+  color: var(--picker-card-foreground);
+  box-shadow: var(--picker-card-shadow), inset 0 0 0 1px var(--picker-card-edge);
   font-size: var(--text-sm);
   line-height: 1.35;
   text-align: center;
@@ -49,12 +50,12 @@ body,
 
 .picker-card .picker-app,
 .picker-card .picker-hint {
-  color: var(--muted-foreground);
+  color: var(--picker-card-muted);
 }
 
 .picker-card .picker-click {
   margin-top: 0.25rem;
-  color: var(--recording);
+  color: var(--picker-card-accent);
   font-weight: 600;
 }
 
