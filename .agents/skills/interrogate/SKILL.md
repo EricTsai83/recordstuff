@@ -1,30 +1,30 @@
 ---
 name: interrogate
-description: "Use for \"interrogate\", \"adversarial review\", \"multi-model review\", \"challenge this\", \"stress test this code\", \"find blind spots\", or \"tear this apart\". Adversaries try to break a change or design, and only findings proven by a run survive."
+description: "Use for \"interrogate\", \"adversarial review\", \"challenge this\", \"stress test this code\", \"find blind spots\", or \"tear this apart\". Adversaries from different providers try to break a change or design, and only findings proven by a run survive."
 disable-model-invocation: true
 ---
 
 # Interrogate
 
-In Claude Code, read [the Claude Code adapter](../../pstack/claude-code.md) once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code.
-
 Adversaries try to break a change or a design. A finding survives only when a run proves it. Report the findings. Do not apply fixes.
 
 ## Frame
 
-The scope is what the user names. Otherwise it is the branch diff from its merge base with the base branch, through the working tree. State the intent with the **in-your-own-words** skill, from the user's message, the commits, and the PR description. Ask the user when the intent is unclear.
+The scope is what the user names. Otherwise it is the branch diff from its merge base with the base branch, through the working tree. Restate the intent in your own words, from the user's message, the commits and the pull request's description. Ask the user when the intent is unclear.
 
 ## Fan out
 
-Run Phase A steps 3 and 4 and Phase B of the **arena** skill, with four changes. Read the `interrogate reviewers` line in place of `arena runners`. Copy the scope's uncommitted changes into each worktree. Spawn each adversary as `generalPurpose`. In place of the arena task and rationale, give each adversary the scope, the intent, and this brief:
+Each adversary works in its own checkout, and a new worktree starts from the parent's commit without its uncommitted edits. Do not commit for this. Take a [snapshot](../implement-with-review/SKILL.md#snapshot) of the working tree, and have each adversary begin with `git checkout --detach <snapshot id>`; worktrees share the repository's objects, so the id resolves there.
 
-> Break this change. Prove each finding with a run against the real code, such as a failing test, a repro script, or command output that shows the wrong behavior. For a design or plan, run a prototype or probe the current tree. Keep repros in your own worktree. Report each finding with a title, the exact command, the output it printed, and the output the intent requires. Leave out anything you did not run. That covers style, naming, structure, and risks that need a future change to matter. No findings is a valid result.
+In T3 Code, call `orchestrator_capabilities` once per thread, then start one adversary per reachable provider in one message, each with `delegate_task`, `isolation: "worktree"`, high reasoning and its provider's reviewer from the [implement-with-review](../implement-with-review/SKILL.md#reviewers) table. With one provider, run two adversaries on different models and say so. Follow each task's `next`; do not poll. If one returns nothing, go on with the rest and note the dropout.
+
+The adversary has none of this conversation. Give it the scope, the intent and this brief:
+
+> Break this change. Prove each finding with a run against the real code, such as a failing test, a repro script, or command output that shows the wrong behavior. For a design or plan, run a prototype or probe the current tree. Keep repros in your own worktree. Report your worktree's absolute path, and each finding with a title, the exact command, the paths of its repro files, the output it printed, and the output the intent requires. Leave out anything you did not run. That covers style, naming, structure, and risks that need a future change to matter. No findings is a valid result.
 
 ## Verify
 
-Verify each finding per arena Phase F by rerunning its command. Keep a finding when the output shows the failure and the failure breaks the intent. Drop the rest. Merge findings that share a root cause.
-
-Skip arena Phases C, D, and E. Adversaries find different failures, so the verdict keeps every verified finding, not one adversary's list.
+Rerun each finding's command yourself, in the worktree of the adversary that reported it, where its repro files are. Keep a finding when the output shows the failure and the failure breaks the intent. Drop the rest. Merge findings that share a root cause. Adversaries find different failures, so the verdict keeps every verified finding, not one adversary's list. After the verdict, remove the adversaries' worktrees with `git worktree remove --force` (the repro files left in them make a plain removal refuse), unless the user wants a repro kept. Force only a worktree an adversary of this run reported as its own.
 
 ## Output
 

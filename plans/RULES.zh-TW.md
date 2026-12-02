@@ -15,23 +15,19 @@
 
 ## 規劃與交付流程
 
-2026-11-29 依維護者要求新增。何時需要寫計畫，依 [AGENTS.md](../AGENTS.md#plans-skills-and-delivery) 的規定。下表是每個階段可用的 skill；它們只是工具，AGENTS.md、[測試政策](../docs/zh-TW/testing.md)與本規則都優先於它們。
+2026-11-29 依維護者要求新增；2026-12-02 同樣依維護者要求精簡，只留 plan 103 實際用到的 skill。何時需要寫計畫，依 [AGENTS.md](../AGENTS.md#plans-skills-and-delivery) 的規定。下表的 skill 只是工具：AGENTS.md、[測試政策](../docs/zh-TW/testing.md)與本規則都優先於它們。
 
-| 階段 | Skill | 時機 |
+| 階段 | 做法 | 時機 |
 | --- | --- | --- |
-| 理解需求 | [`in-your-own-words`](../.agents/skills/in-your-own-words/SKILL.md) | 每個計畫都**必做**；維護者確認後才開始設計。 |
-|  | [`sharpen`](../.agents/skills/sharpen/SKILL.md) | 需求太廣或太模糊。 |
-|  | [`reframe`](../.agents/skills/reframe/SKILL.md) | 該領域已有現成的術語或解法。 |
-| 設計有爭議時 | [`principle-exhaust-the-design-space`](../.agents/skills/principle-exhaust-the-design-space/SKILL.md)、[prototype 流程](../.agents/pstack/playbooks/prototype.md) | 有兩個以上合理選項會改變使用者看到的東西而 App 沒有前例，或維護者與代理意見不同：在儲存庫外做 2–3 個用完即丟的原型給維護者比較。 |
-|  | [`principle-experience-first`](../.agents/skills/principle-experience-first/SKILL.md) | 任何範圍取捨。 |
-| 寫程式前定形 | [`architect`](../.agents/skills/architect/SKILL.md) | 步驟會改變資料結構、協定或 IPC 訊息、儲存的設定或模組邊界時，實作前**必做**。需要時它會自己呼叫 `arena`。 |
+| 理解需求 | 用自己的話重述維護者的目標與要解決的問題。 | 每個計畫都**必做**；維護者確認後才開始設計。 |
+| 設計有爭議時 | [prototype 流程](../.agents/pstack/playbooks/prototype.md)：在儲存庫外做 2–3 個用完即丟的原型，讓維護者比較。 | 有兩個以上合理的選項會改變使用者看到的東西，而 App 沒有先例，或維護者與代理意見不同。範圍取捨時，選使用者體驗而不是實作方便：功能少一點，每個都做完整。 |
+| 寫程式前定形 | `implement-with-review` 執行前說明中的 [Shape before code](../.agents/skills/implement-with-review/SKILL.md#shape-before-code)。 | 步驟會改變資料結構、協定或 IPC 訊息、儲存的設定或模組邊界時，實作前**必做**。 |
 |  | [`statechart`](../.agents/skills/statechart/SKILL.md) | 流程約有四個以上狀態或會互相搶先的事件（錄影生命週期、倒數、視窗被關）。找到的每條錯誤路徑都寫成測試。 |
-| 撰寫計畫 | 本資料夾的格式 | 寫明維護者的決定與日期；代理的提案標明是提案。 |
-| 實作與審查 | 實作加審查 skill，例如 [`claude-implement-with-gpt6-1-sol-review`](../.agents/skills/claude-implement-with-gpt6-1-sol-review/SKILL.md) | 每個實作步驟。 |
+| 撰寫計畫 | 本資料夾的格式。 | 寫明維護者的決定與日期；代理的提案標明是提案。 |
+| 實作與審查 | [`implement-with-review`](../.agents/skills/implement-with-review/SKILL.md) | 每個實作步驟：一個其他供應商的 reviewer；步驟屬高風險，或維護者或計畫要求 council 時，用它的兩人 panel。 |
 |  | [`interrogate`](../.agents/skills/interrogate/SKILL.md) | 碰到高風險的部分（擷取、協定、檔案生命週期）時由代理判斷執行。 |
-|  | [`council`](../.agents/skills/council/SKILL.md) | 只在維護者或計畫要求時使用；代理可以提議。 |
-| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 從 plan 103 起，每個可驗證的步驟一個 pull request，盯到 CI 通過；中低風險的 PR 由 agent 自行合併，高風險的先請維護者同意；一次只合併一個、只合併到 CI 通過的 `main` 上，合併後盯到 `main` 那次 CI 跑完（[AGENTS.md](../AGENTS.md#plans-skills-and-delivery)，2026-12-01）。 |
+| 交付 | [`file-pr`](../.agents/skills/file-pr/SKILL.md)，再 [`babysit-pr`](../.agents/skills/babysit-pr/SKILL.md) | 每個可驗證的步驟一個 pull request，盯到 CI 通過。由誰合併、何時合併，只寫在 [AGENTS.md 的 Merging 規則](../AGENTS.md#plans-skills-and-delivery)。 |
 
-沒標「必做」的 skill 只在條件成立時使用；計畫可以要求更多。使用方式是讀該 skill 的 `SKILL.md` 並照做：代理不會自動載入這些 skill，何時使用由本表決定。儲存庫自己的 skill（例如 [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md)）維持各自的觸發條件。
+沒標「必做」的列只在條件成立時適用；計畫可以要求更多。使用方式是讀該 skill 的 `SKILL.md` 並照做：`statechart` 與 `interrogate` 不會自動載入，何時使用由本表決定。儲存庫自己的 skill（例如 [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md)）維持各自的觸發條件。
 
-每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄），寫在 [PR 範本](../.github/pull_request_template.md)的各段中；PR evidence workflow 會在每個 pull request 上檢查（維護者 2026-12-01 的決定）：用了哪些 skill，上表考慮過但沒用的階段寫一句理由；最終版本上跑過的檢查，桌面或實機回合要在最後一個審查修正之後跑才算數；決定由誰合併的風險（低、中或高，附理由）；以及哪些沒有驗證。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。
+每個步驟的 pull request 都附上自己的證據（跑了哪些檢查；有桌面回合就附上該回合的紀錄），寫在 [PR 範本](../.github/pull_request_template.md)的各段中；PR evidence workflow 會在每個 pull request 上檢查（維護者 2026-12-01 的決定）：用了哪些 skill、審查找到什麼，上表條件成立卻沒用的 skill 寫一句理由；最終版本上跑過的檢查，桌面或實機回合要在最後一個審查修正之後跑才算數；決定由誰合併的風險（低、中或高，附理由）；以及哪些沒有驗證。pull request 還沒合併的步驟不算完成；下一步在合併後從 `main` 開分支，只有需要用到上一步尚未合併的內容時，才從上一步的分支開，並在 pull request 中寫明。
