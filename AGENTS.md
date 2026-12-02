@@ -13,10 +13,11 @@
 
 ## Worktrees
 
-- The main checkout is the maintainer's. An agent does not switch branches, commit or build there: each task works in its own git worktree from `origin/main`, created beside the main checkout (for example `../recordstuff-<task>`, never in `/tmp`), or the one its harness created.
+- The main checkout is the maintainer's. An agent does not switch branches, commit or build there (it only brings `main` up to date, below): each task works in its own git worktree from `origin/main`, created beside the main checkout (for example `../recordstuff-<task>`, never in `/tmp`), or the one its harness created.
 - Run `pnpm setup:worktree` in a new worktree before anything else (t3.json runs it when T3 Code creates one): it installs from the lockfile and gives the worktree its own native engine Cargo output, a copy-on-write clone of the main checkout's (seconds, no extra disk until it diverges). While `.worktree-setup/running` names a live process, wait for that setup instead of running your own install.
 - Stop only processes you started, by the pid you captured; quit RecordStuff normally. Worktrees do not separate the installed app, its settings, permissions or global shortcuts, so desktop rounds stay one at a time.
 - After the PR merges or closes, remove its worktree and local branch (`git worktree remove <path>`, `git branch -d <branch>`).
+- Keep the main checkout's `main` current (the maintainer's decision, 2026-12-02): it is the copy the maintainer builds test versions from, and the one a new session reads these instructions and the skills from. Once a merge's push run on `main` has passed, run `git pull --ff-only` there, but only when it is on `main` with no uncommitted changes to tracked files, the pull fast-forwards, and no RecordStuff built from it (its `dist/`) is running. Otherwise leave it as it is and say which condition held it back; a maintainer on another branch is never moved. When the pull changed `pnpm-lock.yaml`, say that `pnpm install` is needed there.
 
 ## Operating the app
 
