@@ -30,4 +30,12 @@ Added on 2026-11-29 at the maintainer's request; shortened on 2026-12-02, also a
 
 A row not marked required applies only when its condition holds; a plan may require more. Use a skill by reading its `SKILL.md` and following it: `statechart` and `interrogate` are not loaded automatically, so this table decides when they apply. The repository's own skills, such as [`native-acceptance`](../.agents/skills/native-acceptance/SKILL.md), keep their own triggers.
 
+### Order the steps around the desktop round
+
+Added on 2026-12-02 at the maintainer's request, after plan 103: its desktop round came last, so five steps were high risk only because that round had not run, the maintainer approved each without a result to judge by, and the round then needed three more pull requests.
+
+- **Build behind a closed entry.** Steps that build a user-visible change to recording or capture merge while no menu item, shortcut, setting or page leads a user to it. Nothing a user sees has changed yet, so such a step is not high risk for want of a desktop round, and the agent merges it under [AGENTS.md's Merging rule](../AGENTS.md#plans-skills-and-delivery) like any other; its other high-risk conditions still apply.
+- **Open the entry with the round.** The step that lets a user reach the change runs its desktop round on its own branch, on the final revision, before it merges. Its pull request carries the round's record, so whoever merges has a result to judge by.
+- **One part at a time.** A plan with several user-visible parts opens them one by one, each with a short round of its own, instead of one long round at the end: a problem is found while its part is the only thing that changed.
+
 Each step's pull request carries its own evidence (the checks it ran, and for a desktop round the record of that round), in the sections of [the PR template](../.github/pull_request_template.md), which the PR evidence workflow checks on every pull request (the maintainer's decisions, 2026-12-01): the skills used and what the review found, with a reason for a skill above whose condition held and was left out; the checks run on the final revision, where a desktop or live round counts only after the last review fix; the risk (low, medium or high, with why) that decides who merges; and what was not verified. A step whose pull request is not merged is not done; the next step branches from `main` after the merge, or from the previous step's branch only when it needs that unmerged work, which the pull request says.
