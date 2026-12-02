@@ -14,7 +14,7 @@ The scope is what the user names. Otherwise it is the branch diff from its merge
 
 ## Fan out
 
-Each adversary works in its own checkout, and a new worktree starts from the parent's commit without its uncommitted edits. Do not commit for this. Take a [snapshot](../implement-with-review/SKILL.md#snapshot) of the working tree, and have each adversary begin with `git checkout --detach <snapshot id>`; worktrees share the repository's objects, so the id resolves there.
+Each adversary works in its own checkout, and a new worktree leaves uncommitted edits out. So commit the scope on the task's branch first ([AGENTS.md](../../../AGENTS.md#task-specific-references) allows a commit in a task's own worktree), and have each adversary begin with `git checkout --detach <that commit's id>`; worktrees share the repository's objects, so the id resolves there.
 
 In T3 Code, call `orchestrator_capabilities` once per thread, then start one adversary per reachable provider in one message, each with `delegate_task`, `isolation: "worktree"`, high reasoning and its provider's reviewer from the [implement-with-review](../implement-with-review/SKILL.md#reviewers) table. With one provider, run two adversaries on different models and say so. Follow each task's `next`; do not poll. If one returns nothing, go on with the rest and note the dropout.
 
