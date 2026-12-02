@@ -11,14 +11,13 @@ body,
   user-select: none;
 }
 
-/* The window under the pointer: rounded as macOS windows are, with a soft glow (2026-12-01). */
+/* The window under the pointer: a plain red line rounded as macOS windows are (2026-12-01; its glow taken off on
+   2026-12-02 at the maintainer's request). */
 .picker-outline {
   position: absolute;
   box-sizing: border-box;
   border: 3px solid var(--recording);
   border-radius: var(--radius-lg);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--recording) 25%, transparent),
-    0 0 24px color-mix(in oklab, var(--recording) 45%, transparent);
   pointer-events: none;
 }
 

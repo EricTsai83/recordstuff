@@ -24,8 +24,8 @@ export function cardPosition(window: PickerWindow, card: { width: number; height
 
 /**
  * The picker over one display (plan 103, D3; the card since 2026-12-01): the window under the pointer outlined with
- * rounded corners and a glow, and at its centre a card with its title and app, Click to record, Esc to cancel and, for a
- * browser, the hint to drag a tab out. A click anywhere on the window picks it, the card included (2026-12-02, the
+ * rounded corners (no glow since 2026-12-02), and at its centre a card with its title and app, Click to record, Esc to
+ * cancel and, for a browser, the hint to drag a tab out. A click anywhere on the window picks it, the card included (2026-12-02, the
  * maintainer's choice after trying the card's button: the person has already chosen to pick a window, so one click is
  * enough, as macOS's own window screenshot). A click on the desktop picks nothing. Esc cancels (main also hears Esc, in
  * case this page cannot). Over the desktop, or once the pointer leaves for another display, nothing is drawn. While the
