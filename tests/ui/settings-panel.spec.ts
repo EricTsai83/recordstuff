@@ -1540,6 +1540,34 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
   await expect(picker, "S154 locked while recording").toBeDisabled();
 });
 
+
+test("S155 in a short window the Window picker's menu lies inside it, its search and Record only this app's sound in sight, only the grid scrolling (2026-12-02)", { tag: "@studio" }, async () => {
+  // Before, the menu kept its 32rem whatever room it had: opened above its button, it was cut off at the window's top.
+  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 460); });
+  await host.evaluate(h => {
+    h.state.cameraState = undefined;
+    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false,
+      list: Array.from({ length: 15 }, (_, n) => ({ id: 100 + n, pid: 600 + n, appId: "com.apple.TextEdit", app: "TextEdit", title: `Note ${n + 1}` })) } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await page.locator("#tab-studio").click();
+  await page.locator("#setting-studioWindow").click();
+  await expect(page.getByRole("radiogroup", { name: "Window" }).getByRole("radio")).toHaveCount(15);
+  const inside = () => page.locator(".studio-window-menu").evaluate(menu => {
+    const box = menu.getBoundingClientRect();
+    // The search first, the app's sound switch last.
+    const seen = (part: Element | null | undefined): boolean => {
+      const rect = part?.getBoundingClientRect();
+      return !!rect && rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom;
+    };
+    const grid = menu.querySelector(".studio-window-grid")!;
+    return { inside: box.top >= 0 && box.bottom <= innerHeight, search: seen(menu.querySelector("input[type=search]")),
+      sound: seen([...menu.querySelectorAll("[role=switch]")].at(-1)), gridScrolls: grid.scrollHeight > grid.clientHeight };
+  });
+  await expect.poll(inside, { message: "S155 inside the window, the search and the switch seen, the grid scrolling" })
+    .toEqual({ inside: true, search: true, sound: true, gridScrolls: true });
+  await host.evaluate(async h => { await h.setSize(1000, 720); });
+});
 test("S153 the Studio at any width: the toolbar's controls never laid over one another or past its edge, Record at its own width, the view named in words; the sources under the preview, one short line each, each named, never laid over one another or cut off, reached by keyboard; in either language and zoomed, and nothing moving as a recording counts down, starts and lasts (2026-10-31)", { tag: "@studio" }, async () => {
   // Two languages at eight widths, five phases at four and three zooms, each laid out and settled.
   test.setTimeout(120_000);

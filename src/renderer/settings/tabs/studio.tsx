@@ -269,7 +269,7 @@ function WindowGrid({ group, id }: { group: SettingsGroup; id: string }) {
   const shown = words ? group.choices.filter((choice) => `${choice.label} ${choice.detail ?? ""}`.toLocaleLowerCase().includes(words)) : group.choices;
   const empty = group.choices.length === 0 ? "No windows on screen. Open the window to record, then search again." : shown.length === 0 ? "No windows match." : undefined;
   return (
-    <div className="grid gap-2">
+    <div className="studio-window-pane gap-2">
       <Input id={`${id}-search`} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
         placeholder={model.text("Search windows")} aria-label={model.text("Search windows")} disabled={!group.enabled} />
       {empty ? <p className="studio-note" role="status">{model.text(empty)}</p> : (

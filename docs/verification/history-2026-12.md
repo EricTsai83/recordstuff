@@ -11,7 +11,7 @@ Plan 103 (recording one window, at the maintainer's request on 2026-11-29) close
 - **Decisions.**
   - D1: one window on macOS and Windows; tab recording, web-content cropping and a browser extension rejected.
   - D2: no window list in the tray. The idle menu has `Start recording: <source>`, `Record another window…` and `Record screen ▸`.
-  - D3: picking by click over a transparent overlay per display, with the browser hint and Esc to cancel. Amended on 2026-12-01 after the step 8 round, from rendered options: the window under the pointer has a rounded, glowing outline and a card at its centre, as macOS's own picker has; only its `Record this window` button picks.
+  - D3: picking by click over a transparent overlay per display, with the browser hint and Esc to cancel. Amended on 2026-12-01 after the step 8 round, from rendered options: the window under the pointer has a rounded, glowing outline and a card at its centre, as macOS's own picker has; only its `Record this window` button picks. Amended again on 2026-12-02, after the maintainer's own test: a click anywhere on the window picks it, the card included; the card says `Click to record` and has no button.
   - D4: the Studio's grid with search, covered windows included. Amended on 2026-12-02: three cards across in a menu 36rem wide (two, then one, in a narrower window); a list and two large columns were rejected.
   - D5: a remembered window is matched by app and title. One match is used; none or several opens picking.
   - D6: the countdown brings the window forward and puts the digit at its top-right.
@@ -75,7 +75,7 @@ Plan 103 (recording one window, at the maintainer's request on 2026-11-29) close
   - Step 6's interrogate pass ran three adversaries (Fable, Opus and the session's model). Each finding was re-run to confirm it; 11 held after removing duplicates and were fixed in #35 and #36. They included listings ending each other, a window gone during the countdown, a close right after the start, and odd sizes shrunk by a pixel.
 - **Observations from the final rounds, left for the maintainer.**
   - The Studio's grid is listed as the Studio comes into sight, by Search again and after a recording, as designed, not when its menu reopens. A window closed meanwhile stays listed, and a new one is missing until Search again.
-  - In a Studio window 684px tall, after a wide window (600×135) was chosen, the preview shrank and the Window menu opened above the source row, clipped at the window's top, with Search again and `Record only this app's sound` reachable only by scrolling.
+  - In a Studio window 684px tall, after a wide window (600×135) was chosen, the preview shrank and the Window menu opened above the source row, clipped at the window's top, with Search again and `Record only this app's sound` reachable only by scrolling. The maintainer saw it too; fixed on 2026-12-02.
 - **Not verified.**
   - On Windows hardware: the picker, the tray, the yellow border, raising a window, and a window's camera and sound.
   - macOS 13's thumbnails (`CGWindowListCreateImage`).
