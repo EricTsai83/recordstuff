@@ -9,17 +9,19 @@ Skills, in [`../skills/`](../skills):
 | Skill | Use |
 | --- | --- |
 | `file-pr` | File a short pull request that leads with the problem. |
-| `babysit-pr` | Watch a pull request through CI and review, and fix the real findings; it merges a low- or medium-risk PR once the merge gate passes, and a high-risk one only with the maintainer's approval (AGENTS.md, 2026-12-01). |
+| `babysit-pr` | Watch a pull request through CI and review, and fix the real findings. |
 | `leaving-pr-comments` | The format of comments an agent posts; `file-pr` and `babysit-pr` use it. |
-| `council` | Review by models from different providers, for high-risk changes. |
 
-Left out: `full-send` and `full-stop` (they take a change to merge without the agent's own risk judgement and merge gate, or a high-risk one without the maintainer, which this repository does not allow), `sol-loop` (the repository's own [implement-with-review skill](../skills/claude-implement-with-gpt6-1-sol-review/SKILL.md) is the review loop), `takeover` and `modernize`.
+Left out: `full-send` and `full-stop` (they take a change to merge without the agent's own risk judgement and merge gate, or a high-risk one without the maintainer, which this repository does not allow), `sol-loop` (the repository's own [implement-with-review skill](../skills/implement-with-review/SKILL.md) is the review loop), `takeover` and `modernize`.
 
-[AGENTS.md](../../AGENTS.md) and the [plan rules](../../plans/RULES.md) take precedence over anything in these skills: in particular, an agent merges only a PR it judges low or medium risk, and asks the maintainer first for a high-risk one.
+[AGENTS.md](../../AGENTS.md#plans-skills-and-delivery) and the [plan rules](../../plans/RULES.md) take precedence over anything in these skills; who merges a pull request, and when, is AGENTS.md's Merging rule.
 
 ## Local changes
 
-- `council` runs with two providers when only two are reachable (2026-11-29); this environment has Claude and Codex.
+Shortened on 2026-12-02 at the maintainer's request, to T3 Code and to what the work on plan 103 used:
+
+- `council` is removed: its review by several models in parallel through `delegate_task` is now the panel of the [implement-with-review skill](../skills/implement-with-review/SKILL.md), without its scores or its rounds without limit.
+- `babysit-pr` waits with T3 Code's `watch_pull_request` only: `scripts/pr-wait` and the rules for review bots this repository does not run (Greptile, Macroscope, CodeRabbit) are removed, and merging follows AGENTS.md instead of the skill's own rule.
 
 ## Updating
 

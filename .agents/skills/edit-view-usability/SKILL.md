@@ -25,7 +25,7 @@ Computer Use 的限制（2026-10-25 起的各輪都是如此）：游標**無法
 
 1. **桌面交接。** 說明範圍（約 10–20 分鐘；時段回合可能會匯出一次；截圖會拍到整個螢幕），請維護者回覆「好了」，收到後才開始。每一輪都重新交接；只有維護者明確說不用等回覆時才省略，並在回報中寫明。
 2. **建置與準備。** 結束正在執行的 RecordStuff（`osascript -e 'tell application id "com.ericts.record" to quit'`，等程序結束），`pnpm start:app`，再執行 **`pnpm prep:edit-view`**：它開啟本 checkout 的 bundle 的視窗，放到主螢幕以外的螢幕（沒有就留在主螢幕），最大 1060×1400，並把輸出資料夾裡最新的可剪輯錄影複製成一個沒有剪輯紀錄的新錄影；輸出一行 JSON，含視窗位置、要用的截圖指令（`screencapture -x -D <n>`）與副本名稱，填進提示。啟動 `caffeinate -d -i -t 5400`，回合結束後停止。沒有可剪輯錄影時，它會要求先錄一段（Tray 的「開始可剪輯錄影」）。
-3. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex `gpt-6.1-sol`、reasoning medium**（T3 中用 `delegate_task`，`role: "test"`，`target.options` 用 `reasoningEffort`，每一輪各自的 `clientRequestId`）。修剪、移除用「一般回合」範本；相機與音量時段用「時段回合」範本。
+3. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex、reasoning medium，不指定模型**（沿用當下設定的模型；T3 中用 `delegate_task`，不填 `target.model`，`role: "test"`，`target.options` 用 `reasoningEffort`，每一輪各自的 `clientRequestId`）。修剪、移除用「一般回合」範本；相機與音量時段用「時段回合」範本。
 4. **核對再修。** 收到報告後，把每項發現對照程式碼確認是真的問題、測試工具的限制，還是誤判；先向維護者列出全部發現，再修確認的問題。能變成腳本判定的，補進 `tests/ui/editor.spec.ts`、頁面測試或 runner，且每個新斷言都要先「暫時改壞對應的程式，確認它失敗，再改回」；不能讓它失敗的斷言不加。跑 `pnpm test:scope -- editing`。
 5. **回報。** 分開寫：每項任務第一次是否成功、找到的問題與處理方式、只靠 Computer Use 觀察的項目、交給腳本或仍未驗證的項目（拍不到的懸停提示、聽不到的聲音）。附上關鍵截圖。
 6. **清理。** 確認剪輯已全部還原或重設、「滑過預覽」關閉、剪輯畫面關閉、App 保持開著。執行 **`pnpm prep:edit-view -- --cleanup`**：把這輪準備時複製的錄影、它的匯出檔（「（已編輯）」或 "(edited)"，含編號）與剪輯紀錄移到垃圾桶，其他檔案不動。截圖拍到維護者的整個螢幕：給維護者看過後詢問是否刪除，同意就刪掉 `/tmp/rs-cu-shots/`。
