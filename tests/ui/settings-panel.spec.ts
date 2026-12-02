@@ -1503,6 +1503,16 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
   await expect(grid.getByRole("radio"), "S154 each window a card, front to back").toHaveCount(3);
   await expect(grid.getByRole("radio", { name: "Untitled window — Finder" }), "S154 an untitled window said so").toHaveCount(1);
   await expect(page.locator(".studio-window-thumb"), "S154 a card without a thumbnail keeps its room").toHaveCount(3);
+  // The menu lies wholly inside the window, wide or at its narrowest (until 2026-12-02 the popover's own width held the
+  // grid to one card).
+  const menuInside = () => page.locator(".studio-window-menu").evaluate(menu => {
+    const box = menu.getBoundingClientRect();
+    return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+  });
+  await expect.poll(menuInside, { message: "S154 the menu inside a wide window" }).toBe(true);
+  await host.evaluate(async h => { await h.setSize(380, 720); });
+  await expect.poll(menuInside, { message: "S154 the menu inside the narrowest window" }).toBe(true);
+  await host.evaluate(async h => { await h.setSize(1000, 720); });
   const search = page.getByRole("searchbox", { name: "Search windows" });
   await search.fill("text");
   await expect(grid.getByRole("radio"), "S154 the search narrows by app").toHaveCount(1);
