@@ -43,7 +43,7 @@ const windows = release.windows;
         <>
           <div class="download-action">
             <a class="btn btn-primary" href={windows.url} download={windows.name}><WindowsMark size={16} /> Download for Windows</a>
-            <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated at the button. -->
+            <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated above the button. -->
             <p class="download-warn">Not verified on Windows hardware.</p>
             <p class="download-details dim"><span>v{release.version} · {windows.architectureLabel}<span class="detail-sep"> ·</span></span> <span>.exe installer · {windows.sizeLabel}</span></p>
           </div>
@@ -88,7 +88,7 @@ const windows = release.windows;
 
 <style>
   /* The switch belongs to the panel under it: a shorter gap than on Help, where topics follow. */
-  :global(.platform-switch) { margin-bottom: 1.5rem; }
+  :global(.platform-switch) { margin-bottom: 1.25rem; }
   .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
   .verification { border-block: 1px solid var(--border); }
@@ -151,10 +151,11 @@ const windows = release.windows;
   .platform-fine { max-width: 720px; text-wrap: pretty; }
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
   .download-details { font-size: 0.85rem; line-height: 1.55; }
-  .download-warn { order: 3; flex-basis: 100%; margin-top: -0.5rem; color: var(--warn); font-size: 0.85rem; }
+  /* Read before the button, so the boundary is known before the download starts. */
+  .download-warn { order: -1; flex-basis: 100%; margin-bottom: -0.4rem; color: var(--warn); font-size: 0.9rem; }
   /* On a phone the warning comes straight after the full-width button, before the file details. */
   @media (max-width: 640px) {
-    .download-warn { order: 1; margin-top: -0.4rem; }
+    .download-warn { margin-top: 0; }
     .download-action .download-details { order: 2; margin-top: -0.4rem; }
     /* On a phone the two groups are two lines, so no line ends on a separator. */
     .download-details > span { display: block; }
