@@ -1,17 +1,15 @@
 /** The recording clock and the real editor video's media clock share one chapter timeline. */
 export function startWorkflow(root: HTMLElement): void {
-  const previous = root.querySelector<HTMLButtonElement>('[data-previous]')!;
-  const next = root.querySelector<HTMLButtonElement>('[data-next]')!;
+  const chapters = [...root.querySelectorAll<HTMLButtonElement>('[data-chapter]')];
+  const fills = chapters.map(chapter => chapter.querySelector<HTMLElement>('[data-chapter-progress]')!);
   const toggle = root.querySelector<HTMLButtonElement>('[data-toggle]')!;
-  const name = root.querySelector<HTMLElement>('[data-stage-name]')!;
-  const playbackState = root.querySelector<HTMLElement>('[data-playback-state]')!;
   const playIcon = root.querySelector<HTMLElement>('[data-play-icon]')!;
   const pauseIcon = root.querySelector<HTMLElement>('[data-pause-icon]')!;
   const panels = [...root.querySelectorAll<HTMLElement>('[data-chapter-panel]')];
-  const progressFill = root.querySelector<SVGElement>('[data-workflow-progress]')!;
   const status = root.querySelector<HTMLElement>('[data-stage-status]')!;
   const scene = root.querySelector<HTMLElement>('[data-scene-frame]')!;
   const video = root.querySelector<HTMLVideoElement>('[data-edit-video]')!;
+  const names = ['Record', 'Trim'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const bounds = root.getBoundingClientRect();
   const viewport = root.ownerDocument.defaultView;
@@ -55,36 +53,36 @@ export function startWorkflow(root: HTMLElement): void {
       else video.pause();
     }
     const time = stage === 0 ? elapsed : video.currentTime * 1000;
-    const totalProgress = ((stage === 0 ? 0 : duration) + time) / (duration + editDuration());
-    progressFill.style.strokeDashoffset = String(1 - Math.max(0, Math.min(1, totalProgress)));
-    previous.disabled = stage === 0 || pending !== null;
-    next.disabled = stage === panels.length - 1 || pending !== null;
+    const progress = stage === 0 ? [time / duration, 0] : [1, time / editDuration()];
+    fills.forEach((fill, i) => {
+      const value = `scaleX(${Math.max(0, Math.min(1, progress[i]))})`;
+      if (fill.style.transform !== value) fill.style.transform = value;
+    });
+    chapters.forEach((chapter, i) => {
+      if (i !== stage) chapter.removeAttribute('aria-current');
+      else if (chapter.getAttribute('aria-current') !== 'step') chapter.setAttribute('aria-current', 'step');
+    });
+    const busy = String(pending !== null);
+    if (root.getAttribute('aria-busy') !== busy) root.setAttribute('aria-busy', busy);
     // Let the browser interpolate transforms on its own timeline instead of seeking every animation each frame.
     const animateRecord = stage === 0 && playing && elapsed < duration;
     artwork.forEach(animation => {
       if (animateRecord && animation.playState !== 'running') animation.play();
       else if (!animateRecord && animation.playState === 'running') animation.pause();
     });
-    const message = error || `${playing ? 'Playing' : 'Paused'} · ${stage === 0 ? 'Record → Edit' : 'Edit → Record'}`;
+    const message = error || `${playing ? 'Playing' : 'Paused'} · ${names[stage]}`;
     if (status.textContent !== message) status.textContent = message;
-    const stateName = pending !== null ? 'Loading' : playing ? 'Playing' : 'Paused';
-    if (playbackState.textContent !== stateName) playbackState.textContent = stateName;
     playIcon.hidden = playing;
     pauseIcon.hidden = !playing;
-    const stageName = stage === 0 ? 'Record' : 'Edit';
-    if (name.textContent !== stageName) name.textContent = stageName;
-    const action = `${stageName} ${stateName}, ${playing ? 'pause' : 'play'} demo`;
+    const action = `${playing ? 'Pause' : 'Play'} demo`;
     if (toggle.getAttribute('aria-label') !== action) {
       toggle.setAttribute('aria-label', action);
       toggle.title = action;
-      previous.setAttribute('aria-label', 'Previous stage: Record');
-      next.setAttribute('aria-label', 'Next stage: Edit');
     }
+    root.dataset.stage = String(stage);
     root.dataset.playing = String(playing);
   };
   const choose = async (index: number): Promise<void> => {
-    // Move focus before draw disables an arrow; browsers may otherwise send it to the body during the await.
-    if (document.activeElement === previous || document.activeElement === next) toggle.focus({ preventScroll: true });
     const ticket = ++request;
     pending = index;
     draw();
@@ -112,29 +110,32 @@ export function startWorkflow(root: HTMLElement): void {
       panel.setAttribute('aria-hidden', String(i !== stage));
     });
     draw();
-    if ((document.activeElement === previous && previous.disabled) || (document.activeElement === next && next.disabled)) {
-      toggle.focus({ preventScroll: true });
-    }
   };
   const chooseManually = (index: number): void => {
     if (pending !== null || index < 0 || index >= panels.length || index === stage) return;
     void choose(index);
   };
-  previous.addEventListener('click', () => { chooseManually(stage - 1); });
-  next.addEventListener('click', () => { chooseManually(stage + 1); });
+  chapters.forEach((chapter, i) => chapter.addEventListener('click', () => { chooseManually(i); }));
   toggle.addEventListener('click', () => { paused = !paused && visible && !document.hidden; last = 0; draw(); });
-  root.querySelector('[role="group"]')!.addEventListener('keydown', event => {
+  const onChapterKey = (event: Event): void => {
     const key = (event as KeyboardEvent).key;
     let target: number | undefined;
     if (key === 'ArrowRight') target = stage + 1;
     if (key === 'ArrowLeft') target = stage - 1;
     if (key === 'Home') target = 0;
     if (key === 'End') target = panels.length - 1;
-    if (target !== undefined) { event.preventDefault(); chooseManually(target); }
-  });
+    if (target === undefined) return;
+    event.preventDefault();
+    target = Math.max(0, Math.min(panels.length - 1, target));
+    // Keyboard focus follows the chapter it asks for, as in a tab list; a pending switch ignores the request.
+    if (pending === null) chapters[target].focus();
+    chooseManually(target);
+  };
+  // The playback button was part of the old control group; it keeps the chapter keys.
+  [root.querySelector('[role="group"]')!, toggle].forEach(target => target.addEventListener('keydown', onChapterKey));
   reduced.addEventListener('change', () => { paused = reduced.matches; refreshArtwork(); last = 0; draw(); });
   video.addEventListener('ended', () => { if (stage === 1) void choose(0); });
-  // Include the controls: when the badge is visible, its state and action must remain usable.
+  // Include the chapters: while they are visible, the playback state they show must stay current.
   new IntersectionObserver(entries => { visible = entries[0].isIntersecting; last = 0; draw(); }, { threshold: 0 }).observe(root);
   document.addEventListener('visibilitychange', () => { last = 0; draw(); });
   const tick = (now: number): void => {
