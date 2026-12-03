@@ -26,7 +26,7 @@ const windows = release.windows;
         <a class="btn btn-primary" href={release.dmgUrl} download={release.fileName}>
           <AppleMark /> Download for macOS
         </a>
-        <p class="download-details dim">{[`v${release.version}`, release.architectureLabel, ".dmg", release.sizeLabel].map((part, i) => <>{i > 0 && " "}<span>{i > 0 && "· "}{part}</span></>)}</p>
+        <p class="download-details dim">{[`v${release.version}`, release.architectureLabel, ".dmg", release.sizeLabel].map((part, i, all) => <>{i > 0 && " "}<span>{part}{i < all.length - 1 && " ·"}</span></>)}</p>
       </div>
       <p class="download-help"><a class="link" href="/help#install">Installation help</a><a class="link" href="/help#update">Update instructions</a></p>
       <p class="platform-fine dim">
@@ -45,7 +45,7 @@ const windows = release.windows;
             <a class="btn btn-primary" href={windows.url} download={windows.name}><WindowsMark size={16} /> Download for Windows</a>
             <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated at the button. -->
             <p class="download-warn">Not verified on Windows hardware.</p>
-            <p class="download-details dim">{[`v${release.version}`, windows.architectureLabel, ".exe installer", windows.sizeLabel].map((part, i) => <>{i > 0 && " "}<span>{i > 0 && "· "}{part}</span></>)}</p>
+            <p class="download-details dim">{[`v${release.version}`, windows.architectureLabel, ".exe installer", windows.sizeLabel].map((part, i, all) => <>{i > 0 && " "}<span>{part}{i < all.length - 1 && " ·"}</span></>)}</p>
           </div>
           <p class="download-help"><a class="link" href="/help#windows">Installation help</a><a class="link" href="/help#windows-update">Update instructions</a></p>
           <p class="platform-fine dim">
@@ -90,7 +90,11 @@ const windows = release.windows;
   .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
   .verification { border-block: 1px solid var(--border); }
-  .verification summary { cursor: pointer; padding: 1rem 0; font-size: 1.1rem; font-weight: 500; }
+  .verification summary { position: relative; cursor: pointer; padding: 1rem 0 1rem 1.6rem; font-size: 1.1rem; font-weight: 500; list-style: none; }
+  .verification summary::-webkit-details-marker { display: none; }
+  /* A line chevron like the nav's, not the browser's filled triangle. */
+  .verification summary::before { content: ""; position: absolute; left: 0.25rem; top: 1.55rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.2s ease; }
+  .verification[open] summary::before { transform: rotate(45deg); }
   .verification summary span { display: block; font-size: 0.85rem; font-weight: 400; margin-top: 0.35rem; }
   .verification-content { padding: 1rem 0 1.5rem; }
   .head-meta {
@@ -146,7 +150,12 @@ const windows = release.windows;
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
   .download-details { font-size: 0.85rem; line-height: 1.8; }
   .download-warn { order: 3; flex-basis: 100%; margin-top: -0.5rem; color: var(--warn); font-size: 0.85rem; }
-  /* Each detail ("134.1 MB", "Apple silicon (arm64)") stays on one line with the dot before it, so a line breaks before a dot, never after one. */
+  /* On a phone the warning comes straight after the full-width button, before the file details. */
+  @media (max-width: 640px) {
+    .download-warn { order: 1; margin-top: -0.4rem; }
+    .download-action .download-details { order: 2; margin-top: -0.4rem; }
+  }
+  /* Each detail ("134.1 MB", "Apple silicon (arm64)") stays on one line with the dot after it, so no line starts with a separator. */
   .download-details span { white-space: nowrap; }
   .verify-platform { display: flex; flex-direction: column; gap: 1.5rem; }
   .verify-name { font-weight: 500; font-size: 1rem; color: var(--fg); }
@@ -167,7 +176,7 @@ const windows = release.windows;
     .download-action .btn { width: 100%; }
   }
   @media (max-width: 360px) {
-    .platform-section[data-only] { padding-inline: 1rem; }
-    .download-action .btn { padding-inline: 0.9rem; }
+    .platform-section[data-only] { padding-inline: 0.9rem; }
+    .download-action .btn { padding-inline: 0.8rem; gap: 0.5rem; font-size: 0.9rem; white-space: nowrap; }
   }
 </style>

@@ -234,7 +234,7 @@ const favicon =
   }
   .mobile-nav summary::-webkit-details-marker { display: none; }
   .mobile-nav summary { display: inline-flex; align-items: center; gap: 0.35rem; }
-  .menu-chevron { transition: transform 0.2s ease; }
+  .menu-chevron { flex: none; width: 10px; height: 10px; transition: transform 0.2s ease; }
   .mobile-nav[open] .menu-chevron { transform: rotate(180deg); }
   .mobile-nav .close-label,
   .mobile-nav[open] .menu-label { display: none; }
@@ -280,7 +280,9 @@ const favicon =
   .nav-cta:hover { background: #fff; }
   .nav-right + .nav-cta { margin-left: 0.4rem; }
   @media (max-width: 640px) {
+    .nav-inner { gap: 0.5rem; }
     .nav-cta { height: 1.85rem; padding: 0 0.8rem; font-size: 0.8rem; }
+    .mobile-nav summary { padding-inline: 0.6rem 0.25rem; min-width: 0; }
   }
   /* The narrowest phones keep the mark (the link is still named "RecordStuff home") so Download and Menu fit beside it. */
   @media (max-width: 360px) {

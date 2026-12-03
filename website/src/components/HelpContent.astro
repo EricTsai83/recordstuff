@@ -178,9 +178,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
      column is seen without swiping. */
   @media (max-width: 720px) {
     .settings-table { min-width: 0; }
-    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; overflow-wrap: break-word; hyphens: auto; }
-    .prose.help .settings-table :is(th, td):first-child { padding-left: 0; }
-    .prose.help .settings-table :is(th, td):last-child { padding-right: 0; }
+    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; overflow-wrap: break-word; }
   }
   /* On a phone each setting becomes a short stacked row (name, options, then
      "Default: …"), since three columns at that width split words. The header row
@@ -196,6 +194,9 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     .settings-table td + td { margin-top: 0.2rem; }
   }
   .settings-table th:nth-child(1) { width: 30%; }
+  /* The text lines up with the headings above: no inset on the outer columns. */
+  .prose.help .settings-table :is(th, td):first-child { padding-left: 0; }
+  .prose.help .settings-table :is(th, td):last-child { padding-right: 0; }
   .settings-table th:nth-child(2) { width: 44%; }
   .table-scroll caption {
     text-align: left;

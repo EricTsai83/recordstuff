@@ -107,8 +107,9 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   @media (max-width: 520px) {
     .cells { grid-template-columns: 1fr; row-gap: 0.7rem; }
     .cell { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
-    .cell-label { gap: 0.75rem; font-size: 0.8rem; }
-    .cell-icon { width: 1.6rem; }
+    .cell-label { gap: 0; font-size: 0.8rem; }
+    /* Same slot as the feature icons above: a 22 px icon at the start of a 1.6rem column, then 0.75rem. */
+    .cell-icon { width: 22px; height: 22px; margin-right: calc(1.6rem - 22px + 0.75rem); }
     .cell-value { font-size: 0.82rem; white-space: nowrap; text-align: right; }
   }
 </style>

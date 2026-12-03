@@ -49,6 +49,8 @@ const chapters = [
           </button>
         ))}
       </div>
+      <!-- Phones hide each chapter's sentence; this one line shows the active chapter's instead (the buttons already carry the text for assistive technology). -->
+      <p class="chapter-caption" aria-hidden="true">{chapters.map((chapter, index) => <span data-caption={index}>{chapter.copy}</span>)}</p>
       <span class="visually-hidden" data-stage-status>Playing · Record</span>
       <div class="workflow-stage">
         <div id="record-demo" role="region" data-chapter-panel aria-label="Recording demonstration" class="workflow-panel" data-active>
@@ -134,6 +136,10 @@ const chapters = [
   .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-dim); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
+  .chapter-caption { display: none; }
+  .chapter-caption span { display: none; }
+  .workflow[data-stage="0"] .chapter-caption [data-caption="0"],
+  .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { display: inline; }
   .chapter-track { position: relative; height: 2px; margin-bottom: 8px; overflow: hidden; border-radius: 2px; background: var(--border-strong); }
   .chapter-fill { position: absolute; inset: 0; background: var(--fg); transform: scaleX(0); transform-origin: left; }
   .chapter-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
@@ -153,6 +159,7 @@ const chapters = [
   .workflow-toggle::after { content: ""; position: absolute; inset: -8px; }
   @media (max-width: 640px) {
     .chapter-copy { display: none; }
+    .chapter-caption { display: block; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
     .workflow[data-stage="1"] .workflow-toggle { bottom: 8px; }
   }
