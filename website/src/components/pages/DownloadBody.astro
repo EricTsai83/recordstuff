@@ -178,8 +178,9 @@ const windows = release.windows;
     .platforms { gap: 2.75rem; }
     .platform-section { gap: 1.25rem; }
     .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
-    .verification summary { padding-left: 1.4rem; }
-    .verification summary::before { left: 0.2rem; }
+    /* On a phone the chevron moves to the row's end, so the title keeps the page's left edge. */
+    .verification summary { padding-right: 1.6rem; }
+    .verification summary::before { left: auto; right: 0.3rem; }
     .download-action .btn { width: 100%; }
   }
   @media (max-width: 360px) {
