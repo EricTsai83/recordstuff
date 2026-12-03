@@ -234,6 +234,16 @@ describe("what a drag gives (plan 100)", () => {
     }
   });
 
+  it("asks the worker once for a file however many hand-outs wait for it", async () => {
+    const file = recording("Asked.recordstuff.mp4", MIXED);
+    unread.add(file);
+    // Slow enough that the second hand-out asks while the first still waits.
+    runner.inspectDelay = 200;
+    const given = await Promise.all([sharing.handOut(file, "video"), sharing.handOut(file, "sound")]);
+    expect(given).not.toContainEqual({ file });
+    expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(1);
+  });
+
   it("never gives the original as the Video of a recording neither read could read", async () => {
     const file = recording("Broken.recordstuff.mp4", MIXED);
     unread.add(file);
