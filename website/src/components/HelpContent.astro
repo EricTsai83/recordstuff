@@ -21,21 +21,20 @@ import {
   windowsUpdateSteps,
 } from "../content/site";
 import { links, release } from "../lib/release";
+import { renderCell } from "../lib/text";
 
 const H = "h2";
 const settingsTabs = [...new Set(settings.map((row) => row.tab))];
-/** Chinese in the English copy (繁體中文) is marked as such, as FeatureGrid does. */
-const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 ---
 
-<PlatformSwitch macIds={["open-anyway", "install", "use", "camera", "edit", "update", "remove"]} windowsIds={["windows", "windows-update", "windows-remove"]} />
+<PlatformSwitch macIds={["open-anyway", "install", "use", "settings", "camera", "edit", "update", "remove"]} windowsIds={["windows", "windows-update", "windows-remove"]} />
 <div class="prose help">
-  <nav class="help-topics" aria-label="Help topics">
+  <nav class="help-topics" id="topics" aria-label="Help topics">
     <p class="topics-label">On this page</p>
-    <ul data-only="mac">
-      {[["open-anyway", "App blocked?"], ["install", "Install"], ["use", "Record"], ["camera", "Camera"], ["edit", "Edit"], ["update", "Update"], ["remove", "Remove"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
+    <ul data-only="mac" class="topics-mac">
+      {[["open-anyway", "App blocked?"], ["install", "Install"], ["use", "Record"], ["settings", "Settings"], ["camera", "Camera"], ["edit", "Edit"], ["update", "Update"], ["remove", "Remove"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
     </ul>
-    <ul data-only="windows">
+    <ul data-only="windows" class="topics-windows">
       {[["windows", "Install"], ["windows-update", "Update"], ["windows-remove", "Uninstall"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
     </ul>
   </nav>
@@ -46,7 +45,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
       <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
       <li>Scroll to <strong>Security</strong>, click <strong>Open Anyway</strong> next to RecordStuff and confirm.</li>
     </ol>
-    <p class="dim">For malware or damaged-file warnings, stop and report the issue. <a href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
+    <p class="dim plain-wrap">For malware or damaged-file warnings, stop and report the issue. <a href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
 
     <H id="install">Install</H>
     <StepList steps={installSteps} />
@@ -56,24 +55,29 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 
     <H id="use">Record</H>
     <ul>
-      <li><strong>Start:</strong> click the menu bar icon and choose <em>Start recording</em>, or press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>.</li>
-      <li><strong>One window:</strong> choose <em>Record another window…</em> and click the window (<kbd>Esc</kbd> cancels), or choose it in the Recording Studio's Window grid. It is recorded alone, covered or moved; closing it stops and saves. To record one browser tab, drag it out into its own window first.</li>
+      <li><strong>Start:</strong> click the menu bar icon and choose <em>Start recording</em>, or press <span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>.</span></li>
+      <li><strong>One window:</strong> choose <em>Record another window…</em> and click the window <span class="nowrap">(<kbd>Esc</kbd> cancels)</span>, or choose it in the Recording Studio's Window grid. It is recorded alone, covered or moved; closing it stops and saves. To record one browser tab, drag it out into its own window first.</li>
       <li><strong>Cancel or stop:</strong> the same menu or shortcut. Cancelling during the countdown saves nothing.</li>
       <li><strong>Find recordings:</strong> click the saved notification, or choose <em>Show last recording</em> or <em>Open RecordStuff</em> from the menu. RecordStuff lists your recordings, where you can play, rename, edit, reveal or delete them.</li>
     </ul>
-    <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff (<kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd>):</p>
+    <H id="settings">Settings</H>
+    <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff <span class="nowrap">(<span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd></span>):</span></p>
+    <!-- On a phone the Recording rows run long; this jumps past them to General (Shortcut, Language, Appearance…). -->
+    <p class="settings-jump"><a href="#settings-general">Jump to General settings ↓</a></p>
     {settingsTabs.map((tab) => (
-      <div class="table-scroll" role="region" aria-label={`${tab} settings`} tabindex="0">
-        <table class="settings-table">
+      <div class="table-scroll" id={`settings-${tab.toLowerCase()}`} role="region" aria-label={`${tab} settings`} tabindex="0">
+        <table class="settings-table" role="table">
           <caption>{tab}</caption>
-          <thead><tr><th>Setting</th><th>Options</th><th>Default</th></tr></thead>
-          <tbody>
-            {settings.filter((row) => row.tab === tab).map((row) => (<tr><td>{row.setting}</td><td>{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td>{row.fallback}</td></tr>))}
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting</th><th role="columnheader">Options</th><th role="columnheader">Default</th></tr></thead>
+          <tbody role="rowgroup">
+            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><th role="rowheader" scope="row">{row.setting}</th><td role="cell" set:html={renderCell(row.options)} /><td role="cell" data-label="Default" set:html={renderCell(row.fallback)} /></tr>))}
           </tbody>
         </table>
       </div>
     ))}
     <p>While recording, only Icon click, Language and Appearance can change, and Input device while Microphone is on.</p>
+
+    <p class="back-to-topics"><a href="#topics">Back to topics ↑</a></p>
 
     <H id="camera">Camera</H>
     <p>RecordStuff can draw your camera into the recording as a bubble. It is part of the video only: nothing is shown on your screen, so it never covers or catches clicks meant for the app you record.</p>
@@ -90,9 +94,9 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     <H id="edit">Edit</H>
     <p>Cut out what you don't need. The recording itself is never changed.</p>
     <ul>
-      <li><strong>Cut:</strong> in RecordStuff's Recordings, open a recording's menu and choose <em>Edit…</em>. Remove parts at the start, the end or anywhere between.</li>
-      <li><strong>Export:</strong> <em>Export</em> saves what is kept as a new file beside it, such as <code>Talk (edited).mp4</code>. The edit is remembered, so it reopens where you left it.</li>
-      <li><strong>Editable recordings:</strong> turn on <em>Editable recordings</em> in Recording settings, or choose <em>Start editable recording</em> from the menu bar menu for one recording. The camera and each sound stay apart, so in Edit… you can still move the camera and set the volumes. Files are about twice as large, and other apps play only the screen with system audio until you export.</li>
+      <li><strong>Cut:</strong> in RecordStuff's Recordings, open a recording's menu and choose <em>Edit…</em> to remove parts at the start, the end or anywhere between.</li>
+      <li><strong>Save a copy:</strong> <em>Save as…</em> saves what is kept as a new video in the recording's folder, or one you choose, such as <code>Talk (edited).mp4</code>. The edit is remembered, so it reopens where you left it.</li>
+      <li><strong>Editable recordings:</strong> turn on <em>Editable recordings</em> in Recording settings, or choose <em>Start editable recording</em> from the menu bar menu for one recording. The camera and each sound stay apart, so in Edit… you can still move the camera and set the volumes. Files are about twice as large, and other apps play only the screen with system audio until you save an edited copy.</li>
     </ul>
 
     <H id="update">Update</H>
@@ -133,15 +137,50 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
       </table>
     </div>
   </div>
+  <p class="back-to-topics"><a href="#topics">Back to topics ↑</a></p>
   <p class="dim">This guide is also on GitHub in <a href={links.installGuide} target="_blank" rel="noopener noreferrer">English</a> and <a href={links.installGuideZh} hreflang="zh-Hant" lang="zh-Hant" target="_blank" rel="noopener noreferrer">繁體中文</a>.</p>
 </div>
 
 <style>
-  .help-topics { margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
+  .back-to-topics { font-size: 0.9rem; }
+  .prose .plain-wrap { text-wrap: wrap; }
+  .settings-jump { display: none; font-size: 0.9rem; }
+  @media (max-width: 480px) { .settings-jump { display: block; } }
+  .table-scroll { scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px); }
+  .help-topics { scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
-  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding: 0; margin: 0; list-style: none; }
+  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }
-  .help-topics a { display: inline-flex; padding: 0.4rem 0; }
+  /* Topics as chips rather than a row of underlines: one tap target each, read as navigation, not prose. */
+  .help-topics a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.25rem;
+    padding: 0 0.62rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--fg);
+    font-size: 0.84rem;
+    text-decoration: none;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  /* Below the width where all eight macOS chips fit on one row, they sit on an even grid (two rows of four, then rows of
+     two), and the three Windows chips on one row of three, so no chip is left alone on a line. */
+  @media (max-width: 820px) {
+    :where(.help-topics) ul { display: grid; gap: 0.4rem; }
+    .topics-mac { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .topics-windows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .help-topics a { min-height: 2.5rem; padding: 0 0.5rem; justify-content: center; width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .topics-mac { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .help-topics a { padding: 0 0.3rem; font-size: 0.8rem; min-height: 2.45rem; }
+  }
+  @media (max-width: 369px) {
+    .topics-mac { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {
     overflow-x: auto;
     margin: 1rem 0 1.5rem;
@@ -153,13 +192,39 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
   .settings-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 36rem;
   }
-  .settings-table th:nth-child(1) { width: 30%; }
-  .settings-table th:nth-child(2) { width: 44%; }
+  /* Each setting's name heads its row, in body weight like the cells beside it. */
+  .prose.help .settings-table tbody th { font-weight: 500; color: var(--fg); }
+  /* The column labels are quieter than the setting names under them, so the header does not read as one more row. */
+  .prose.help .settings-table thead th { font-weight: 400; font-size: 0.85rem; color: var(--fg-muted); }
+  /* Whenever the reading column is narrower than the tables' 36rem, they fit it
+     and wrap at word boundaries (hyphenating only long words), so the Default
+     column is seen without swiping. */
+  /* The columns wrap at word boundaries at every width (and any text size), so the Default column never needs a sideways swipe. */
+  .prose.help .settings-table :is(th, td) { overflow-wrap: break-word; }
+  @media (max-width: 720px) {
+    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; }
+  }
+  /* On a phone each setting becomes a short stacked row (name, options, then
+     "Default: …"), since three columns at that width split words. The header row
+     stays for assistive technology; the roles below keep the table semantics that
+     display changes can drop. */
+  @media (max-width: 480px) {
+    .settings-table, .settings-table tbody, .settings-table tr, .settings-table td, .settings-table tbody th { display: block; }
+    .settings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .settings-table tr { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+    .prose.help .settings-table :is(td, tbody th) { padding: 0; border: 0; hyphens: manual; }
+    .prose.help .settings-table tbody th { color: var(--fg); font-weight: 500; }
+    .settings-table td[data-label]::before { content: attr(data-label) ": "; color: var(--fg-dim); font-size: 0.85em; }
+    .settings-table tbody th + td, .settings-table td + td { margin-top: 0.2rem; }
+  }
+  .settings-table thead th:nth-child(1) { width: 26%; }
+  .settings-table thead th:nth-child(2) { width: 50%; }
+  /* Each group heading is the brightest thing in its table, with more space above it than between rows. */
   .table-scroll caption {
     text-align: left;
     font-weight: 600;
-    padding-bottom: 0.5rem;
+    color: var(--fg);
+    padding: 0.75rem 0 0.5rem;
   }
 </style>

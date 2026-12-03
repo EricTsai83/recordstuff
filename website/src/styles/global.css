@@ -92,9 +92,33 @@ pre {
   font-family: var(--font-mono);
 }
 
+/* Balanced lines; a word wider than the column (RecordStuff at large text sizes) may still break rather than overflow. */
+h1, h2 { text-wrap: balance; overflow-wrap: break-word; }
+
+/* Keycaps use the system face, whose ⇧ ⌥ ⌘ match its digits in size (the mono face has no such glyphs and fell
+   back to a smaller one), and share one minimum width so a row of caps reads evenly. */
+/* A chord (⇧⌘1) never splits across lines. */
+.keys,
+.nowrap {
+  white-space: nowrap;
+}
+
+/* A keycap right after an opening bracket sits against it: "(Esc cancels)", "(⌥⌘,)". */
+.nowrap > kbd:first-child,
+.nowrap > .keys:first-child > kbd:first-child {
+  margin-inline: 1px;
+}
+
 kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-inline: 3px;
+  /* Tight enough that a line holding a keycap is no taller than its neighbours. */
+  line-height: 1.15;
+  text-align: center;
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans);
   font-size: 0.85em;
-  padding: 0.1em 0.45em;
+  padding: 0.06em 0.45em;
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 6px;
@@ -139,10 +163,15 @@ kbd {
 
 /* Buttons */
 
+/* A label wider than its button (enlarged text on a narrow phone) wraps inside the pill, centred, beside a fixed icon;
+   the button never drops below a 44 px touch target at any text size. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 44px;
+  text-align: center;
+  line-height: 1.25;
   gap: 0.6rem;
   font-weight: 500;
   border-radius: 999px;
@@ -184,6 +213,7 @@ kbd {
   flex-shrink: 0;
 }
 
+
 /* Text links */
 
 .link {
@@ -208,7 +238,7 @@ kbd {
 
 .prose h2 {
   color: var(--fg);
-  scroll-margin-top: calc(var(--nav-h) + 16px);
+  scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px);
 }
 
 .prose ol,
@@ -230,6 +260,10 @@ kbd {
 .prose strong {
   color: var(--fg);
   font-weight: 500;
+}
+
+.prose td code {
+  white-space: normal;
 }
 
 .prose table {
@@ -256,6 +290,8 @@ kbd {
      base size they push the retained-data table past a phone's width. */
   overflow-wrap: anywhere;
   color: var(--fg);
+  /* A short file name stays one chip; paths in table cells may still wrap anywhere. */
+  white-space: nowrap;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);
   padding: 0.1em 0.4em;
@@ -349,18 +385,20 @@ kbd {
 .skip-link {
   position: absolute;
   left: 16px;
-  top: -48px;
+  top: 0;
   z-index: 10000;
   background: var(--fg);
   color: var(--bg);
   padding: 0.5rem 0.9rem;
   border-radius: 999px;
   font-weight: 500;
-  transition: top 0.2s ease;
+  /* Hidden by its own height plus a margin, so it stays hidden at any text size. */
+  transform: translateY(calc(-100% - 12px));
+  transition: transform 0.2s ease;
 }
 
 .skip-link:focus {
-  top: 12px;
+  transform: translateY(12px);
 }
 
 @media (max-width: 640px) {

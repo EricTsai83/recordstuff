@@ -19,7 +19,7 @@ const { id, title } = Astro.props;
 <style>
   .section {
     padding: var(--section-y) 0;
-    scroll-margin-top: var(--nav-h);
+    scroll-margin-top: var(--nav-live, var(--nav-h));
   }
   .section-head {
     display: flex;

@@ -101,13 +101,15 @@ const favicon =
             <span class="nav-brand-name">{SITE_NAME}</span>
           </a>
           <div class="nav-right">
-            {nav.map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
-            <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub</a>
+            {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
+            <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub ↗</a>
           </div>
+          <!-- The one call to action in the bar, at every width: the download page, where the platform is chosen. -->
+          <a class="nav-cta" href="/download" aria-current={currentPath === "/download" ? "page" : undefined}>Download</a>
           <details class="mobile-nav">
-            <summary><span class="menu-label">Menu</span><span class="close-label">Close</span></summary>
+            <summary><svg class="menu-icon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg><svg class="menu-icon menu-icon--close" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg><span class="menu-label">Menu</span><span class="close-label">Close</span><svg class="menu-chevron" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
             <div class="mobile-nav-links">
-              {nav.map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
+              {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
               <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </details>
@@ -131,8 +133,12 @@ const favicon =
       </footer>
     </div>
     <script>
-      const nav = document.querySelector(".nav");
+      const nav = document.querySelector<HTMLElement>(".nav");
       const onScroll = () => nav?.classList.toggle("is-scrolled", window.scrollY > 12);
+      // Jump links clear the header at its rendered height, which grows when it wraps with enlarged text.
+      if (nav && "ResizeObserver" in window) {
+        new ResizeObserver(() => document.documentElement.style.setProperty("--nav-live", `${nav.offsetHeight}px`)).observe(nav);
+      }
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
       const mobileMenu = document.querySelector<HTMLDetailsElement>(".mobile-nav");
@@ -197,16 +203,17 @@ const favicon =
     -webkit-backdrop-filter: blur(14px);
     transition: border-color 0.3s ease, background 0.3s ease;
   }
+  /* Solid once scrolled, so large headings never show through the bar as a clipped second line. */
   .nav.is-scrolled {
     border-bottom-color: var(--border);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    background: var(--bg);
   }
   .nav-inner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 1rem;
   }
+  .nav-brand { margin-right: auto; }
   .nav-brand {
     flex-shrink: 0;
     display: inline-flex;
@@ -231,6 +238,9 @@ const favicon =
     text-decoration: none;
   }
   .mobile-nav summary::-webkit-details-marker { display: none; }
+  .mobile-nav summary { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .menu-chevron { flex: none; width: 10px; height: 10px; transition: transform 0.2s ease; }
+  .mobile-nav[open] .menu-chevron { transform: rotate(180deg); }
   .mobile-nav .close-label,
   .mobile-nav[open] .menu-label { display: none; }
   .mobile-nav[open] .close-label { display: inline; }
@@ -240,7 +250,8 @@ const favicon =
     z-index: 1;
     right: 0;
     top: calc(100% + 0.5rem);
-    min-width: 11rem;
+    min-width: min(11rem, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
     padding: 0.5rem;
     border: 1px solid var(--border);
     border-radius: 0.75rem;
@@ -259,6 +270,67 @@ const favicon =
   .nav-link:hover,
   .nav-link[aria-current="page"] {
     color: var(--fg);
+  }
+  /* The current page also gets a short centred bar under it, so it differs from a hovered link. */
+  .nav-link[aria-current="page"] { position: relative; }
+  .nav-link[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 14px;
+    height: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+    transform: translateX(-50%);
+  }
+  .mobile-nav-links .nav-link[aria-current="page"]::after { left: 0.75rem; bottom: 0.35rem; transform: none; }
+  .nav-cta {
+    display: inline-flex;
+    align-items: center;
+    height: 2rem;
+    padding: 0 0.9rem;
+    border-radius: 999px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: background 0.2s ease;
+  }
+  .nav-cta:hover { background: #fff; }
+  .nav-right + .nav-cta { margin-left: 0.4rem; }
+  @media (max-width: 640px) {
+    /* With enlarged text the bar may take a second row rather than squeeze or overflow. */
+    .nav { height: auto; min-height: var(--nav-h); }
+    /* A wrapped second row keeps Download and Menu at the right edge, where the menu button is expected. */
+    .nav-inner { gap: 0.25rem 0.5rem; flex-wrap: wrap; justify-content: flex-end; padding-block: 0.15rem; }
+    .nav-brand { min-height: 44px; }
+    .nav-cta { position: relative; height: 1.85rem; padding: 0 0.8rem; font-size: 0.8rem; }
+    /* A 44 px tall touch target around the compact pill. */
+    .nav-cta::after { content: ""; position: absolute; inset: -6px -2px; }
+    .mobile-nav summary { padding-inline: 0.6rem 0.25rem; min-width: 0; }
+  }
+  .menu-icon { display: none; }
+  /* The narrowest phones keep the name (the headline does not say it), a little smaller. */
+  @media (max-width: 360px) {
+    .nav-brand { gap: 0.45rem; }
+    .nav-brand-name { font-size: 0.85rem; }
+    .nav-cta { padding: 0 0.65rem; }
+  }
+  /* Phones: Menu is one icon at every width (hamburger, a close mark while open); its label stays for assistive technology. */
+  @media (max-width: 640px) {
+    .menu-icon { display: block; }
+    .mobile-nav[open] .menu-icon:not(.menu-icon--close),
+    .mobile-nav:not([open]) .menu-icon--close { display: none; }
+    .mobile-nav :is(.menu-label, .close-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .mobile-nav .menu-chevron { display: none; }
+    .mobile-nav summary { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: 0.4rem; }
+  }
+  /* On the download page itself the pill turns to an outline: it names where you are instead of asking you to go. */
+  .nav-cta[aria-current="page"] {
+    background: transparent;
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .footer {
     border-top: 1px solid var(--border);

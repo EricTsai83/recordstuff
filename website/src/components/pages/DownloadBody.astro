@@ -10,12 +10,12 @@ import { links, release } from "../../lib/release";
 const windows = release.windows;
 ---
 
-<TextPage title="Download RecordStuff" description={`Version ${release.version}, released ${release.publishedLabel}.`}>
+<TextPage title="Download RecordStuff" description={`Version ${release.version}, released ${release.publishedLabel.replace(/ /g, "\u00a0")}.`}>
   <p slot="meta" class="head-meta">
     <a class="link" href={release.notesUrl} target="_blank" rel="noopener noreferrer">v{release.version} release notes ↗</a>
   </p>
 
-  <PlatformSwitch macIds={["macos-title"]} windowsIds={["windows-title"]} />
+  <PlatformSwitch macIds={["macos-title"]} windowsIds={["windows-title"]} tight />
   <div class="platforms">
     <section class="platform-section" aria-labelledby="macos-title" data-only="mac">
       <div class="platform-header">
@@ -26,7 +26,7 @@ const windows = release.windows;
         <a class="btn btn-primary" href={release.dmgUrl} download={release.fileName}>
           <AppleMark /> Download for macOS
         </a>
-        <p class="download-details dim">v{release.version} · {release.architectureLabel} · .dmg · {release.sizeLabel}</p>
+        <p class="download-details dim"><span>v{release.version} · <span class="detail-key">Apple silicon only</span><span class="detail-sep"> ·</span></span> <span>.dmg · {release.sizeLabel}</span></p>
       </div>
       <p class="download-help"><a class="link" href="/help#install">Installation help</a><a class="link" href="/help#update">Update instructions</a></p>
       <p class="platform-fine dim">
@@ -42,8 +42,10 @@ const windows = release.windows;
       {windows ? (
         <>
           <div class="download-action">
-            <a class="btn btn-primary" href={windows.url} download={windows.name}><WindowsMark size={16} /> Download for Windows</a>
-            <p class="download-details dim">v{release.version} · {windows.architectureLabel} · .exe installer · {windows.sizeLabel}</p>
+            <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated before the button, which it also describes. -->
+            <p class="download-warn" id="windows-warn">x64 PCs only. Not verified on Windows hardware.</p>
+            <a class="btn btn-primary" href={windows.url} download={windows.name} aria-describedby="windows-warn"><WindowsMark size={16} /> Download for Windows</a>
+            <p class="download-details dim"><span>v{release.version} · {windows.architectureLabel}<span class="detail-sep"> ·</span></span> <span>.exe installer · {windows.sizeLabel}</span></p>
           </div>
           <p class="download-help"><a class="link" href="/help#windows">Installation help</a><a class="link" href="/help#windows-update">Update instructions</a></p>
           <p class="platform-fine dim">
@@ -85,10 +87,17 @@ const windows = release.windows;
 </TextPage>
 
 <style>
-  .download-help { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; font-size: 0.9rem; }
+  .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
-  .verification { border-block: 1px solid var(--border); }
-  .verification summary { cursor: pointer; padding: 1rem 0; font-size: 1.1rem; font-weight: 500; }
+  /* One divider pattern below the panel: a rule above each section, none under its heading. */
+  .verification { border-top: 1px solid var(--border); }
+  /* The same size and left edge as "Older versions", with the chevron at the row's end at every width. */
+  .verification summary { position: relative; cursor: pointer; padding: 1rem 1.6rem 1rem 0; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.01em; list-style: none; }
+  .verification summary::-webkit-details-marker { display: none; }
+  /* A line chevron like the nav's, not the browser's filled triangle. */
+  .verification summary::before { content: ""; position: absolute; right: 0.3rem; top: 1.75rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.2s ease; }
+  /* Down while closed (it opens in place), up once open. */
+  .verification[open] summary::before { transform: translateY(0.2rem) rotate(225deg); }
   .verification summary span { display: block; font-size: 0.85rem; font-weight: 400; margin-top: 0.35rem; }
   .verification-content { padding: 1rem 0 1.5rem; }
   .head-meta {
@@ -105,6 +114,20 @@ const windows = release.windows;
     flex-direction: column;
     gap: 1.5rem;
   }
+  /* The download itself is the page's focus: one panel holding the button, its
+     file details, the help links and the fine print, set apart from the
+     verification and older-versions sections below. */
+  .platform-section[data-only] {
+    gap: 1.25rem;
+    padding: 1.75rem 1.75rem 1.6rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: radial-gradient(130% 140% at 0% 0%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012) 55%);
+  }
+  .platform-section[data-only] .platform-fine {
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--border);
+  }
   .platform-header {
     display: flex;
     align-items: baseline;
@@ -114,21 +137,44 @@ const windows = release.windows;
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
   }
+  section:has(> .platform-header #older-title) { margin-top: -3.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  @media (max-width: 640px) { section:has(> .platform-header #older-title) { margin-top: -2.75rem; } }
+  section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
+  /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
+  /* Plain text, not a row: a smaller heading and no closing rule, so only the real disclosure above looks clickable. */
+  section:has(> .platform-header #older-title) { gap: 0.3rem; padding-bottom: 0; }
+  section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
+  section:has(> .platform-header #older-title) .platform-name { font-size: 1.05rem; }
   .platform-name {
     font-weight: 500;
     font-size: 1.35rem;
     letter-spacing: -0.01em;
     /* The home page links to these headings; clear the sticky nav as .prose h2 does. */
-    scroll-margin-top: calc(var(--nav-h) + 16px);
+    scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px);
   }
   .platform-note,
   .platform-fine {
     font-size: 0.9rem;
-    line-height: 1.8;
+    line-height: 1.65;
   }
-  .platform-fine { max-width: 720px; }
+  .platform-fine { max-width: 720px; text-wrap: pretty; }
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
-  .download-details { font-size: 0.85rem; line-height: 1.8; }
+  .download-details { font-size: 0.85rem; line-height: 1.55; }
+  /* Read before the button, so the boundary is known before the download starts. */
+  .download-warn { flex-basis: 100%; margin-bottom: -0.4rem; color: var(--warn); font-size: 0.9rem; }
+  /* On a phone the warning comes straight after the full-width button, before the file details. */
+  /* Stacked (full-width button, details on two lines) wherever the panel is too narrow for button and details side by side. */
+  @media (max-width: 760px) {
+    .download-warn { margin-top: 0; }
+    .download-action .download-details { order: 2; margin-top: -0.4rem; }
+    /* On a phone the two groups are two lines, so no line ends on a separator. */
+    .download-details > span { display: block; }
+    .download-details .detail-sep { display: none; }
+  }
+  /* Two whole groups, version with architecture and file type with size, so a line breaks only between them, after a dot. */
+  .download-details span { white-space: nowrap; }
+  /* The one detail that decides whether this Mac can run it reads at the help links' brightness. */
+  .download-details .detail-key { color: var(--fg-muted); }
   .verify-platform { display: flex; flex-direction: column; gap: 1.5rem; }
   .verify-name { font-weight: 500; font-size: 1rem; color: var(--fg); }
   /* With the switch, the chosen platform is already named above: drop the per-platform names. */
@@ -144,5 +190,13 @@ const windows = release.windows;
   @media (max-width: 640px) {
     .platforms { gap: 2.75rem; }
     .platform-section { gap: 1.25rem; }
+    .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
+  }
+  @media (max-width: 760px) {
+    .download-action .btn { width: 100%; }
+  }
+  @media (max-width: 360px) {
+    .platform-section[data-only] { padding-inline: 0.9rem; }
+    .download-action .btn { padding-inline: 0.8rem; gap: 0.5rem; font-size: 0.9rem; }
   }
 </style>

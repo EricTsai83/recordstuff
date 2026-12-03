@@ -7,7 +7,7 @@ const cells = [
   { label: "Frame rate", value: "30 or 60 fps", icon: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>` },
   { label: "Audio", value: "256 kbps target", icon: `<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>` },
 ];
-const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."];
+const checks = ["Free and MIT licensed.", "Verified on macOS\u00a026, Apple\u00a0silicon."];
 ---
 
 <section class="specs container" aria-labelledby="specs-title" data-reveal>
@@ -26,53 +26,50 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   </ul>
   <ul class="checks">
     {checks.map((c) => (
-      <li><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ok)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4 4L19 7"/></svg><span>{c}</span></li>
+      <li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--fg-muted)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4 4L19 7"/></svg><span>{c}</span></li>
     ))}
   </ul>
 </section>
 
 <style>
   .specs {
-    padding-block: var(--section-y);
+    padding-block: calc(var(--section-y) * 0.8) calc(var(--section-y) * 0.7);
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 2.5rem;
   }
   .section-title {
-    margin-bottom: calc(var(--section-head-gap) - 2rem);
+    margin-bottom: -0.5rem;
     font-size: clamp(1.6rem, 3vw, 2.2rem);
     line-height: 1.15;
   }
+  /* The values sit on the features' own four columns, in one quiet panel, so
+     the section reads as one block: what it does above, what it makes below. */
   .cells {
     list-style: none;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    overflow: hidden;
+    column-gap: 2rem;
+    padding: 1.1rem 0;
+    border-block: 1px solid var(--border);
   }
   .cell {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.4rem;
-    padding: 1.15rem 1rem;
-    border-right: 1px solid var(--border-strong);
+    gap: 0.35rem;
     min-width: 0;
-  }
-  .cell:last-child {
-    border-right: 0;
   }
   .cell-icon {
     flex-shrink: 0;
-    color: var(--fg);
+    color: var(--fg-muted);
   }
   .cell-label {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.72rem;
-    color: var(--fg-dim);
+    font-size: 0.78rem;
+    color: var(--fg-muted);
   }
   .cell-value {
     font-size: 0.9rem;
@@ -80,35 +77,54 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     color: var(--fg);
     white-space: nowrap;
   }
+  /* The checks sit on the same four columns as the features and specs. */
   .checks {
     list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem 1.75rem;
-    padding-top: 1.5rem;
-    border-top: 1px dashed var(--border-strong);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.6rem 2rem;
+    margin-top: -1rem;
     font-size: 0.85rem;
-    color: var(--fg-muted);
+    color: #c8c8c4;
   }
   .checks li {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
   }
+  /* The tick centres on the first line, also when an item wraps to two. */
+  .checks svg { margin-top: calc((1.5em - 18px) / 2); }
+  /* Each check takes two of the four columns, so the pair spans the row as the features above do. */
+  .checks li { grid-column: span 2; }
   @media (max-width: 900px) {
-    .cells {
+    .checks li { grid-column: auto; }
+  }
+  @media (max-width: 900px) {
+    .cells, .checks {
       grid-template-columns: 1fr 1fr;
     }
-    .cell:nth-child(2n) {
-      border-right: 0;
-    }
-    .cell:nth-child(-n + 2) {
-      border-bottom: 1px solid var(--border-strong);
-    }
+    .cells { row-gap: 1.1rem; }
   }
   @media (max-width: 640px) {
     .cell-value {
       white-space: normal;
     }
+  }
+  /* On a phone each value is one row: icon and label on the left, under the
+     feature icons and titles above, and the value on the right. */
+  @media (max-width: 520px) {
+    .specs { gap: 1.6rem; padding-top: var(--section-y); }
+    .cells, .checks { grid-template-columns: 1fr; }
+    .cells { row-gap: 0.7rem; }
+    /* The checks share the features' and specs' icon slot, so all three groups have one left edge. */
+    .checks { margin-top: -0.4rem; }
+    .checks li { gap: 0; }
+    .checks svg { width: 18px; margin-left: 2px; margin-right: calc(1.6rem - 20px + 0.75rem); flex: none; }
+    /* Label left, value right; with enlarged text the row wraps and the value moves under its label. */
+    .cell { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2rem 1rem; }
+    .cell-label { gap: 0; font-size: 0.8rem; }
+    /* Same slot as the feature icons above: a 22 px icon at the start of a 1.6rem column, then 0.75rem. */
+    .cell-icon { width: 22px; height: 22px; margin-right: calc(1.6rem - 22px + 0.75rem); }
+    .cell-value { margin-left: auto; font-size: 0.82rem; text-align: right; }
   }
 </style>

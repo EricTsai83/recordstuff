@@ -11,7 +11,7 @@ import { release } from "../../lib/release";
 const windows = release.windows;
 const chapters = [
   { title: "Record", copy: "Click the menu bar icon and start recording.", panel: "record-demo" },
-  { title: "Trim", copy: "Remove a section, then save an edited copy.", panel: "edit-demo" },
+  { title: "Trim", copy: "Select a section, choose Remove, then save an edited copy.", panel: "edit-demo" },
 ];
 ---
 
@@ -19,12 +19,15 @@ const chapters = [
   <div class="container hero-inner">
     <div class="hero-heading">
     <h1 class="hero-title display">{hero.title.split(". ").map((phrase, index, phrases) => <><span>{phrase}{index < phrases.length - 1 ? "." : ""}</span>{index < phrases.length - 1 ? " " : ""}</>)}</h1>
+    <p class="hero-lede" data-download-os="mac">{hero.lede}</p>
+    {windows && <p class="hero-lede" data-download-os="windows" hidden>{hero.ledeWindows}</p>}
     </div>
     <div class="hero-actions">
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
-      {windows && <a class="btn btn-primary btn-lg" href={windows.url} data-download-os="windows" hidden><WindowsMark size={16} /><span>{hero.windowsCta}</span></a>}
-      <p class="hero-meta dim" data-download-os="mac">v{release.version} · Apple silicon{windows && <> · <a href="/download#windows-title">Windows</a></>}</p>
-      {windows && <p class="hero-meta dim" data-download-os="windows" hidden>v{release.version} · {windows.architectureLabel} · <a href="/download#windows-title">{hero.windowsNote}</a> · <a href="/download#macos-title">macOS</a></p>}
+      {windows && <p class="hero-warn" id="hero-windows-warn" data-download-os="windows" hidden><a href="/download#windows-title">x64 only · not verified on Windows hardware</a></p>}
+      {windows && <a class="btn btn-primary btn-lg" href={windows.url} data-download-os="windows" aria-describedby="hero-windows-warn" hidden><WindowsMark size={16} /><span>{hero.windowsCta}</span></a>}
+      <p class="hero-meta dim" data-download-os="mac"><span>v{release.version} ·</span> <span class="meta-key">Apple silicon only{windows && " ·"}</span>{windows && <> <a href="/download#windows-title">Windows</a></>}</p>
+      {windows && <p class="hero-meta dim" data-download-os="windows" hidden><span>v{release.version} · {windows.architectureLabel} ·</span> <a href="/download#macos-title">macOS</a></p>}
     </div>
     <!-- Inline so it runs while the page is parsed, before the hero paints: a Windows visitor never sees the macOS
          button first. Without scripting, on any other system or for a release without the installer, macOS stays.
@@ -34,6 +37,8 @@ const chapters = [
         const system = navigator.userAgentData?.platform || navigator.userAgent;
         if (!/Windows/i.test(system) || !document.querySelector('[data-download-os="windows"]')) return;
         document.querySelectorAll("[data-download-os]").forEach((el) => { el.hidden = el.dataset.downloadOs !== "windows"; });
+        // Read by CSS further down the page, which this early script cannot reach: the walkthrough's caption names macOS.
+        document.documentElement.dataset.visitorOs = "windows";
       })();
     </script>
     <div class="workflow" data-workflow data-stage="0">
@@ -47,12 +52,14 @@ const chapters = [
           </button>
         ))}
       </div>
+      <!-- Phones hide each chapter's sentence; this one line shows the active chapter's instead (the buttons already carry the text for assistive technology). -->
+      <p class="chapter-caption" aria-hidden="true">{chapters.map((chapter, index) => <span data-caption={index}>{chapter.copy}<span class="scene-note-os"> Shown on macOS.</span></span>)}</p>
       <span class="visually-hidden" data-stage-status>Playing · Record</span>
       <div class="workflow-stage">
         <div id="record-demo" role="region" data-chapter-panel aria-label="Recording demonstration" class="workflow-panel" data-active>
     <div class="hero-scene">
       <div class="scene-frame" data-scene-frame><DesktopScene /></div>
-      <span class="scene-note">Simplified recording walkthrough</span>
+      <span class="scene-note">Simplified recording walkthrough<span class="scene-note-os"> on macOS</span></span>
 
     </div>
         </div>
@@ -62,7 +69,7 @@ const chapters = [
             <video data-edit-video src={editorVideo} poster={editor.src} preload="auto" muted playsinline disablepictureinpicture aria-label="Demonstration: select and remove a section, then save an edited copy."></video>
           </div>
         </div>
-        <!-- Shown while the pointer is over the demo, while focused, while paused and on touch screens. -->
+        <!-- Always shown, dimmed while the demo plays untouched; full strength on hover, focus, pause and touch screens. -->
         <button class="workflow-toggle" type="button" data-toggle aria-label="Pause demo" title="Pause demo">
           <span class="toggle-icon" data-pause-icon aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4" y="3" width="2.6" height="10" rx="0.8" /><rect x="9.4" y="3" width="2.6" height="10" rx="0.8" /></svg></span>
           <span class="toggle-icon" data-play-icon hidden aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4.5 2.8v10.4L13 8Z" /></svg></span>
@@ -86,7 +93,7 @@ const chapters = [
    */
   .hero {
     position: relative;
-    padding: var(--section-y) 0 calc(var(--section-y) * 0.65);
+    padding: calc(var(--section-y) * 1.1) 0 0;
   }
   .hero-inner {
     position: relative;
@@ -96,9 +103,17 @@ const chapters = [
     text-align: center;
     gap: 2rem;
   }
-  .hero-heading { display: grid; justify-items: center; gap: 1rem; }
+  .hero-heading { display: grid; justify-items: center; gap: 1.35rem; }
+  .hero-heading [hidden] { display: none; }
+  .hero-lede {
+    max-width: 38rem;
+    color: var(--fg-muted);
+    font-size: clamp(1rem, 1.6vw, 1.15rem);
+    line-height: 1.48;
+    text-wrap: balance;
+  }
   .hero-title {
-    font-size: clamp(2.4rem, 5.6vw, 4.6rem);
+    font-size: clamp(2.5rem, 6.4vw, 5.2rem);
     max-width: 24ch;
     text-wrap: balance;
   }
@@ -112,24 +127,70 @@ const chapters = [
     gap: 0.9rem;
   }
   .hero-meta { font-size: 0.8rem; max-width: 42ch; text-wrap: balance; }
-  .hero-meta a { color: var(--fg-muted); text-underline-offset: 3px; }
-  .hero-meta a:hover { color: var(--fg); text-decoration: underline; }
+  /* The other platform is a real choice, not metadata: underlined at rest like the download page's secondary links. */
+  /* The Windows boundary, read before the Windows button (which it describes), in the site's one warning colour. */
+  .hero-warn { margin-bottom: -0.3rem; font-size: 0.85rem; }
+  .hero-warn a { color: var(--warn); text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--warn) 55%, transparent); text-underline-offset: 3px; }
+  .hero-warn a:hover { text-decoration-color: var(--warn); }
+  /* Each item keeps its trailing dot and stays whole, so two links never run together across a line break. */
+  .hero-meta > span, .hero-meta a { white-space: nowrap; }
+  /* Who can run it, at the Windows link's brightness: the button downloads straight away. */
+  .hero-meta .meta-key { color: var(--fg-muted); }
+  .hero-meta a { color: var(--fg-muted); text-decoration: underline; text-decoration-color: rgba(161, 161, 170, 0.4); text-underline-offset: 3px; transition: color 0.2s ease, text-decoration-color 0.2s ease; }
+  .hero-meta a:hover { color: var(--fg); text-decoration-color: var(--fg); }
   /* .btn sets display, which would otherwise outrank the hidden attribute. */
   .hero-actions [hidden] {
     display: none;
   }
   .workflow { position: relative; width: 100%; max-width: 820px; margin-top: 1.5rem; text-align: left; }
   .workflow-chapters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-  .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-dim); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
+  .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-muted); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
+  /* Both chapters read as choices; the current one is marked by a brighter track, even while paused. */
+  /* Each chapter is a quiet tab, the current one a step brighter, so both read as choices before any click. */
+  .chapter { min-height: 44px; padding: 0.55rem 0.7rem 0.6rem; border-radius: 10px; background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px var(--border); transition: background 150ms ease, color 150ms ease; }
+  .chapter:hover { background: rgba(255, 255, 255, 0.05); }
+  .chapter:not([aria-current]) .chapter-title { color: color-mix(in srgb, var(--fg) 82%, var(--bg)); }
+  .chapter[aria-current] { background: rgba(255, 255, 255, 0.095); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .chapter:not([aria-current]) .chapter-track { background: rgba(245, 245, 244, 0.08); }
+  .chapter-track { background: rgba(245, 245, 244, 0.14); }
+  .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
+  /* A finished chapter's bar dims once the other plays, so only the current one is bright. */
+  .chapter:not([aria-current]) .chapter-fill { opacity: 0; }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
+  .chapter-caption { display: none; }
+  /* A walkthrough narrowed by a short window shows one shared sentence under the tabs instead of one in each. */
+  .workflow { container-type: inline-size; }
+  /* On tablets and desktops the chapters share one sentence under the tabs, and the button and its lines stay slim, so the
+     height goes to the walkthrough; one rule at every height, so nothing jumps as the window grows. */
+  @media (min-width: 641px) {
+    .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .chapter-caption { display: grid; margin: -4px 0 8px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
+    .chapter { min-height: 40px; padding-block: 0.45rem; }
+    .hero-actions { gap: 0.55rem; }
+    .hero-actions .btn-lg { padding-block: 0.62rem; }
+    .hero-lede { font-size: 1rem; }
+  }
+  @container (max-width: 430px) {
+    .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .chapter-caption { display: grid; margin: -4px 0 10px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
+  }
+  /* Both sentences share one grid cell, so the frame under them stays put when one wraps to more lines. */
+  .chapter-caption { grid-template-areas: "caption"; }
+  .chapter-caption > span { grid-area: caption; align-self: center; visibility: hidden; }
+  .workflow[data-stage="0"] .chapter-caption [data-caption="0"],
+  .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { visibility: visible; }
+  .chapter-caption .scene-note-os { visibility: inherit; }
   .chapter-track { position: relative; height: 2px; margin-bottom: 8px; overflow: hidden; border-radius: 2px; background: var(--border-strong); }
   .chapter-fill { position: absolute; inset: 0; background: var(--fg); transform: scaleX(0); transform-origin: left; }
   .chapter-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
-  .chapter-copy { font-size: 0.82rem; line-height: 1.4; color: var(--fg-dim); }
+  .chapter-copy { font-size: 0.82rem; line-height: 1.4; color: var(--fg-dim); text-wrap: balance; }
+  .chapter-caption span, .scene-note { text-wrap: balance; }
   .chapter[aria-current] .chapter-copy { color: var(--fg-muted); }
-  .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0; transform: translateY(4px); transition: opacity 180ms ease, transform 180ms ease, background 150ms ease; }
-  .workflow[data-stage="1"] .workflow-toggle { top: auto; bottom: 12px; }
+  .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0.72; transition: opacity 180ms ease, background 150ms ease; }
+  /* In Trim the control sits in the preview's empty top-right corner, under the editor's close button, clear of the timeline;
+     a stronger fill tells the site's control from the recorded editor's. */
+  .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.075); background: rgba(10, 10, 11, 0.85); border-color: rgba(245, 245, 244, 0.32); }
   .workflow-toggle:hover { background: rgba(40, 40, 44, 0.8); }
   .toggle-icon { display: inline-flex; width: 14px; height: 14px; }
   .toggle-icon[hidden] { display: none; }
@@ -138,10 +199,15 @@ const chapters = [
   .workflow-stage:has([data-active] :is(.scene-frame, .editor-motion):hover) .workflow-toggle, .workflow-toggle:hover, .workflow-toggle:focus-visible, .workflow[data-playing="false"] .workflow-toggle { opacity: 1; transform: none; }
   .workflow-toggle:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
   @media (hover: none) { .workflow-toggle { opacity: 1; transform: none; } }
+  /* A 44 px touch target around the small visible button. */
+  .workflow-toggle::after { content: ""; position: absolute; inset: -8px; }
   @media (max-width: 640px) {
-    .chapter-copy { display: none; }
+    /* Visually hidden, not removed: it stays part of each chapter button's name; the caption below shows it. */
+    .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .chapter-caption { display: grid; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); text-align: center; }
+    .chapter { padding-block: 0.4rem; }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
-    .workflow[data-stage="1"] .workflow-toggle { bottom: 8px; }
+    .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.07); }
   }
   @media (prefers-reduced-motion: reduce) { .chapter, .workflow-toggle { transition: none; } }
   .workflow-stage { position: relative; container-type: inline-size; display: grid; aspect-ratio: 1096 / 696; grid-template-rows: minmax(0, 1fr); align-items: center; }
@@ -162,6 +228,36 @@ const chapters = [
     max-width: 820px;
     margin-top: 0;
   }
-  .scene-note { position: absolute; left: 12px; bottom: 9px; color: var(--fg-muted); font-size: 10px; pointer-events: none; }
+  /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
+  .scene-note-os { display: none; }
+  :global(:root[data-visitor-os="windows"]) .scene-note-os { display: inline; }
+  /* On a tablet or desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), its caption and its control
+     are in the first view at any height; a Windows visitor's warning line is counted in. */
+  @media (min-width: 641px) {
+    .hero { --hero-extra: 0px; --hero-above: calc(237px + 25.5vh); padding-top: clamp(1.1rem, calc((100vh - 680px) * 0.16), 5rem); }
+    :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 44px; }
+    .hero-inner { gap: clamp(0.8rem, calc((100vh - 600px) * 0.035), 1.2rem); }
+    .hero-heading { gap: clamp(0.6rem, calc((100vh - 600px) * 0.025), 0.9rem); }
+    .hero-title { font-size: clamp(2.6rem, min(6.4vw, calc(100vh * 0.12 - 38px)), 5.2rem); }
+    .workflow, .hero-scene { max-width: clamp(280px, calc((100vh - var(--hero-extra) - var(--hero-above)) * 1.575), 900px); }
+    .workflow { margin-top: 0.25rem; }
+  }
+  .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: rgba(245, 245, 244, 0.72); font-size: 11.5px; pointer-events: none; }
 
+  /* Phones: calmer hero spacing so the walkthrough starts sooner; the caption moves under the frame, off the art. */
+  @media (max-width: 640px) {
+    .hero { padding-top: 3rem; }
+    .hero-inner { gap: 1.6rem; }
+    .hero-heading { gap: 1.1rem; }
+    .hero-lede { font-size: 0.98rem; max-width: 30ch; }
+    .workflow { margin-top: 0.4rem; }
+    .hero-actions .btn-lg { padding-inline: 1.1rem; }
+    /* Above the frame's shadow, in the muted text colour, so it keeps its contrast. */
+    .scene-note { position: relative; inset: auto; z-index: 1; display: block; margin-top: 0.5rem; padding: 0; background: none; color: var(--fg-muted); font-size: 0.75rem; text-align: center; }
+  }
+  /* The narrowest phones: the headline on two lines and less space above it, so the walkthrough comes into view sooner. */
+  @media (max-width: 360px) {
+    .hero { padding-top: 2rem; }
+    .hero-title { font-size: 2.15rem; max-width: none; }
+  }
 </style>
