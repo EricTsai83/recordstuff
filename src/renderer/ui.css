@@ -1352,6 +1352,29 @@
     background-image: var(--studio-glass-hover);
     color: var(--studio-live-ink-on);
   }
+  /* While Live preview cannot be turned on (2026-12-03): the picture dimmed under the reason, plain words with no edge,
+     glass or hover, so nothing reads as pressable. */
+  .studio-stage-unavailable {
+    background: oklch(0 0 0 / 0.45);
+  }
+  .studio-stage-unavailable-note {
+    display: flex;
+    align-items: center;
+    gap: --spacing(1.5);
+    max-width: 100%;
+    margin: 0;
+    padding: --spacing(1.5) --spacing(2);
+    color: var(--studio-live-ink-on);
+    text-shadow: var(--studio-glass-ink-shadow);
+    font-size: var(--text-sm);
+    text-align: center;
+    cursor: default;
+  }
+  .studio-stage-unavailable-note svg {
+    width: --spacing(4);
+    height: --spacing(4);
+    flex: none;
+  }
   /* A narrow portrait picture keeps the button inside it: closer to its words, its icon left out. */
   @container (max-width: 200px) {
     .studio-stage-start > button {

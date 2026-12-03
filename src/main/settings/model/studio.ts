@@ -253,8 +253,15 @@ function studioLiveGroup(state: RecordingState, ctx: AppContext): Group | undefi
   const choices = [true, false].map((value) => ({ id: value ? "on" : "off", label: t(value ? "On" : "Off", language), enabled: true,
     checked: value === on, action: (between ? (value ? "startPreview" : "stopPreview") : (value ? "showStudioPicture" : "hideStudioPicture")) as AppAction }));
   const failure = ctx.studio?.previewFailure;
+  // Why it cannot be turned on between recordings, said over the stage (2026-12-03, the maintainer's request: the
+  // stage looked ready and the switch only faintly greyed, so it seemed it could be pressed).
+  const unavailable = between && !enabled
+    ? state.type === "needsPermission" ? t("Preview needs screen recording permission", language)
+      : ctx.mediaComponentsMissing ? t("Preview needs Windows's media components", language) : undefined
+    : undefined;
   return { ...group("studioLive", t("Live preview", language), enabled, choices), control: "switch",
-    ...(between && preview && !preview.live ? { note: t("Starting preview…", language), noteKind: "status" as const }
+    ...(unavailable ? { note: unavailable, noteKind: "explanation" as const }
+      : between && preview && !preview.live ? { note: t("Starting preview…", language), noteKind: "status" as const }
       : failure && state.type === "idle" && !preview
         ? { note: t("Live preview could not start: {reason}", language, { reason: failureReason(failure, language) }), noteKind: "status" as const } : {}) };
 }
