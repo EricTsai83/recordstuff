@@ -30,11 +30,13 @@ class FakeRunner implements SharingRunner {
 
   inspectFails = false;
   inspectHangs = false;
+  inspectDelay = 0;
 
   async inspect(request: { source: string }): Promise<ExportPlan> {
     this.calls.push({ type: "inspect", request });
     if (this.inspectFails) throw new ExportFailure("malformed", "no movie box");
     if (this.inspectHangs) await new Promise(() => {});
+    if (this.inspectDelay) await new Promise((resolve) => setTimeout(resolve, this.inspectDelay));
     return { timescale: 90000, duration: 900000, outputDuration: 900000, frames: 300, removed: [], parts: [], dropped: [], secondDescription: false, hasAudio: true,
       editable: this.descriptions.get(request.source) ?? null };
   }
@@ -194,6 +196,37 @@ describe("what a drag gives (plan 100)", () => {
         await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
       }
       expect(answer).toEqual({ preparing: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps what a slow worker said, so the next hand-out of a plain file gives it at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const file = recording("Slow.mp4");
+      unread.add(file);
+      runner.inspectDelay = INSPECT_WAIT_MS * 2;
+      const answer = async (): Promise<unknown> => {
+        let given: unknown;
+        void sharing.handOut(file, "video").then((value) => { given = value; });
+        for (let n = 0; n < 50 && given === undefined; n++) {
+          await new Promise((resolve) => setImmediate(resolve));
+          await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
+        }
+        return given;
+      };
+      expect(await answer()).not.toEqual({ file });
+      // The worker answered after the hand-out stopped waiting, the Video queued meanwhile found the file plain, and the
+      // worker went again.
+      for (let n = 0; n < 10; n++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS * 2);
+      }
+      expect(runner.closed).toBeGreaterThan(0);
+      runner.calls.length = 0;
+      expect(await answer()).toEqual({ file });
+      expect(runner.calls.filter((call) => call.type === "inspect")).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

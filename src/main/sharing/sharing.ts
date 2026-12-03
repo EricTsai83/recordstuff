@@ -114,6 +114,10 @@ const jobId = (source: string, kind: VersionKind): string => `${kind}\n${source}
 /** How long a hand-out waits for the worker to say whether a file it could not read quickly is editable. */
 export const INSPECT_WAIT_MS = 5_000;
 
+/** How many of the worker's answers on editability are kept. */
+const CLASSIFIED_KEPT = 64;
+const identityKey = (identity: SourceIdentity): string => `${identity.size}:${identity.mtimeMs}:${identity.hash}`;
+
 const removedOf = (record: EditRecord | undefined): Array<{ from: number; to: number }> =>
   (record?.removed ?? []).map(([from, to]) => ({ from, to }));
 
@@ -153,6 +157,8 @@ function copiable(described: Described, camera: boolean): boolean {
 export class Sharing {
   private readonly queue: Job[] = [];
   private running: { job: Job; cancelled: boolean; done: Promise<void> } | undefined;
+  /** What the worker said of files the quick read could not read, by identity, the latest last. */
+  private readonly classified = new Map<string, boolean | { camera: boolean }>();
   /** Why the governor holds versions now (`pace`); none starts meanwhile. */
   private held: string | undefined;
   /** Versions that could not be made, by job, until asked again. */
@@ -463,7 +469,7 @@ export class Sharing {
    * What a hand-out needs, without the export worker: the recording's identity, its edit, and whether it is editable.
    * Only the key and the subject's kind depend on it; the description is read when the version is made.
    */
-  private async describeQuickly(source: string): Promise<Described> {
+  private async describeQuickly(source: string, wait = true): Promise<Described> {
     const identity = await sourceIdentity(source);
     const loaded = await this.deps.store.load(source, identity);
     const record = loaded.kind === "ok" ? loaded.record : undefined;
@@ -474,14 +480,19 @@ export class Sharing {
     // editable recording's Video would be its original, with the camera and every sound (council review, 2026-12-03).
     // A file the worker cannot read either, or does not answer for in time (held behind a version Low Power Mode holds),
     // is taken as editable, so its Video is prepared or fails instead of being the original.
+    // A job waits as long as the worker takes; a hand-out does not. What the worker said of this file, even after a
+    // hand-out stopped waiting, is kept for the next one, so a slow file is not asked of it again and again.
     if (editable === "unknown") {
-      let timer: NodeJS.Timeout | undefined;
-      const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), INSPECT_WAIT_MS); });
-      plan = await Promise.race([this.deps.runner.inspect({ source, removed: removedOf(record) }).catch(() => undefined), late]);
-      clearTimeout(timer);
-      editable = plan ? editableOf(plan.editable) : true;
-      // Started for this answer alone, the worker goes again once nothing is queued or running, as after a version.
-      if (!this.running && !this.queue.length && !this.deps.paused()) this.deps.runner.closeIdle();
+      const known = this.classified.get(identityKey(identity));
+      if (known !== undefined) editable = known;
+      else {
+        const asked = this.inspect(source, identity, record).catch(() => undefined);
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<undefined>((resolve) => { if (wait) timer = setTimeout(() => resolve(undefined), INSPECT_WAIT_MS); });
+        plan = await (wait ? Promise.race([asked, late]) : asked);
+        clearTimeout(timer);
+        editable = plan ? editableOf(plan.editable) : true;
+      }
     }
     const subject: VersionSubject = {
       fileName: path.basename(source),
@@ -493,11 +504,27 @@ export class Sharing {
     return { identity, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}), ...(plan ? { plan } : {}) };
   }
 
+  /**
+   * The worker's plan for the recording, and what it says of whether it is editable, kept against the file's identity.
+   * Started for this answer alone, the worker goes again once it answers and nothing is queued or running.
+   */
+  private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined): Promise<ExportPlan> {
+    return this.deps.runner.inspect({ source, removed: removedOf(record) }).then((plan) => {
+      const key = identityKey(identity);
+      this.classified.delete(key);
+      this.classified.set(key, editableOf(plan.editable));
+      for (const old of this.classified.keys()) if (this.classified.size > CLASSIFIED_KEPT) this.classified.delete(old);
+      return plan;
+    }).finally(() => {
+      if (!this.running && !this.queue.length && !this.deps.paused()) this.deps.runner.closeIdle();
+    });
+  }
+
   /** Reads the recording's description and plan through the worker, as making a version needs them. */
   private async describe(source: string): Promise<Described> {
-    const quick = await this.describeQuickly(source);
+    const quick = await this.describeQuickly(source, false);
     // A file the quick read could not read was inspected already, for the same edit.
-    const plan = quick.plan ?? await this.deps.runner.inspect({ source, removed: removedOf(quick.record) });
+    const plan = quick.plan ?? await this.inspect(source, quick.identity, quick.record);
     // An empty description is still a mark: the recording is editable, and one that cannot be read is not plain.
     const marked = plan.editable !== null && plan.editable !== undefined;
     const description = marked ? parseEditableDescription(plan.editable!) : undefined;

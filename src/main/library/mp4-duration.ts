@@ -179,31 +179,33 @@ const wrap = (type: string, ...parts: Buffer[]): Buffer => {
  * A `moov` too large to read whole, rebuilt from what this module reads of it, by offset and never its sample tables:
  * the movie header, `udta`'s small children, `mvex`, and each track's `tkhd` and `mdhd`. Without it a long editable
  * recording read as plain, and its Video was handed out as the original with the camera and every sound (council
- * review, 2026-12-03). `complete` is false when a box it reads was too large to read, so plain is then not known.
+ * review, 2026-12-03). `complete` is false when the boxes that could hold the mark could not all be read.
  */
 async function summary(read: Read, exact: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
   const parts: Buffer[] = [];
+  // Only what can hide the mark counts: the movie box's and `udta`'s own boxes, and the mark itself. A large or broken
+  // box elsewhere costs the length or the provenance, never whether the recording is editable.
   let complete = true;
-  const whole = async (box: Box): Promise<Buffer | undefined> => {
+  const whole = async (box: Box, mark = false): Promise<Buffer | undefined> => {
     if (box.size <= SMALL_BOX) return exact(box.start, box.size);
-    complete = false;
+    if (mark) complete = false;
     return undefined;
   };
-  const within = async (box: Box): Promise<Box[]> => {
+  const within = async (box: Box, mark = false): Promise<Box[]> => {
     const { boxes, intact } = await scan(read, box.start + box.header, box.start + box.size);
-    if (!intact) complete = false;
+    if (!intact && mark) complete = false;
     return boxes;
   };
-  for (const box of await within({ type: "moov", start: from, size: to - from, header: 0 })) {
+  for (const box of await within({ type: "moov", start: from, size: to - from, header: 0 }, true)) {
     if (box.type === "mvhd" || box.type === "mvex") {
       const data = await whole(box);
       if (data) parts.push(data);
     } else if (box.type === "udta") {
       // Only RecordStuff's description and provenance are read; any other child is passed over by its header.
       const kept: Buffer[] = [];
-      for (const child of await within(box)) {
+      for (const child of await within(box, true)) {
         if (child.type !== "rsed" && child.type !== PROVENANCE_BOX) continue;
-        const data = await whole(child);
+        const data = await whole(child, child.type === "rsed");
         if (data) kept.push(data);
       }
       parts.push(wrap("udta", ...kept));
@@ -217,7 +219,7 @@ async function summary(read: Read, exact: Read, from: number, to: number): Promi
       if (head && media) parts.push(wrap("trak", head, wrap("mdia", media)));
     }
   }
-  return { data: Buffer.concat(parts), complete: complete && parts.length > 0 };
+  return { data: Buffer.concat(parts), complete };
 }
 
 /** The playing time in seconds, or undefined for a file whose boxes do not say. Never throws. */

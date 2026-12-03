@@ -61,6 +61,9 @@ describe("an editable recording's mark (plan 087)", () => {
     expect(await mp4Facts(write("hidden.mp4", hidden))).toEqual({ seconds: 5, editable: false });
     const plain = box("moov", header, track);
     expect(await mp4Facts(write("long-plain.mp4", plain))).toEqual({ seconds: 5, editable: false });
+    // A large box that cannot hold the mark costs what it says, never whether the movie is known to be plain.
+    const padded = box("moov", header, track, box("mvex", zeros(2 << 20)));
+    expect(await mp4Facts(write("padded-mvex.mp4", padded))).toEqual({ seconds: 5, editable: false });
   });
 
   it("says it could not read a udta whose mark overruns it, in a movie box of any size", async () => {
