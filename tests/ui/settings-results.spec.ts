@@ -294,9 +294,15 @@ for (const [delay, lang] of [[150, "en"], [2000, "zh-TW"]] as const) {
     await update({ id: acked, outcome: "empty" });
     await persist();
     await pushResult(lang, await lastFocus() + 1);
+    // The page records the busy state itself as it appears: a 150 ms save can finish before a second round trip from
+    // the test reaches the page on a slow runner, which would read the settled row instead.
+    const busyState = `(() => { const b = document.querySelector('${row(acked)} [data-action="acknowledge"]'); return { busy: b?.getAttribute("aria-disabled") === "true" && !b.disabled, focused: document.activeElement === b, text: document.querySelector('${row(acked)} .result-saving')?.textContent ?? "", unread: Boolean(document.querySelector('${row(acked)}')?.hasAttribute("data-open")) }; })()`;
+    await read(page, `(() => { window.__busySeen = undefined;
+      const observer = new MutationObserver(() => { const state = ${busyState}; if (state.busy) { window.__busySeen = state; observer.disconnect(); } });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); })()`);
     await clickAt(page, `${row(acked)} [data-action="acknowledge"]`);
-    await until(page, `document.querySelector('${row(acked)} [data-action="acknowledge"]')?.getAttribute("aria-disabled") === "true"`);
-    const waiting = await read<{ busy: boolean; focused: boolean; text: string; unread: boolean }>(page, `(() => { const b = document.querySelector('${row(acked)} [data-action="acknowledge"]'); return { busy: b?.getAttribute("aria-disabled") === "true" && !b.disabled, focused: document.activeElement === b, text: document.querySelector('${row(acked)} .result-saving').textContent, unread: document.querySelector('${row(acked)}')?.hasAttribute("data-open") }; })()`);
+    await until(page, `Boolean(window.__busySeen)`);
+    const waiting = await read<{ busy: boolean; focused: boolean; text: string; unread: boolean }>(page, `window.__busySeen ?? ${busyState}`);
     expect.soft(waiting, `S089 ${delay} ms save keeps the busy Got it focusable, unread and labelled (${lang})`).toEqual({ busy: true, focused: true, unread: true, text: lang === "en" ? "Saving this change…" : "正在儲存這項變更…" });
     if (delay === 2000) for (const scheme of ["light", "dark"] as const) {
       await host.evaluate((h, value) => h.theme(value), scheme);
