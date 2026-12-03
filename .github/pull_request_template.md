@@ -5,7 +5,7 @@ The four sections below are checked by .github/workflows/pr-evidence.yml (AGENTS
 
 ## Skills
 
-<!-- The skills used, and for the review its reviewers, passes and findings. One line `<skill>: skipped — <why>` only for a skill whose condition held and was left out (AGENTS.md); a skill whose condition never arose needs no line. -->
+<!-- The skills used, and for the review its reviewers, passes and findings (`review: none — not requested` when the maintainer asked for none). One line `<skill>: skipped — <why>` only for a skill whose condition held and was left out (AGENTS.md); a skill whose condition never arose needs no line. -->
 
 ## Checks
 
