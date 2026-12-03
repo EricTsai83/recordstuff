@@ -217,6 +217,8 @@ describe("what a drag gives (plan 100)", () => {
         return given;
       };
       expect(await answer()).not.toEqual({ file });
+      // The job that hand-out queued waits for the same question instead of asking its own.
+      expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(1);
       // The worker answered after the hand-out stopped waiting, the Video queued meanwhile found the file plain, and the
       // worker went again.
       for (let n = 0; n < 10; n++) {

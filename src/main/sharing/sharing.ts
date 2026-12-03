@@ -159,6 +159,8 @@ export class Sharing {
   private running: { job: Job; cancelled: boolean; done: Promise<void> } | undefined;
   /** What the worker said of files the quick read could not read, by identity, the latest last. */
   private readonly classified = new Map<string, boolean | { camera: boolean }>();
+  /** The worker's answers still awaited, by file and edit. */
+  private readonly asking = new Map<string, Promise<ExportPlan>>();
   /** Why the governor holds versions now (`pace`); none starts meanwhile. */
   private held: string | undefined;
   /** Versions that could not be made, by job, until asked again. */
@@ -422,13 +424,13 @@ export class Sharing {
   async handOut(source: string, kind: VersionKind): Promise<HandOut> {
     // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
     await this.movesSettled();
-    // The Original is the recording's own bytes whatever it holds: one the quick read could not read, with no usable edit
-    // (none, stale or unreadable), needs no worker. Its identity is read first, as `describeQuickly` reads it before the
-    // file's boxes, and fails for a file gone from its folder as every other hand-out does.
+    // The Original is the recording's own bytes whatever it holds: with no usable edit (none, stale or unreadable) it is
+    // the file, read for nothing else. Its identity is read first, and fails for a file gone from its folder as every
+    // other hand-out does.
     if (kind === "original") {
       const identity = await sourceIdentity(source);
-      const usable = (await this.deps.store.load(source, identity)).kind === "ok";
-      if (!usable && (await this.deps.editable(source)) === "unknown") return { file: source };
+      // Uncut, whatever it holds, the Original is the recording itself: an editable one's, or a plain one's Video.
+      if ((await this.deps.store.load(source, identity)).kind !== "ok") return { file: source };
     }
     const described = await this.describeQuickly(source);
     const { subject } = described;
@@ -509,15 +511,24 @@ export class Sharing {
    * Started for this answer alone, the worker goes again once it answers and nothing is queued or running.
    */
   private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined): Promise<ExportPlan> {
-    return this.deps.runner.inspect({ source, removed: removedOf(record) }).then((plan) => {
+    // One question per file and edit at a time: a Share… asking for each version, and the job a hand-out queued, wait for
+    // the same answer instead of queueing theirs on the worker behind it.
+    const removed = removedOf(record);
+    const ask = `${source}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
+    const pending = this.asking.get(ask);
+    if (pending) return pending;
+    const asked = this.deps.runner.inspect({ source, removed }).then((plan) => {
       const key = identityKey(identity);
       this.classified.delete(key);
       this.classified.set(key, editableOf(plan.editable));
       for (const old of this.classified.keys()) if (this.classified.size > CLASSIFIED_KEPT) this.classified.delete(old);
       return plan;
     }).finally(() => {
+      this.asking.delete(ask);
       if (!this.running && !this.queue.length && !this.deps.paused()) this.deps.runner.closeIdle();
     });
+    this.asking.set(ask, asked);
+    return asked;
   }
 
   /** Reads the recording's description and plan through the worker, as making a version needs them. */
