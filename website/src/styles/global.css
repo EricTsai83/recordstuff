@@ -208,8 +208,10 @@ kbd {
   flex-shrink: 0;
 }
 
-/* A label wider than its button (enlarged text on a narrow phone) wraps inside the pill, centred, beside a fixed icon. */
+/* A label wider than its button (enlarged text on a narrow phone) wraps inside the pill, centred, beside a fixed icon;
+   the button never drops below a 44 px touch target at any text size. */
 .btn {
+  min-height: 44px;
   text-align: center;
   line-height: 1.25;
 }
