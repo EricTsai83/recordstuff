@@ -10,9 +10,10 @@ Skills, in [`../skills/`](../skills):
 | --- | --- |
 | `file-pr` | File a short pull request that leads with the problem. |
 | `babysit-pr` | Watch a pull request through CI and review, and fix the real findings. |
+| `sol-loop` | GPT Sol reviews a change in rounds before it is pushed; AGENTS.md applies it to every change that is not documentation only. |
 | `leaving-pr-comments` | The format of comments an agent posts; `file-pr` and `babysit-pr` use it. |
 
-Left out: `full-send` and `full-stop` (they take a change to merge without the agent's own risk judgement and merge gate, or a high-risk one without the maintainer, which this repository does not allow), `sol-loop` (the repository's own [implement-with-review skill](../skills/implement-with-review/SKILL.md) is the review loop), `takeover` and `modernize`.
+Left out: `full-send` and `full-stop` (they take a change to merge without the agent's own risk judgement and merge gate, or a high-risk one without the maintainer, which this repository does not allow), `takeover` and `modernize`.
 
 [AGENTS.md](../../AGENTS.md#issues-skills-and-delivery) takes precedence over anything in these skills; who merges a pull request, and when, is AGENTS.md's Merging rule.
 
@@ -20,7 +21,7 @@ Left out: `full-send` and `full-stop` (they take a change to merge without the a
 
 Shortened on 2026-12-02 at the maintainer's request, to T3 Code and to what the work on plan 103 used:
 
-- `council` is removed: its review by several models in parallel through `delegate_task` is now the panel of the [implement-with-review skill](../skills/implement-with-review/SKILL.md), without its scores or its rounds without limit.
+- `council` is removed (2026-12-02): `sol-loop`, copied unchanged that day, is the one review, and it replaced the repository's own `implement-with-review` skill.
 - `babysit-pr` waits with T3 Code's `watch_pull_request` only: `scripts/pr-wait` and the rules for review bots this repository does not run (Greptile, Macroscope, CodeRabbit) are removed, and merging follows AGENTS.md instead of the skill's own rule.
 
 ## Updating

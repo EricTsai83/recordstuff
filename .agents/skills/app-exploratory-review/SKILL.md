@@ -26,7 +26,7 @@ Computer Use 的游標無法按住拖曳停在中途，也無法不按鍵移動�
 4. **建置。** 收到回覆後執行 `pnpm start:app`，把輸出存檔（例如 `/tmp/rs-explore/start-app.log`）並確認 exit 0 與開啟的是 `dist/mac-arm64/RecordStuff.app`。
 5. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex、reasoning medium，不指定模型**（沿用當下設定的模型；T3 中用 `delegate_task`，不填 `target.model`，`role: "test"`，`mode: "async"`，每一輪各自的 `clientRequestId`）。提示用下方範本，填入螢幕座標與本輪範圍。等待完成通知，不要輪詢、不要同時操作桌面。
 6. **核對。** 讀報告並逐張看截圖；每項發現對照 App log 與程式碼，分成「確認的產品問題」「測試工具限制」「誤判」。無法判定的寫明缺什麼證據。
-7. **先列出、再問、再修。** 向維護者列出全部發現（附截圖路徑或內嵌圖片、嚴重度、重現步驟）。涉及設計取捨、用詞、預設值或行為改變的，用提問讓維護者決定，不自行假設；明確的 bug 也先列出再修。修正一律依 [implement-with-review](../implement-with-review/SKILL.md) 實作與審查，測試範圍依[共用測試規則](../../../docs/zh-TW/testing.md)選擇。
+7. **先列出、再問、再修。** 向維護者列出全部發現（附截圖路徑或內嵌圖片、嚴重度、重現步驟）。涉及設計取捨、用詞、預設值或行為改變的，用提問讓維護者決定，不自行假設；明確的 bug 也先列出再修。修正依 [AGENTS.md](../../../AGENTS.md#issues-skills-and-delivery) 的順序實作，並以 [sol-loop](../sol-loop/SKILL.md) 審查，測試範圍依[共用測試規則](../../../docs/zh-TW/testing.md)選擇。
 8. **複驗。** 修正後重建，只針對修過的發現做一輪較小的 Computer Use 複驗（重新交接），附修正前後截圖。
 9. **收尾與回報。** 依原生驗收 skill：停止錄影並等存檔、關閉測試視窗（含 QuickTime 文件與自動跳出的開啟面板）、`settings.json` 與備份逐位元組比對還原（`cmp`）、正常結束 App 並以 `pgrep -fl RecordStuff` 確認程序消失、停止 `caffeinate`。列出新增的測試錄影並詢問保留或移到垃圾桶；截圖拍到維護者整個螢幕，給維護者看過後詢問是否刪除 `/tmp/rs-explore/`。回報分開寫：測過的功能、發現與處理、只靠 Computer Use 觀察的項目、blocked 或未驗證的項目，並附上原生驗收 skill 規定的人為干擾提醒。
 
