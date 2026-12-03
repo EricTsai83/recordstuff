@@ -135,6 +135,10 @@ const favicon =
     <script>
       const nav = document.querySelector(".nav");
       const onScroll = () => nav?.classList.toggle("is-scrolled", window.scrollY > 12);
+      // Jump links clear the header at its rendered height, which grows when it wraps with enlarged text.
+      if (nav && "ResizeObserver" in window) {
+        new ResizeObserver(() => document.documentElement.style.setProperty("--nav-live", `${nav.offsetHeight}px`)).observe(nav);
+      }
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
       const mobileMenu = document.querySelector<HTMLDetailsElement>(".mobile-nav");
@@ -246,7 +250,8 @@ const favicon =
     z-index: 1;
     right: 0;
     top: calc(100% + 0.5rem);
-    min-width: 11rem;
+    min-width: min(11rem, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
     padding: 0.5rem;
     border: 1px solid var(--border);
     border-radius: 0.75rem;
@@ -297,7 +302,8 @@ const favicon =
   @media (max-width: 640px) {
     /* With enlarged text the bar may take a second row rather than squeeze or overflow. */
     .nav { height: auto; min-height: var(--nav-h); }
-    .nav-inner { gap: 0.25rem 0.5rem; flex-wrap: wrap; padding-block: 0.15rem; }
+    /* A wrapped second row keeps Download and Menu at the right edge, where the menu button is expected. */
+    .nav-inner { gap: 0.25rem 0.5rem; flex-wrap: wrap; justify-content: flex-end; padding-block: 0.15rem; }
     .nav-brand { min-height: 44px; }
     .nav-cta { position: relative; height: 1.85rem; padding: 0 0.8rem; font-size: 0.8rem; }
     /* A 44 px tall touch target around the compact pill. */

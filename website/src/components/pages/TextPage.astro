@@ -21,7 +21,7 @@ const { title, description } = Astro.props;
 <style>
   .text-page { max-width: 960px; padding: 4rem 32px 5rem; }
   .text-head { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; margin-bottom: 2.25rem; }
-  .text-head h1 { max-width: 850px; font-size: clamp(2.3rem, 4.8vw, 3.8rem); line-height: 1.1; text-wrap: balance; }
+  .text-head h1 { max-width: min(850px, 100%); font-size: clamp(2.3rem, 4.8vw, 3.8rem); line-height: 1.1; text-wrap: balance; }
   .intro { max-width: 620px; font-size: 1.05rem; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; }
   .reading-layout { padding-top: 1rem; }
   .text-head,

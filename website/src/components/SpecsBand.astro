@@ -120,10 +120,11 @@ const checks = ["Free and MIT licensed.", "Verified on macOS\u00a026, Apple\u00a
     .checks { margin-top: -0.4rem; }
     .checks li { gap: 0; }
     .checks svg { width: 18px; margin-left: 2px; margin-right: calc(1.6rem - 20px + 0.75rem); flex: none; }
-    .cell { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
+    /* Label left, value right; with enlarged text the row wraps and the value moves under its label. */
+    .cell { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2rem 1rem; }
     .cell-label { gap: 0; font-size: 0.8rem; }
     /* Same slot as the feature icons above: a 22 px icon at the start of a 1.6rem column, then 0.75rem. */
     .cell-icon { width: 22px; height: 22px; margin-right: calc(1.6rem - 22px + 0.75rem); }
-    .cell-value { font-size: 0.82rem; white-space: nowrap; text-align: right; }
+    .cell-value { margin-left: auto; font-size: 0.82rem; text-align: right; }
   }
 </style>

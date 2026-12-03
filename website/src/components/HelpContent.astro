@@ -146,8 +146,8 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
   .prose .plain-wrap { text-wrap: wrap; }
   .settings-jump { display: none; font-size: 0.9rem; }
   @media (max-width: 480px) { .settings-jump { display: block; } }
-  .table-scroll { scroll-margin-top: calc(var(--nav-h) + 16px); }
-  .help-topics { scroll-margin-top: calc(var(--nav-h) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
+  .table-scroll { scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px); }
+  .help-topics { scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
   :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }
