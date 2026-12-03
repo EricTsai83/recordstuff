@@ -139,7 +139,7 @@ async function removePlaceholder(file: string, mark: FileMark, files: Publicatio
 export const OWNED_PART = /^\..*\.recordstuff-export-[0-9a-f]{12}\.part$/;
 
 /** What a volume without hard links answers a link with. */
-const NO_LINKS = new Set(["ENOTSUP", "EOPNOTSUPP", "EPERM", "EMLINK", "ENOSYS"]);
+const NO_LINKS = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
 
 /** A recovery that cannot start now: a recording, a Live preview, a save, quit, or another copy being saved. */
 export class RecoveryRefused extends Error {}
