@@ -525,20 +525,47 @@ export class RecordingResults {
       effects.refresh();
       // Durable only when the saved history holds this very row with its copy: a save that trimmed it, or failed, keeps
       // the partial (council review, 2026-12-03).
+      // The copy at its name: the one written, one that is definitely not (gone, or another file, size or time), or not
+      // known now (a volume that did not answer, an error), which never undoes the recovery.
+      const checkCopy = async (): Promise<"same" | "differs" | "unknown"> => {
+        if (!copy) return "differs";
+        const now = await bounded(effects.stat(outcome.file).catch((cause: NodeJS.ErrnoException) => {
+          if (cause?.code === "ENOENT") return "gone" as const;
+          throw cause;
+        }));
+        if (now === undefined || now === "timeout") return "unknown";
+        if (now === "gone") return "differs";
+        return now.isFile() && now.size > 0 && now.ino === copy.ino && now.dev === copy.dev && now.size === copy.size && now.mtimeMs === copy.mtimeMs
+          ? "same" : "differs";
+      };
+      // A copy that is definitely not the one written, beside a partial that is: the row is partial again, to recover.
+      const reopen = async (): Promise<boolean> => {
+        const verified = await bounded(effects.stat(partial));
+        const row = current();
+        if (!row || verified === undefined || verified === "timeout" || !verified.isFile() || !sameFile(verified, before)) return false;
+        const { recoveredPath: _copy, recordingPath: _hint, ...back } = row;
+        this.update({ ...back, outcome: "partial", partialPath: partial });
+        this.set(this.results.map(r => r.id === id ? { ...r, recoverFailure: t("The recovered copy changed before the partial recording could be moved. Recover it again.", effects.language()) } : r));
+        effects.refresh();
+        await this.persist();
+        this.logAction("recover", id, "the copy changed; the row is partial again");
+        return true;
+      };
+      // Durable only when the saved history holds this very row with its copy: a save that trimmed it, or failed, keeps
+      // the partial (council review, 2026-12-03).
       const persisted = await this.persist();
       const kept = current();
       if (!persisted || !kept || kept.recoveredPath !== outcome.file || this.savedRows.get(id) !== this.fingerprint(kept)) {
         this.logAction("recover", id, `kept the partial: the history did not save the copy (${persisted ? "row not saved" : this.issue ?? "io"})`);
+        if (kept?.recoveredPath === outcome.file && await checkCopy() === "differs") await reopen();
         effects.refresh();
         return true;
       }
       // The copy still the one written at its name, then, last and right before the Trash, the very file the copy was
       // made from, unchanged: otherwise the partial stays.
-      const copyNow = await bounded(effects.stat(outcome.file));
-      const copied = copy !== undefined && copyNow !== undefined && copyNow !== "timeout" && copyNow.isFile() && copyNow.size > 0
-        && copyNow.ino === copy.ino && copyNow.dev === copy.dev && copyNow.size === copy.size && copyNow.mtimeMs === copy.mtimeMs;
-      const after = copied ? await bounded(effects.stat(partial)) : undefined;
-      const same = copied && after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before);
+      const copyState = await checkCopy();
+      const after = copyState === "same" ? await bounded(effects.stat(partial)) : undefined;
+      const same = copyState === "same" && after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before);
       // Saved still, with its copy, right before the Trash: a removal committed meanwhile keeps the partial.
       const still = current();
       const durable = still !== undefined && still.recoveredPath === outcome.file && this.savedRows.get(id) === this.fingerprint(still);
@@ -547,21 +574,8 @@ export class RecordingResults {
         return false;
       });
       if (!same) effects.log(`recording result: the partial of ${id} or its copy changed meanwhile, or did not answer; the partial stays where it is`);
-      // A copy that is not the one written, beside a partial that is: the row is partial again, to recover once more.
-      if (!copied && after === undefined) {
-        const verified = await bounded(effects.stat(partial));
-        const row = current();
-        if (row && verified !== undefined && verified !== "timeout" && verified.isFile() && sameFile(verified, before)) {
-          const { recoveredPath: _copy, recordingPath: _hint, ...back } = row;
-          this.update({ ...back, outcome: "partial", partialPath: partial });
-          this.set(this.results.map(r => r.id === id ? { ...r, recoverFailure: t("The recovered copy changed before the partial recording could be moved. Recover it again.", effects.language()) } : r));
-          effects.refresh();
-          await this.persist();
-          this.logAction("recover", id, "the copy changed; the row is partial again");
-          return true;
-        }
-      }
       else if (!durable) effects.log(`recording result: the row of ${id} left the saved history meanwhile; the partial stays`);
+      if (copyState === "differs" && await reopen()) return true;
       const saved = current();
       if (trashed && saved) {
         const { recordingPath: _hint, ...without } = saved;

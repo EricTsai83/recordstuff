@@ -582,6 +582,16 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(Date.now() - began).toBeLessThan(4000);
   });
 
+  it("on a disk without hard links publishes nothing, removes its copy and says why, never moving onto a reserved name", async () => {
+    const ctx = setup({ files: { link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); } } });
+    const partial = partialIn();
+    const refused = await ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    expect(refused).toBeInstanceOf(RecoveryRefused);
+    expect((refused as Error).message).toContain("This disk cannot take the recovered copy safely.");
+    expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+    expect(ctx.published).toEqual([]);
+  });
+
   it("cancelled while it publishes is cancelled, not failed", async () => {
     let gate!: () => void;
     const ctx = setup({ files: { exists: async (file: string) => { if (file.endsWith("11-00-00.mp4")) await new Promise<void>((resolve) => { gate = resolve; }); return fs.existsSync(file); } } });

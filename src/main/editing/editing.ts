@@ -198,6 +198,11 @@ export async function publish(
   /** Whether the export was cancelled meanwhile: nothing is published then. */
   cancelled: () => boolean = () => false,
   language?: Language,
+  /**
+   * Publish only by a hard link, which never replaces anything: a volume without them refuses (`ENOLINKS`) instead of
+   * the reserved-name move, whose last instant could replace a file (a recovery, 2026-12-03).
+   */
+  linksOnly = false,
 ): Promise<string> {
   const dir = path.dirname(part);
   const nameFor = typeof named === "string" ? (attempt: number): string => editedName(named, attempt, language) : named;
@@ -214,6 +219,7 @@ export async function publish(
       const code = (cause as NodeJS.ErrnoException).code;
       if (code === "EEXIST") continue;
       if (code === "ENOENT") throw cause;
+      if (linksOnly) throw Object.assign(new Error(`no hard link for ${target} (${code ?? String(cause)})`), { code: "ENOLINKS" });
       // No hard links on this volume (exFAT, some network shares): reserve the name, then move onto it.
       // Node has no rename that refuses to replace; the placeholder narrows the name's exposure to the instant between
       // the two calls, and only a file this export made is ever removed again.
@@ -961,13 +967,15 @@ export class Editing {
           if (!reserved.includes(target)) reserved.push(target);
           const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
           await this.journal((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);
-        }, () => run.cancelled, this.deps.language());
+        }, () => run.cancelled, this.deps.language(), true);
         this.deps.log(`editing: recovered ${partial} as ${published} (${bytes} bytes)`);
         settled = [...reserved];
         if (!(await this.files.exists(part))) settled.push(part);
       } catch (cause) {
         // Cancelled while publishing is a cancel too; one the edit view caused says so.
         failure = run.stopped ? new RecoveryRefused(run.stopped)
+          : (cause as NodeJS.ErrnoException).code === "ENOLINKS"
+            ? new RecoveryRefused(translate("This disk cannot take the recovered copy safely. Copy the partial recording to your Mac's disk, then recover it there.", this.deps.language()))
           : run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED" ? new ExportFailure("cancelled", String(cause)) : cause;
         this.deps.log(`editing: the recovery of ${partial} ${run.cancelled ? "was cancelled" : `failed: ${String(cause)}`}`);
         settled = await this.leftBehind([part], reserved);
