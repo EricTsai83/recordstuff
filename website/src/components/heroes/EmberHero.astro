@@ -63,7 +63,7 @@ const chapters = [
             <video data-edit-video src={editorVideo} poster={editor.src} preload="auto" muted playsinline disablepictureinpicture aria-label="Demonstration: select and remove a section, then save an edited copy."></video>
           </div>
         </div>
-        <!-- Shown while the pointer is over the demo, while focused, while paused and on touch screens. -->
+        <!-- Always shown, dimmed while the demo plays untouched; full strength on hover, focus, pause and touch screens. -->
         <button class="workflow-toggle" type="button" data-toggle aria-label="Pause demo" title="Pause demo">
           <span class="toggle-icon" data-pause-icon aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4" y="3" width="2.6" height="10" rx="0.8" /><rect x="9.4" y="3" width="2.6" height="10" rx="0.8" /></svg></span>
           <span class="toggle-icon" data-play-icon hidden aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4.5 2.8v10.4L13 8Z" /></svg></span>
@@ -87,7 +87,7 @@ const chapters = [
    */
   .hero {
     position: relative;
-    padding: calc(var(--section-y) * 1.1) 0 calc(var(--section-y) * 0.35);
+    padding: calc(var(--section-y) * 1.1) 0 0;
   }
   .hero-inner {
     position: relative;
@@ -119,16 +119,10 @@ const chapters = [
     align-items: center;
     gap: 0.9rem;
   }
-  @media (max-width: 640px) {
-    .hero { padding-top: 3rem; }
-    .hero-inner { gap: 1.6rem; }
-    .hero-heading { gap: 1.1rem; }
-    .hero-lede { font-size: 0.98rem; max-width: 30ch; }
-    .workflow { margin-top: 0.4rem; }
-  }
   .hero-meta { font-size: 0.8rem; max-width: 42ch; text-wrap: balance; }
-  .hero-meta a { color: var(--fg-muted); text-underline-offset: 3px; }
-  .hero-meta a:hover { color: var(--fg); text-decoration: underline; }
+  /* The other platform is a real choice, not metadata: underlined at rest like the download page's secondary links. */
+  .hero-meta a { color: var(--fg-muted); text-decoration: underline; text-decoration-color: rgba(161, 161, 170, 0.4); text-underline-offset: 3px; transition: color 0.2s ease, text-decoration-color 0.2s ease; }
+  .hero-meta a:hover { color: var(--fg); text-decoration-color: var(--fg); }
   /* .btn sets display, which would otherwise outrank the hidden attribute. */
   .hero-actions [hidden] {
     display: none;
@@ -143,7 +137,7 @@ const chapters = [
   .chapter-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
   .chapter-copy { font-size: 0.82rem; line-height: 1.4; color: var(--fg-dim); }
   .chapter[aria-current] .chapter-copy { color: var(--fg-muted); }
-  .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0; transform: translateY(4px); transition: opacity 180ms ease, transform 180ms ease, background 150ms ease; }
+  .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0.72; transition: opacity 180ms ease, background 150ms ease; }
   .workflow[data-stage="1"] .workflow-toggle { top: auto; bottom: 12px; }
   .workflow-toggle:hover { background: rgba(40, 40, 44, 0.8); }
   .toggle-icon { display: inline-flex; width: 14px; height: 14px; }
@@ -180,4 +174,13 @@ const chapters = [
   /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
   .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: var(--fg-muted); font-size: 10px; pointer-events: none; }
 
+  /* Phones: calmer hero spacing so the walkthrough starts sooner; the caption moves under the frame, off the art. */
+  @media (max-width: 640px) {
+    .hero { padding-top: 3rem; }
+    .hero-inner { gap: 1.6rem; }
+    .hero-heading { gap: 1.1rem; }
+    .hero-lede { font-size: 0.98rem; max-width: 30ch; }
+    .workflow { margin-top: 0.4rem; }
+    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); }
+  }
 </style>

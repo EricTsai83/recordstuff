@@ -33,7 +33,7 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
 
 <style>
   .specs {
-    padding-block: var(--section-y);
+    padding-block: calc(var(--section-y) * 0.8) calc(var(--section-y) * 0.7);
     display: flex;
     flex-direction: column;
     gap: 2.5rem;
@@ -101,5 +101,9 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     .cell-value {
       white-space: normal;
     }
+  }
+  @media (max-width: 360px) {
+    .cells { column-gap: 1rem; }
+    .cell-value { font-size: 0.8rem; white-space: nowrap; }
   }
 </style>

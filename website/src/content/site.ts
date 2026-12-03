@@ -164,7 +164,7 @@ export const settings = [
   { tab: "Recording", setting: "Output folder", options: "Any folder", fallback: "Movies → RecordStuff" },
   { tab: "Recording", setting: "File name format", options: "A pattern of {date}, {time} and other placeholders", fallback: "{date} {time}" },
   { tab: "Recording", setting: "Editable recordings", options: "On / Off; keeps the camera and each sound apart, so Edit… can still change them. Files are about twice as large", fallback: "Off" },
-  { tab: "Recording", setting: "Countdown", options: "Off / 3 / 5 / 10 s, with an optional tick", fallback: "3 s, tick on" },
+  { tab: "Recording", setting: "Countdown", options: "Off / 3 / 5 / 10 s, with an optional tick", fallback: "3 s, tick on" },
   { tab: "Recording", setting: "System audio", options: "On / Off, also in the menu bar menu and the Recording Studio; off records none of the computer's sound", fallback: "On" },
   { tab: "Recording", setting: "Microphone", options: "On / Off, also in the menu bar menu; mixed with system audio (use headphones to avoid speaker echo)", fallback: "On" },
   { tab: "Recording", setting: "Input device", options: "System default or a connected microphone", fallback: "System default" },

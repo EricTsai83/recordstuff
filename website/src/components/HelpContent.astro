@@ -64,11 +64,11 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff (<kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd>):</p>
     {settingsTabs.map((tab) => (
       <div class="table-scroll" role="region" aria-label={`${tab} settings`} tabindex="0">
-        <table class="settings-table">
+        <table class="settings-table" role="table">
           <caption>{tab}</caption>
-          <thead><tr><th>Setting</th><th>Options</th><th>Default</th></tr></thead>
-          <tbody>
-            {settings.filter((row) => row.tab === tab).map((row) => (<tr><td>{row.setting}</td><td>{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td>{row.fallback}</td></tr>))}
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting</th><th role="columnheader">Options</th><th role="columnheader">Default</th></tr></thead>
+          <tbody role="rowgroup">
+            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><td role="cell">{row.setting}</td><td role="cell">{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td role="cell" data-label="Default">{row.fallback}</td></tr>))}
           </tbody>
         </table>
       </div>
@@ -155,7 +155,10 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     text-decoration: none;
     transition: background 0.2s ease, border-color 0.2s ease;
   }
-  @media (max-width: 520px) { .help-topics a { min-height: 2.5rem; } }
+  @media (max-width: 520px) {
+    :where(.help-topics) ul { gap: 0.4rem; }
+    .help-topics a { min-height: 2.5rem; padding: 0 0.75rem; }
+  }
   .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {
     overflow-x: auto;
@@ -170,10 +173,27 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     width: 100%;
     min-width: 36rem;
   }
-  /* On a phone the tables fit the column and wrap, so the Default column is seen without swiping. */
-  @media (max-width: 640px) {
+  /* Whenever the reading column is narrower than the tables' 36rem, they fit it
+     and wrap at word boundaries (hyphenating only long words), so the Default
+     column is seen without swiping. */
+  @media (max-width: 720px) {
     .settings-table { min-width: 0; }
-    .prose.help .settings-table :is(th, td) { padding-inline: 0.4rem; overflow-wrap: anywhere; }
+    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; overflow-wrap: break-word; hyphens: auto; }
+    .prose.help .settings-table :is(th, td):first-child { padding-left: 0; }
+    .prose.help .settings-table :is(th, td):last-child { padding-right: 0; }
+  }
+  /* On a phone each setting becomes a short stacked row (name, options, then
+     "Default: …"), since three columns at that width split words. The header row
+     stays for assistive technology; the roles below keep the table semantics that
+     display changes can drop. */
+  @media (max-width: 480px) {
+    .settings-table, .settings-table tbody, .settings-table tr, .settings-table td { display: block; }
+    .settings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .settings-table tr { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+    .prose.help .settings-table td { padding: 0; border: 0; }
+    .settings-table td:first-child { color: var(--fg); font-weight: 500; }
+    .settings-table td[data-label]::before { content: attr(data-label) ": "; color: var(--fg-dim); }
+    .settings-table td + td { margin-top: 0.2rem; }
   }
   .settings-table th:nth-child(1) { width: 30%; }
   .settings-table th:nth-child(2) { width: 44%; }
