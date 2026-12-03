@@ -43,7 +43,7 @@ const windows = release.windows;
         <>
           <div class="download-action">
             <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated before the button, which it also describes. -->
-            <p class="download-warn" id="windows-warn">Not verified on Windows hardware.</p>
+            <p class="download-warn" id="windows-warn">x64 PCs only. Not verified on Windows hardware.</p>
             <a class="btn btn-primary" href={windows.url} download={windows.name} aria-describedby="windows-warn"><WindowsMark size={16} /> Download for Windows</a>
             <p class="download-details dim"><span>v{release.version} · {windows.architectureLabel}<span class="detail-sep"> ·</span></span> <span>.exe installer · {windows.sizeLabel}</span></p>
           </div>

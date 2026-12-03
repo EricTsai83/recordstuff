@@ -265,6 +265,12 @@ const favicon =
   .nav-link[aria-current="page"] {
     color: var(--fg);
   }
+  /* The current page also gets a short underline, so it differs from a hovered link. */
+  .nav-link[aria-current="page"] {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 6px;
+  }
   .nav-cta {
     display: inline-flex;
     align-items: center;

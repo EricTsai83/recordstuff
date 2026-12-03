@@ -168,6 +168,10 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     .help-topics a { min-height: 2.5rem; padding: 0 0.5rem; justify-content: center; width: 100%; }
   }
   @media (max-width: 560px) {
+    .topics-mac { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .help-topics a { padding: 0 0.3rem; font-size: 0.8rem; min-height: 2.45rem; }
+  }
+  @media (max-width: 369px) {
     .topics-mac { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
