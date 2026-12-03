@@ -26,6 +26,10 @@ on:
       - '!**.md'
       - '!docs/**'
       - '!website/**'
+      # Agent skills and their links: no test, script or build reads them, so a change there alone runs nothing
+      # (2026-12-03, as T3 Code's CI treats `.agents/`).
+      - '!.agents/**'
+      - '!.claude/**'
       # scripts/release.test.ts renders both READMEs' download block from the
       # website manifest, so a change to any of the three must run the check.
       - 'README.md'
@@ -37,6 +41,8 @@ on:
       - '!**.md'
       - '!docs/**'
       - '!website/**'
+      - '!.agents/**'
+      - '!.claude/**'
       - 'README.md'
       - 'README.zh-TW.md'
       - 'website/release-manifest.json'
