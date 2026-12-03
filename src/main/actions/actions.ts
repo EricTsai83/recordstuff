@@ -53,7 +53,7 @@ export interface ActionDeps {
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "otherAppsAudio" | "setOtherAppsAudio" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
@@ -349,11 +349,11 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         write: () => settings.setCountdownSound(action.setCountdownSound),
         applied: () => log(`settings: countdown sound ${settings.countdownSound ? "on" : "off"}`),
       });
-    } else if ("setAppAudioOnly" in action) {
-      await deps.savePreference("app audio only", {
+    } else if ("setOtherAppsAudio" in action) {
+      await deps.savePreference("other apps' sound", {
         locked: true,
-        write: () => settings.setAppAudioOnly(action.setAppAudioOnly),
-        applied: () => log(`settings: app audio only ${settings.appAudioOnly ? "on" : "off"}`),
+        write: () => settings.setOtherAppsAudio(action.setOtherAppsAudio),
+        applied: () => log(`settings: other apps' sound with a window ${settings.otherAppsAudio ? "on" : "off"}`),
       });
     } else if ("chooseWindow" in action) {
       // The Studio's grid (plan 103, D4): only between recordings, as every source choice; the window chosen is the one

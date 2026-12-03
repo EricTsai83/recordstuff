@@ -212,6 +212,12 @@ pub(crate) fn find_window(content: &SCShareableContent, window_id: u64) -> Resul
         .ok_or_else(|| CaptureError::new(crate::core::WINDOW_UNAVAILABLE, format!("window {window_id} is not available for capture (closed?)")))
 }
 
+/// The process that owns window `window_id`, while it is shareable.
+fn window_owner(content: &SCShareableContent, window_id: u64) -> Option<i32> {
+    let window = find_window(content, window_id).ok()?;
+    unsafe { window.owningApplication() }.map(|app| unsafe { app.processID() })
+}
+
 /// The running apps among `pids` that are not RecordStuff's own.
 fn chosen_apps(content: &SCShareableContent, pids: &[i32], own_pids: &[i32]) -> Result<Vec<Retained<SCRunningApplication>>, CaptureError> {
     let own: Vec<i32> = own_apps(content, own_pids).iter().map(|app| unsafe { app.processID() }).collect();
@@ -255,7 +261,8 @@ pub fn video_filter(content: &SCShareableContent, display: &SCDisplay, source: &
 }
 
 /// The filter of the audio-only stream, when the picture's stream cannot carry the sound asked for: `None` when it
-/// can (the display or an area of it, with everything the system plays) or when no system sound is wanted.
+/// can (the display or an area of it, with everything the system plays; a window, with its app's sound alone) or when
+/// no system sound is wanted.
 pub fn audio_filter(
     content: &SCShareableContent,
     display: &SCDisplay,
@@ -266,6 +273,10 @@ pub fn audio_filter(
     match (audio, source) {
         (SystemAudio::Off, _) | (SystemAudio::All, Source::Display | Source::Area { .. }) => Ok(None),
         (SystemAudio::All, _) => Ok(Some(filter(content, display, own_pids, SystemUi::default()).filter)),
+        // A window's app alone, the default since issue #61 (2026-12-03): the window's own stream carries it, as Cap's
+        // does, since ScreenCaptureKit gives a window's filter its app's sound; no second stream, whose 2x2 picture macOS
+        // showed as a blank entry in its sharing menu.
+        (SystemAudio::Apps(pids), Source::Window(id)) if window_owner(content, *id).is_some_and(|owner| pids == &[owner]) => Ok(None),
         (SystemAudio::Apps(pids), _) => {
             let apps = chosen_apps(content, pids, own_pids)?;
             Ok(Some(unsafe {

@@ -1523,7 +1523,7 @@ test("S152 the System audio picker in the Studio: On or Off in its menu, its met
   await expect(live.getByRole("meter", { name: "Microphone" })).toHaveCount(1);
 });
 
-test("S154 the Window picker in the Studio: the windows as a grid of cards a search narrows, one chosen becomes the source and the Screen reads Off, Record only this app's sound under it, locked while recording (plan 103, D4 and D14)", { tag: "@studio" }, async () => {
+test("S154 the Window picker in the Studio: the windows as a grid of cards a search narrows, one chosen becomes the source and the Screen reads Off, Also record other apps' sound under it, locked while recording (plan 103, D4 and D14)", { tag: "@studio" }, async () => {
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 720); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
@@ -1564,12 +1564,12 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
   await grid.getByRole("radio", { name: "Notes — TextEdit" }).click();
   await expect.poll(calls, { message: "S154 the card chosen is sent by its id and process" }).toEqual([["studioWindow", "12:502"]]);
   await expect(grid.getByRole("radio", { name: "Notes — TextEdit" }), "S154 and checked").toHaveAttribute("aria-checked", "true");
-  // Record only this app's sound, under the grid.
-  const appAudio = page.getByRole("switch", { name: "Record only this app's sound" });
-  await expect(appAudio, "S154 the app's sound alone is off by default").not.toBeChecked();
+  // Also record other apps' sound, under the grid: off, so a window records its app's sound alone (issue #61).
+  const appAudio = page.getByRole("switch", { name: "Also record other apps' sound" });
+  await expect(appAudio, "S154 the other apps' sound is off by default").not.toBeChecked();
   await clearCalls();
   await appAudio.click();
-  await expect.poll(calls, { message: "S154 the switch is the setting" }).toEqual([["studioAppAudioOnly", "on"]]);
+  await expect.poll(calls, { message: "S154 the switch is the setting" }).toEqual([["studioOtherAppsAudio", "on"]]);
   await page.keyboard.press("Escape");
   await expect(picker, "S154 the picker names the window").toHaveAccessibleName("Window: TextEdit — Notes");
   await expect(screen, "S154 and the Screen reads Off").toHaveAccessibleName("Screen: Off");
@@ -1582,7 +1582,7 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
 });
 
 
-test("S155 in a short window the Window picker's menu lies inside it, its search and Record only this app's sound in sight, only the grid scrolling (2026-12-02)", { tag: "@studio" }, async () => {
+test("S155 in a short window the Window picker's menu lies inside it, its search and Also record other apps' sound in sight, only the grid scrolling (2026-12-02)", { tag: "@studio" }, async () => {
   // Before, the menu kept its 32rem whatever room it had: opened above its button, it was cut off at the window's top.
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 460); });
   await host.evaluate(h => {

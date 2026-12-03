@@ -168,7 +168,7 @@ describe("SettingsStore", () => {
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
       source: { kind: "primary" },
-      appAudioOnly: false,
+      otherAppsAudio: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().outputDir).toBe("/Volumes/External/Recordings");
@@ -278,7 +278,7 @@ describe("quality settings", () => {
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
       source: { kind: "primary" },
-      appAudioOnly: false,
+      otherAppsAudio: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     const second = store();
@@ -299,7 +299,7 @@ describe("quality settings", () => {
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
       source: { kind: "primary" },
-      appAudioOnly: false,
+      otherAppsAudio: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
   });
@@ -354,7 +354,7 @@ describe("quality settings", () => {
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
       source: { kind: "primary" },
-      appAudioOnly: false,
+      otherAppsAudio: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
@@ -455,7 +455,7 @@ describe("hotkey settings (plan 016)", () => {
       updates: { enabled: true, lastAttempt: 0 },
       notifications: true,
       source: { kind: "primary" },
-      appAudioOnly: false,
+      otherAppsAudio: false,
       hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().hotkey).toEqual(custom);
@@ -623,23 +623,28 @@ describe("recording source (plan 103; a window is chosen per run since issue #53
 
   it("migrates a version 5 file on disk without the reset, writing version 6 with the source and no display at the next save", async () => {
     const display = { kind: "display", id: "7", label: "LG" };
-    const { source: _source, appAudioOnly: _app, ...v5 } = { ...defaultSettings("/old"), version: 5, display, countdown: 5 };
+    const { source: _source, otherAppsAudio: _app, ...v5 } = { ...defaultSettings("/old"), version: 5, display, countdown: 5 };
     await fs.writeFile(filePath, JSON.stringify(v5));
     const settings = store();
     expect(settings.display).toEqual(display);
     await settings.setNotifications(false);
     const written = JSON.parse(await fs.readFile(filePath, "utf8"));
-    expect(written).toMatchObject({ version: 6, outputDir: "/old", source: display, appAudioOnly: false, countdown: 5, notifications: false });
+    expect(written).toMatchObject({ version: 6, outputDir: "/old", source: display, otherAppsAudio: false, countdown: 5, notifications: false });
     expect(written).not.toHaveProperty("display");
     expect(await fs.readdir(dir)).toEqual(["settings.json"]);
   });
 
-  it("keeps App audio only off by default and round-trips it", async () => {
-    expect(store().appAudioOnly).toBe(false);
-    await store().setAppAudioOnly(true);
-    expect(store().appAudioOnly).toBe(true);
-    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, appAudioOnly: "yes" }))?.warnings)
-      .toContain("appAudioOnly is not a boolean: using off");
+  it("keeps Also record other apps' sound off by default and round-trips it; 3.3.0's appAudioOnly is no longer read (issue #61)", async () => {
+    for (const appAudioOnly of [false, true]) {
+      const read = parseSettings(JSON.stringify({ ...defaultSettings(DEFAULT), otherAppsAudio: undefined, appAudioOnly }));
+      expect(read?.settings.otherAppsAudio, "a window takes its app's sound alone, whatever 3.3.0 kept").toBe(false);
+      expect(read?.settings).not.toHaveProperty("appAudioOnly");
+    }
+    expect(store().otherAppsAudio).toBe(false);
+    await store().setOtherAppsAudio(true);
+    expect(store().otherAppsAudio).toBe(true);
+    expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, otherAppsAudio: "yes" }))?.warnings)
+      .toContain("otherAppsAudio is not a boolean: using off");
   });
 });
 

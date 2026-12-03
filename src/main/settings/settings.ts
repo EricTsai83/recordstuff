@@ -72,10 +72,12 @@ export interface Settings {
    */
   source: DisplayPreference;
   /**
-   * A window recording takes only its app's sound (plan 103, D14) rather than the whole system's; off by default, and
-   * nothing to a display recording. System audio off still records none.
+   * A window recording takes the other apps' sound too, the whole system's but RecordStuff's, rather than its app's
+   * alone (2026-12-03, the maintainer's decision on issue #61, replacing 3.3.0's `appAudioOnly`, off by default, which
+   * took the whole system's unless it was on: the field is no longer read). Off by default; nothing to a display
+   * recording. System audio off still records none.
    */
-  appAudioOnly: boolean;
+  otherAppsAudio: boolean;
   /**
    * Whether macOS recordings leave out the menu bar and its status items, the Dock, and desktop icons and widgets: one
    * switch each (plan 099, D1; one switch for all three in plan 076's D6). A hidden menu bar or Dock that keeps a strip
@@ -187,8 +189,8 @@ export function defaultSettings(outputDir: string): Settings {
     updates: { enabled: true, lastAttempt: 0 },
     notifications: true,
     source: DEFAULT_DISPLAY_PREFERENCE,
-    // Off: the whole system's sound, as a display recording has; the app alone is a choice (plan 103, D14).
-    appAudioOnly: false,
+    // Off: a window records its app's sound alone; the whole system's is a choice (issue #61).
+    otherAppsAudio: false,
     // Off: an update must not change what existing recordings show, and what is on screen is what users expect.
     hideMenuBar: false,
     hideDock: false,
@@ -297,7 +299,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
     : field("display", isDisplayPreference, DEFAULT_DISPLAY_PREFERENCE, "display is invalid: using primary display");
   if (kept.kind === "window") warnings.push("source names a window, which is chosen again each run: using primary display");
   const source: DisplayPreference = kept.kind === "window" ? DEFAULT_DISPLAY_PREFERENCE : kept;
-  const appAudioOnly = field("appAudioOnly", isBoolean, defaults.appAudioOnly, `appAudioOnly is not a boolean: using ${defaults.appAudioOnly ? "on" : "off"}`);
+  const otherAppsAudio = field("otherAppsAudio", isBoolean, defaults.otherAppsAudio, `otherAppsAudio is not a boolean: using ${defaults.otherAppsAudio ? "on" : "off"}`);
   const hideMenuBar = field("hideMenuBar", isBoolean, defaults.hideMenuBar, `hideMenuBar is not a boolean: using ${defaults.hideMenuBar ? "on" : "off"}`);
   const hideDock = field("hideDock", isBoolean, defaults.hideDock, `hideDock is not a boolean: using ${defaults.hideDock ? "on" : "off"}`);
   const hideDesktop = field("hideDesktop", isBoolean, defaults.hideDesktop, `hideDesktop is not a boolean: using ${defaults.hideDesktop ? "on" : "off"}`);
@@ -334,7 +336,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const libraryShown = field<string | null | undefined>("libraryShown", isShown, undefined, "libraryShown is invalid: showing every recording");
   // Absent in every file written before the guide: done, so only a new install, which has no file, sees it.
   const onboardingDone = field("onboardingDone", isBoolean, true, "onboardingDone is not a boolean: the guide stays closed");
-  return { settings: { appearance, source: copySource(source), appAudioOnly, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
+  return { settings: { appearance, source: copySource(source), otherAppsAudio, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
     updates: notifiedVersion === undefined ? updates : { ...updates, notifiedVersion }, notifications, countdown, countdownSound,
     systemAudio, microphone, ...(microphoneDevice === undefined ? {} : { microphoneDevice: { id: microphoneDevice.id, label: microphoneDevice.label } }),
     audioVolume: { system: audioVolume.system, microphone: audioVolume.microphone },
@@ -385,10 +387,10 @@ export class SettingsStore {
     return this.save((current) => ({ ...current, source: snapshot }));
   }
 
-  get appAudioOnly(): boolean { return this.settings.appAudioOnly; }
+  get otherAppsAudio(): boolean { return this.settings.otherAppsAudio; }
 
-  setAppAudioOnly(enabled: boolean): Promise<void> {
-    return this.setSwitch("appAudioOnly", enabled, "app audio only");
+  setOtherAppsAudio(enabled: boolean): Promise<void> {
+    return this.setSwitch("otherAppsAudio", enabled, "other apps' sound");
   }
 
   /** The three switches of plan 099, as the recording asks for them. */

@@ -382,7 +382,7 @@ function installPanelHandlers(): void {
       return { view: settingsView(sessionState, state.cameraContext), applied: action !== undefined };
     }
     // The Studio's choices over the preview (plan 097): the same settings as Recording settings', saved as main saves them.
-    if (["studioType", "studioScreen", "studioWindow", "studioAppAudioOnly", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
+    if (["studioType", "studioScreen", "studioWindow", "studioOtherAppsAudio", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
       const context = state.cameraContext;
       const sessionState: RecordingState = state.cameraState ?? { type: "idle" };
       const action = settingsAction(sessionState, context, group, choice);
@@ -399,7 +399,7 @@ function installPanelHandlers(): void {
         const chosen = context.windows.list.find((entry) => entry.id === action.chooseWindow.id && entry.pid === action.chooseWindow.pid);
         if (chosen) state.cameraContext = { ...context, source: { kind: "window", app: { id: chosen.appId, name: chosen.app }, title: chosen.title }, windows: { ...context.windows, chosen: { id: chosen.id, pid: chosen.pid } } };
       }
-      if (typeof action === "object" && "setAppAudioOnly" in action) state.cameraContext = { ...context, appAudioOnly: action.setAppAudioOnly };
+      if (typeof action === "object" && "setOtherAppsAudio" in action) state.cameraContext = { ...context, otherAppsAudio: action.setOtherAppsAudio };
       const systemUi = context.systemUi ?? { menuBar: false, dock: false, desktop: false };
       if (typeof action === "object" && "setHideMenuBar" in action) state.cameraContext = { ...context, systemUi: { ...systemUi, menuBar: action.setHideMenuBar } };
       if (typeof action === "object" && "setHideDock" in action) state.cameraContext = { ...context, systemUi: { ...systemUi, dock: action.setHideDock } };

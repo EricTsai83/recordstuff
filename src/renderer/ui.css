@@ -1591,7 +1591,7 @@
     overflow-x: hidden;
     overflow-y: auto;
   }
-  /* In the Window menu only the grid scrolls, so the search above it and Search again and Record only this app's sound
+  /* In the Window menu only the grid scrolls, so the search above it and Search again and Also record other apps' sound
      below it stay in sight however short the window (2026-12-02); a few rows' room is kept, below which the whole
      menu scrolls as the others do. */
   .studio-window-menu > * {
