@@ -9,13 +9,13 @@ Record. Cut. Done. A menu bar app that records one screen or one window with its
 ## Download
 
 <!-- release-download:start -->
-Download **[RecordStuff 3.2.0 for macOS Apple silicon (arm64)](https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/RecordStuff-3.2.0-arm64-selfsigned.dmg)** (134,018,754 bytes). [Release notes](https://github.com/EricTsai83/recordstuff/releases/tag/v3.2.0) · [SHA256SUMS](https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/SHA256SUMS) · [Latest release](https://github.com/EricTsai83/recordstuff/releases/latest).
+Download **[RecordStuff 3.3.0 for macOS Apple silicon (arm64)](https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/RecordStuff-3.3.0-arm64-selfsigned.dmg)** (134,083,786 bytes). [Release notes](https://github.com/EricTsai83/recordstuff/releases/tag/v3.3.0) · [SHA256SUMS](https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/SHA256SUMS) · [Latest release](https://github.com/EricTsai83/recordstuff/releases/latest).
 
-SHA-256: `c9ced76f36b1ed634f4ab4c7ea1bce9428f27074e5032d54eafe4e145a6afe6a`.
+SHA-256: `9dc9a0076727f080bfdd39ab8825e6c605bce7ca89958f9c30c06d94d6340810`.
 
-Windows: **[RecordStuff 3.2.0 for Windows x64](https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/RecordStuff-3.2.0-x64-unsigned-setup.exe)** (103,387,780 bytes), unsigned and built by CI; capture has not been verified on Windows hardware.
+Windows: **[RecordStuff 3.3.0 for Windows x64](https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/RecordStuff-3.3.0-x64-unsigned-setup.exe)** (103,417,325 bytes), unsigned and built by CI; capture has not been verified on Windows hardware.
 
-SHA-256: `931bea821f68c764df56d1dd9d1d23e49f373ffd80699222ae881615219cef74`.
+SHA-256: `b93c9997c531a9d8baed821a89cb0b5ee08f86320d947eab6602390108a6bac8`.
 <!-- release-download:end -->
 
 - **macOS**: drag RecordStuff into Applications. If it is blocked, open **System Settings → Privacy & Security** and click **Open Anyway** ([Apple's guidance](https://support.apple.com/102445)).

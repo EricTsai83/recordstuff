@@ -1,27 +1,27 @@
 {
-  "version": "3.2.0",
-  "tag": "v3.2.0",
-  "sourceCommit": "fa1e804e85c70ae6a79194fe2c07b6b40ebacf49",
-  "publishedAt": "2026-11-01T18:53:05Z",
+  "version": "3.3.0",
+  "tag": "v3.3.0",
+  "sourceCommit": "59ea1db0606cd7362e5585c4781298c41b73ad3a",
+  "publishedAt": "2026-12-03T04:14:40Z",
   "platform": "darwin-arm64",
   "architecture": "arm64",
   "dmg": {
-    "name": "RecordStuff-3.2.0-arm64-selfsigned.dmg",
-    "size": 134018754,
-    "sha256": "c9ced76f36b1ed634f4ab4c7ea1bce9428f27074e5032d54eafe4e145a6afe6a",
-    "url": "https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/RecordStuff-3.2.0-arm64-selfsigned.dmg"
+    "name": "RecordStuff-3.3.0-arm64-selfsigned.dmg",
+    "size": 134083786,
+    "sha256": "9dc9a0076727f080bfdd39ab8825e6c605bce7ca89958f9c30c06d94d6340810",
+    "url": "https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/RecordStuff-3.3.0-arm64-selfsigned.dmg"
   },
-  "sha256sumsUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/SHA256SUMS",
+  "sha256sumsUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/SHA256SUMS",
   "windows": {
     "platform": "win32-x64",
-    "name": "RecordStuff-3.2.0-x64-unsigned-setup.exe",
-    "size": 103387780,
-    "sha256": "931bea821f68c764df56d1dd9d1d23e49f373ffd80699222ae881615219cef74",
-    "url": "https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/RecordStuff-3.2.0-x64-unsigned-setup.exe",
-    "recordUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/release-win32-x64.json"
+    "name": "RecordStuff-3.3.0-x64-unsigned-setup.exe",
+    "size": 103417325,
+    "sha256": "b93c9997c531a9d8baed821a89cb0b5ee08f86320d947eab6602390108a6bac8",
+    "url": "https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/RecordStuff-3.3.0-x64-unsigned-setup.exe",
+    "recordUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/release-win32-x64.json"
   },
-  "releaseJsonUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.2.0/release.json",
-  "releaseUrl": "https://github.com/EricTsai83/recordstuff/releases/tag/v3.2.0",
-  "notesUrl": "https://github.com/EricTsai83/recordstuff/releases/tag/v3.2.0",
-  "verifiedAt": "2026-11-01T18:54:50.468Z"
+  "releaseJsonUrl": "https://github.com/EricTsai83/recordstuff/releases/download/v3.3.0/release.json",
+  "releaseUrl": "https://github.com/EricTsai83/recordstuff/releases/tag/v3.3.0",
+  "notesUrl": "https://github.com/EricTsai83/recordstuff/releases/tag/v3.3.0",
+  "verifiedAt": "2026-12-03T04:16:15.351Z"
 }
