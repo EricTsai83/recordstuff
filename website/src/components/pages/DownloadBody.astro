@@ -90,11 +90,11 @@ const windows = release.windows;
   .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
   .verification { border-block: 1px solid var(--border); }
-  /* The same size and left edge as "Older versions"; the chevron hangs in the margin on wider screens. */
-  .verification summary { position: relative; cursor: pointer; padding: 1rem 0; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.01em; list-style: none; }
+  /* The same size and left edge as "Older versions", with the chevron at the row's end at every width. */
+  .verification summary { position: relative; cursor: pointer; padding: 1rem 1.6rem 1rem 0; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.01em; list-style: none; }
   .verification summary::-webkit-details-marker { display: none; }
   /* A line chevron like the nav's, not the browser's filled triangle. */
-  .verification summary::before { content: ""; position: absolute; left: -1.35rem; top: 1.95rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.2s ease; }
+  .verification summary::before { content: ""; position: absolute; right: 0.3rem; top: 1.95rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.2s ease; }
   .verification[open] summary::before { transform: rotate(45deg); }
   .verification summary span { display: block; font-size: 0.85rem; font-weight: 400; margin-top: 0.35rem; }
   .verification-content { padding: 1rem 0 1.5rem; }
@@ -178,9 +178,6 @@ const windows = release.windows;
     .platforms { gap: 2.75rem; }
     .platform-section { gap: 1.25rem; }
     .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
-    /* On a phone the chevron moves to the row's end, so the title keeps the page's left edge. */
-    .verification summary { padding-right: 1.6rem; }
-    .verification summary::before { left: auto; right: 0.3rem; }
     .download-action .btn { width: 100%; }
   }
   @media (max-width: 360px) {

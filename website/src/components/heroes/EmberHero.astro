@@ -202,25 +202,16 @@ const chapters = [
   /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
   .scene-note-os { display: none; }
   :global(:root[data-visitor-os="windows"]) .scene-note-os { display: inline; }
-  /* A desktop window up to 1100 px tall shows the whole walkthrough in either chapter (Trim's frame is the taller), campsite included, without scrolling. */
-  @media (min-width: 900px) and (max-height: 1100px) {
-    .hero { padding-top: 1.6rem; }
-    .hero-inner { gap: 1.2rem; }
-    .hero-heading { gap: 0.9rem; }
-    /* The frame scales with the window's height (Trim's 1096:696 frame is the taller), so its control is never below the fold. */
-    .workflow { max-width: clamp(440px, calc((100vh - 528px) * 1.575), 820px); margin-top: 0.25rem; }
-    .hero-scene { max-width: clamp(440px, calc((100vh - 528px) * 1.575), 820px); }
-  }
-  /* A short laptop window (768 px and so on) gets a smaller walkthrough still, so the tent and fire stay in view. */
-  @media (min-width: 900px) and (max-height: 820px) {
-    .hero { padding-top: 0.6rem; }
-    .hero-inner { gap: 0.85rem; }
-    .hero-heading { gap: 0.6rem; }
-    .hero-title { font-size: clamp(2.5rem, 4.6vw, 3.7rem); }
-    .hero-lede { font-size: 1rem; }
-    .workflow, .hero-scene { max-width: clamp(480px, calc((100vh - 448px) * 1.575), 560px); }
-    .workflow-chapters { margin-bottom: 10px; }
-    .chapter-copy { font-size: 0.78rem; }
+  /* On a desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), its caption and its control
+     are in the first view at any height; a Windows visitor's warning line is counted in. */
+  @media (min-width: 900px) {
+    .hero { --hero-extra: 0px; --hero-above: calc(308px + 20vh); padding-top: clamp(0.5rem, calc((100vh - 720px) * 0.08), 5rem); }
+    :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 30px; }
+    .hero-inner { gap: clamp(0.8rem, calc((100vh - 600px) * 0.035), 1.2rem); }
+    .hero-heading { gap: clamp(0.6rem, calc((100vh - 600px) * 0.025), 0.9rem); }
+    .hero-title { font-size: clamp(2.5rem, min(6.4vw, calc(100vh * 0.09)), 5.2rem); }
+    .workflow, .hero-scene { max-width: clamp(380px, calc((100vh - var(--hero-extra) - var(--hero-above)) * 1.575), 900px); }
+    .workflow { margin-top: 0.25rem; }
   }
   .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: var(--fg-muted); font-size: 10px; pointer-events: none; }
 
