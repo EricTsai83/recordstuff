@@ -135,8 +135,10 @@ export function startWorkflow(root: HTMLElement): void {
   [root.querySelector('[role="group"]')!, toggle].forEach(target => target.addEventListener('keydown', onChapterKey));
   reduced.addEventListener('change', () => { paused = reduced.matches; refreshArtwork(); last = 0; draw(); });
   video.addEventListener('ended', () => { if (stage === 1) void choose(0); });
-  // Include the chapters: while they are visible, the playback state they show must stay current.
-  new IntersectionObserver(entries => { visible = entries[0].isIntersecting; last = 0; draw(); }, { threshold: 0 }).observe(root);
+  // The story's clock runs once a good part of the frame itself is on screen, not merely the chapter tabs above it, so a
+  // visitor still reading the hero on a short phone does not miss the opening steps.
+  const frame = root.querySelector<HTMLElement>('.workflow-stage') ?? root;
+  new IntersectionObserver(entries => { visible = entries[0].isIntersecting; last = 0; draw(); }, { threshold: 0.4 }).observe(frame);
   document.addEventListener('visibilitychange', () => { last = 0; draw(); });
   const tick = (now: number): void => {
     if (stage === 0 && !paused && visible && !document.hidden) {

@@ -8,12 +8,12 @@ export function renderInlineCode(body: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/[⌃⌥⇧⌘]+[A-Za-z0-9,]/g, keycaps);
+    .replace(/([⌃⌥⇧⌘]+[A-Za-z0-9,])([.,;:)]?)/g, (_, chord: string, mark: string) => keycaps(chord, mark));
 }
 
-/** One keycap per key, the chord kept on one line. */
-export function keycaps(chord: string): string {
-  return `<span class="keys">${[...chord].map((key) => `<kbd>${key}</kbd>`).join("")}</span>`;
+/** One keycap per key, the chord kept on one line together with the punctuation right after it. */
+export function keycaps(chord: string, mark = ""): string {
+  return `<span class="keys">${[...chord].map((key) => `<kbd>${key}</kbd>`).join("")}${mark}</span>`;
 }
 
 /** A Help table cell: escaped text with shortcuts as keycaps and Chinese runs marked for a Chinese voice. */

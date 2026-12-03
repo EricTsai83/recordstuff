@@ -186,8 +186,9 @@ const chapters = [
   .chapter-copy { font-size: 0.82rem; line-height: 1.4; color: var(--fg-dim); text-wrap: pretty; }
   .chapter[aria-current] .chapter-copy { color: var(--fg-muted); }
   .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0.72; transition: opacity 180ms ease, background 150ms ease; }
-  /* In Trim the control sits in the preview's empty top-right corner, under the editor's close button, clear of the timeline. */
-  .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.075); }
+  /* In Trim the control sits in the preview's empty top-right corner, under the editor's close button, clear of the timeline;
+     a stronger fill tells the site's control from the recorded editor's. */
+  .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.075); background: rgba(10, 10, 11, 0.85); border-color: rgba(245, 245, 244, 0.32); }
   .workflow-toggle:hover { background: rgba(40, 40, 44, 0.8); }
   .toggle-icon { display: inline-flex; width: 14px; height: 14px; }
   .toggle-icon[hidden] { display: none; }
@@ -250,7 +251,7 @@ const chapters = [
     .workflow { margin-top: 0.4rem; }
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
     /* Above the frame's shadow, in the muted text colour, so it keeps its contrast. */
-    .scene-note { position: relative; z-index: 1; display: block; margin-top: 0.5rem; padding: 0; background: none; color: var(--fg-muted); font-size: 0.75rem; text-align: center; }
+    .scene-note { position: relative; inset: auto; z-index: 1; display: block; margin-top: 0.5rem; padding: 0; background: none; color: var(--fg-muted); font-size: 0.75rem; text-align: center; }
   }
   /* The narrowest phones: the headline on two lines and less space above it, so the walkthrough comes into view sooner. */
   @media (max-width: 360px) {

@@ -38,6 +38,8 @@ const { title, description } = Astro.props;
   /* With a platform chosen, the visible block is the first thing in the text. */
   :global(:root[data-platform]) .reading-content :global(.prose > [data-only] > h2:first-child) { margin-top: 0; padding-top: 0; border-top: 0; }
   .reading-content :global(.prose p) { margin-bottom: 1.25rem; }
+  /* No single word left alone on a paragraph's or list item's last line. */
+  .reading-content :global(.prose :is(p, li, dd)) { text-wrap: pretty; }
   .reading-content :global(.prose li) { margin-bottom: 0.6rem; }
   .reading-content :global(.prose .steps) { padding-left: 0; margin: 1.25rem 0; gap: 0; }
   .reading-content :global(.prose .step) { margin: 0; padding: 1.1rem 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; grid-template-columns: 1.8rem minmax(0, 1fr); }

@@ -141,9 +141,10 @@ const windows = release.windows;
   @media (max-width: 640px) { section:has(> .platform-header #older-title) { margin-top: -2.75rem; } }
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
-  section:has(> .platform-header #older-title) { gap: 0.4rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
+  /* Plain text, not a row: a smaller heading and no closing rule, so only the real disclosure above looks clickable. */
+  section:has(> .platform-header #older-title) { gap: 0.3rem; padding-bottom: 0; }
   section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
-  section:has(> .platform-header #older-title) .platform-name { font-size: 1.35rem; }
+  section:has(> .platform-header #older-title) .platform-name { font-size: 1.05rem; }
   .platform-name {
     font-weight: 500;
     font-size: 1.35rem;
