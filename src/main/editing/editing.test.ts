@@ -545,6 +545,25 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(ctx.published).toEqual([]);
   });
 
+  it("lets the edit view ask the worker only once the recovery it stopped has ended", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ctx.worker.inspect).not.toHaveBeenCalled();
+    fail(new ExportFailure("cancelled", "cancelled"));
+    await recovering;
+    expect(await opening).toBe(true);
+    await vi.waitFor(() => expect(ctx.worker.inspect).toHaveBeenCalled());
+  });
+
   it("cancelled while it publishes is cancelled, not failed", async () => {
     let gate!: () => void;
     const ctx = setup({ files: { exists: async (file: string) => { if (file.endsWith("11-00-00.mp4")) await new Promise<void>((resolve) => { gate = resolve; }); return fs.existsSync(file); } } });
@@ -701,6 +720,32 @@ describe("publication", () => {
     expect(fs.readFileSync(target, "utf8")).toBe("someone's file");
     expect(path.basename(published)).toBe("Talk (edited 2).mp4");
     expect(fs.readFileSync(published, "utf8")).toBe("export");
+  });
+
+  it("on a volume without hard links publishes nothing when cancelled while its reserved name is checked", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    let cancelled = false;
+    const real = files();
+    const noLinks = { ...real, link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); },
+      mark: async (file: string) => { const mark = await real.mark(file); cancelled = true; return mark; } };
+    await expect(publish(part, "Talk", noLinks, () => undefined, async () => undefined, () => cancelled)).rejects.toMatchObject({ code: "ECANCELED" });
+    expect(fs.existsSync(path.join(dir, "Movies", "Talk (edited).mp4"))).toBe(false);
+    expect(fs.readFileSync(part, "utf8")).toBe("export");
+  });
+
+  it("leaves a placeholder it cannot check", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    const target = path.join(dir, "Movies", "Talk (edited).mp4");
+    let reserved = false;
+    const real = files();
+    const failing = { ...real, link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); },
+      reserve: async (file: string) => { const mark = await real.reserve(file); reserved = true; return mark; },
+      mark: async (file: string) => { if (reserved) throw Object.assign(new Error("EIO"), { code: "EIO" }); return real.mark(file); },
+      rename: async () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); } };
+    await expect(publish(part, "Talk", failing, () => undefined)).rejects.toMatchObject({ code: "EIO" });
+    expect(fs.existsSync(target)).toBe(true);
   });
 
   it("takes the next name when one appears between the check and the link", async () => {

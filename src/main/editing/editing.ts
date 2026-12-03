@@ -118,10 +118,13 @@ const defaultFiles: PublicationFiles = {
 
 /** Removes `file` only while it is still the empty placeholder `mark` names: never a file someone put there since. */
 async function removePlaceholder(file: string, mark: FileMark, files: PublicationFiles, log: (message: string) => void): Promise<void> {
-  const now = await files.mark(file).catch((cause: unknown) => {
+  let now: FileMark | undefined;
+  try {
+    now = await files.mark(file);
+  } catch (cause) {
     log(`editing: could not check the placeholder ${file}; left for the next launch: ${String(cause)}`);
-    return mark;
-  });
+    return;
+  }
   if (!now) return;
   if (now.ino !== mark.ino || now.dev !== mark.dev || now.size !== 0) {
     log(`editing: ${file} is no longer the placeholder this export reserved; left alone`);
@@ -231,6 +234,7 @@ export async function publish(
           log(`editing: ${target} changed after it was reserved; it is left as it is`);
           continue;
         }
+        if (cancelled()) stop();
         await files.rename(part, target);
         return target;
       } catch (move) {
@@ -648,6 +652,9 @@ export class Editing {
       return true;
     }
     const removed = loaded.kind === "ok" ? loaded.record.removed : [];
+    // A recovery this view stopped ends first: its cancel may end the worker, and the view asks a fresh one.
+    await this.recoveryRun?.promise;
+    if (!current()) return this.abandoned();
     try {
       const plan = await this.deps.runner.inspect({ source: file.path, removed: removed.map(([from, to]) => ({ from, to })) });
       open = current();

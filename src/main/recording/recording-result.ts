@@ -23,6 +23,19 @@ export const isPermissionFailure = (code: ErrorCode): boolean => PERMISSION_FAIL
 export const RETRY_DELAYS_MS: readonly number[] = [2000, 5000, 15_000, 30_000];
 /** How long one partial-file check waits for a slow or disconnected volume. */
 const STAT_BOUND_MS = 2000;
+
+/** A file check that answers within `STAT_BOUND_MS`, as undefined when it failed, or "timeout". */
+async function bounded<T>(check: Promise<T>): Promise<T | undefined | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      check.catch(() => undefined),
+      new Promise<"timeout">(resolve => { timer = setTimeout(() => resolve("timeout"), STAT_BOUND_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** `safe`: nothing the user would lose; `writing`: a save is still in flight, so exit is not offered. */
 export type FlushOutcome = "safe" | "unsaved" | "writing";
 
@@ -479,11 +492,7 @@ export class RecordingResults {
     try {
       mark(true);
       // Bounded, as every check of a partial is: a volume that does not answer leaves the row as it was, to try again.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const before = await Promise.race([
-        effects.stat(partial).catch(() => undefined),
-        new Promise<"timeout">(resolve => { timer = setTimeout(() => resolve("timeout"), STAT_BOUND_MS); }),
-      ]).finally(() => clearTimeout(timer));
+      const before = await bounded(effects.stat(partial));
       if (before === "timeout") {
         mark(false, t("The partial recording's volume did not answer. Try again.", effects.language()));
         return true;
@@ -515,13 +524,17 @@ export class RecordingResults {
         effects.refresh();
         return true;
       }
-      const after = await effects.stat(partial).catch(() => undefined);
-      const same = after !== undefined && after.isFile() && after.ino === before.ino && after.dev === before.dev && after.size === before.size;
-      const trashed = same && await effects.trash(partial).then(() => true, (cause: unknown) => {
+      const after = await bounded(effects.stat(partial));
+      const same = after !== undefined && after !== "timeout" && after.isFile() && after.ino === before.ino && after.dev === before.dev && after.size === before.size;
+      // Saved still, with its copy, right before the Trash: a removal committed meanwhile keeps the partial.
+      const still = current();
+      const durable = still !== undefined && still.recoveredPath === outcome.file && this.savedRows.get(id) === this.fingerprint(still);
+      const trashed = same && durable && await effects.trash(partial).then(() => true, (cause: unknown) => {
         effects.log(`recording result: the partial of ${id} stays where it was: ${String(cause)}`);
         return false;
       });
-      if (!same) effects.log(`recording result: the partial of ${id} changed meanwhile and stays where it is`);
+      if (!same) effects.log(`recording result: the partial of ${id} changed meanwhile, or did not answer, and stays where it is`);
+      else if (!durable) effects.log(`recording result: the row of ${id} left the saved history meanwhile; the partial stays`);
       const saved = current();
       if (trashed && saved) {
         const { recordingPath: _hint, ...without } = saved;
@@ -593,9 +606,11 @@ export class RecordingResults {
     if (action === "reveal") {
       if (result.outcome !== "partial" || !result.partialPath) return false;
       const confirmed = await this.exists(result, effects.stat);
-      if (!this.results.some(r => r.id === id)) return false;
+      // The row as it is now: a recovery may have changed it meanwhile, and only the same partial is marked unknown.
+      const now = this.results.find(r => r.id === id);
+      if (!now) return false;
       if (!confirmed) {
-        this.update(this.unknown(result));
+        if (now.outcome === "partial" && now.partialPath === result.partialPath) this.update(this.unknown(now));
         effects.refresh();
         return false;
       }

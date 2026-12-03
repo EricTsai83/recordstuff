@@ -1425,7 +1425,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // The name it would have been saved as, from its temporary one, marked editable as its description says (2026-12-03).
     recoverPartial: async (partial) => {
       const stem = path.basename(partial).replace(/\.recording\.mp4$/i, "");
-      const { editable: marked } = await mp4Facts(partial);
+      // Bounded, as every check of a partial is: a volume that does not answer gives the name without the editable marker.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const facts = await Promise.race([mp4Facts(partial), new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), 2000); })]);
+      clearTimeout(timer);
+      const marked = facts?.editable ?? false;
       try {
         return { file: await editing.recover(partial, (attempt) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined) };
       } catch (cause) {

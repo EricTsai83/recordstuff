@@ -442,6 +442,44 @@ describe("recovering a partial recording (2026-12-03)", () => {
     expect(await store.act("a", "recover", io)).toBe(true);
     expect(io.trash).not.toHaveBeenCalled();
   });
+  it("keeps the partial when the row leaves the saved history while its last check runs, or that check does not answer", async () => {
+    for (const how of ["removed", "silent"] as const) {
+      vi.useFakeTimers();
+      try {
+        const store = new RecordingResults({ load: async () => [], save: async () => {} }, () => {}, () => {}, []), io = effects();
+        store.update(cut);
+        expect(await store.acknowledge("a")).toBe(true);
+        let checks = 0;
+        io.stat.mockImplementation(async () => {
+          checks++;
+          if (checks === 2) {
+            if (how === "removed") await store.remove("a");
+            else await new Promise(() => {});
+          }
+          return { isFile: () => true, size: 1, ino: 1, dev: 1 } as never;
+        });
+        const acting = store.act("a", "recover", io);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await acting).toBe(true);
+        expect(io.trash, how).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+  it("lets a Show partial recording that ends after a recovery leave the recovered row as it is", async () => {
+    const store = new RecordingResults(), io = effects();
+    identified(io);
+    store.update(cut);
+    let answer!: () => void;
+    io.stat.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve({ isFile: () => false, size: 0 } as never); }));
+    const revealing = store.act("a", "reveal", io);
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    expect(await store.act("a", "recover", io)).toBe(true);
+    answer();
+    expect(await revealing).toBe(false);
+    expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a recovered.mp4" });
+  });
   it("leaves the row to try again when the partial's volume does not answer", async () => {
     vi.useFakeTimers();
     try {
