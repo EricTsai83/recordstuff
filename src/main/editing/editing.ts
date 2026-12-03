@@ -138,6 +138,9 @@ async function removePlaceholder(file: string, mark: FileMark, files: Publicatio
 /** An export's temporary file: hidden, in the recording's folder, named so only RecordStuff's own are ever removed. */
 export const OWNED_PART = /^\..*\.recordstuff-export-[0-9a-f]{12}\.part$/;
 
+/** What a volume without hard links answers a link with. */
+const NO_LINKS = new Set(["ENOTSUP", "EOPNOTSUPP", "EPERM", "EMLINK", "ENOSYS"]);
+
 /** A recovery that cannot start now: a recording, a Live preview, a save, quit, or another copy being saved. */
 export class RecoveryRefused extends Error {}
 
@@ -219,7 +222,11 @@ export async function publish(
       const code = (cause as NodeJS.ErrnoException).code;
       if (code === "EEXIST") continue;
       if (code === "ENOENT") throw cause;
-      if (linksOnly) throw Object.assign(new Error(`no hard link for ${target} (${code ?? String(cause)})`), { code: "ENOLINKS" });
+      // Only a volume that has no hard links is refused as such; any other error (permissions, I/O) fails as it is.
+      if (linksOnly) {
+        if (code && NO_LINKS.has(code)) throw Object.assign(new Error(`no hard link for ${target} (${code})`), { code: "ENOLINKS" });
+        throw cause;
+      }
       // No hard links on this volume (exFAT, some network shares): reserve the name, then move onto it.
       // Node has no rename that refuses to replace; the placeholder narrows the name's exposure to the instant between
       // the two calls, and only a file this export made is ever removed again.
@@ -937,7 +944,9 @@ export class Editing {
    * journalled, published without replacing anything, and cancelled by a recording, a Live preview or quit. The path
    * published; throws `RecoveryRefused` when it cannot start now, an `ExportFailure` when the worker failed.
    */
-  async recover(partial: string, named: (attempt: number) => string, progress: (fraction: number) => void): Promise<{ file: string; mark: FileMark }> {
+  async recover(partial: string, named: (attempt: number, editable: boolean) => string, progress: (fraction: number) => void,
+    /** Whether the copy written is an editable recording, read from the copy itself (it is local and whole). */
+    editable: (copy: string) => Promise<boolean> = async () => false): Promise<{ file: string; mark: FileMark }> {
     const block = this.blockReason();
     if (block) throw new RecoveryRefused(block);
     if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
@@ -963,7 +972,8 @@ export class Editing {
         // The copy as written, known again by its inode wherever it is published (a link or a rename keeps it).
         staged = await this.files.mark(part);
         if (!staged) throw new ExportFailure("output_write_failed", "the copy was gone before it was published");
-        published = await publish(part, named, this.files, this.deps.log, async (target, mark) => {
+        const marked = await editable(part);
+        published = await publish(part, (attempt) => named(attempt, marked), this.files, this.deps.log, async (target, mark) => {
           if (!reserved.includes(target)) reserved.push(target);
           const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
           await this.journal((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);
@@ -975,7 +985,7 @@ export class Editing {
         // Cancelled while publishing is a cancel too; one the edit view caused says so.
         failure = run.stopped ? new RecoveryRefused(run.stopped)
           : (cause as NodeJS.ErrnoException).code === "ENOLINKS"
-            ? new RecoveryRefused(translate("This disk cannot take the recovered copy safely. Copy the partial recording to your Mac's disk, then recover it there.", this.deps.language()))
+            ? new RecoveryRefused(translate("Recovery is not available on this disk, which cannot take the copy without risk to other files. The partial recording is kept as it is.", this.deps.language()))
           : run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED" ? new ExportFailure("cancelled", String(cause)) : cause;
         this.deps.log(`editing: the recovery of ${partial} ${run.cancelled ? "was cancelled" : `failed: ${String(cause)}`}`);
         settled = await this.leftBehind([part], reserved);

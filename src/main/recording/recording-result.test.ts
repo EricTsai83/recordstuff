@@ -564,6 +564,17 @@ describe("recovering a partial recording (2026-12-03)", () => {
     expect(await revealing).toBe(false);
     expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a recovered.mp4" });
   });
+  it("leaves the row to try again when the partial could not be read, and makes it unknown only once it is gone", async () => {
+    const store = new RecordingResults(), io = effects();
+    store.update(cut);
+    io.stat.mockRejectedValueOnce(Object.assign(new Error("EIO"), { code: "EIO" }));
+    expect(await store.act("a", "recover", io)).toBe(true);
+    expect(store.current).toMatchObject({ outcome: "partial", recoverFailure: "The partial recording could not be read. Try again." });
+    io.stat.mockRejectedValueOnce(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+    expect(await store.act("a", "recover", io)).toBe(false);
+    expect(store.current?.outcome).toBe("unknown");
+    expect(io.recover).not.toHaveBeenCalled();
+  });
   it("leaves the row to try again when the partial's volume does not answer", async () => {
     vi.useFakeTimers();
     try {
@@ -584,7 +595,7 @@ describe("recovering a partial recording (2026-12-03)", () => {
     const store = new RecordingResults(), io = effects();
     store.update(cut);
     expect(await store.act("a", "recover", { ...io, settled: () => false })).toBe(false);
-    io.stat.mockRejectedValueOnce(new Error("missing"));
+    io.stat.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: "ENOENT" }));
     expect(await store.act("a", "recover", io)).toBe(false);
     expect(store.current?.outcome).toBe("unknown");
     expect(store.current?.recovering).toBeUndefined();

@@ -587,9 +587,29 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     const partial = partialIn();
     const refused = await ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
     expect(refused).toBeInstanceOf(RecoveryRefused);
-    expect((refused as Error).message).toContain("This disk cannot take the recovered copy safely.");
+    expect((refused as Error).message).toContain("Recovery is not available on this disk");
     expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
     expect(ctx.published).toEqual([]);
+  });
+
+  it("fails as an ordinary failure when the link is refused for another reason, such as permissions", async () => {
+    const ctx = setup({ files: { link: async () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); } } });
+    const partial = partialIn();
+    const failed = await ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    expect(failed).not.toBeInstanceOf(RecoveryRefused);
+    expect(failed).toMatchObject({ code: "EACCES" });
+    expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
+  });
+
+  it("names the copy editable by what the copy it wrote holds", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    const read: string[] = [];
+    const { file } = await ctx.editing.recover(partial, (attempt, editable) => `${attempt === 1 ? "x" : `x-${attempt}`}${editable ? ".recordstuff" : ""}.mp4`,
+      () => undefined, async (copy) => { read.push(path.basename(copy)); return true; });
+    expect(path.basename(file)).toBe("x.recordstuff.mp4");
+    expect(read).toHaveLength(1);
+    expect(read[0]).toMatch(OWNED_PART);
   });
 
   it("cancelled while it publishes is cancelled, not failed", async () => {

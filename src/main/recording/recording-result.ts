@@ -498,12 +498,20 @@ export class RecordingResults {
     try {
       mark(true);
       // Bounded, as every check of a partial is: a volume that does not answer leaves the row as it was, to try again.
-      const before = await bounded(effects.stat(partial));
+      // Gone (ENOENT) is told apart from an error that may pass, which leaves the row to try again.
+      const before = await bounded(effects.stat(partial).catch((cause: NodeJS.ErrnoException) => {
+        if (cause?.code === "ENOENT") return "gone" as const;
+        throw cause;
+      }));
       if (before === "timeout") {
         mark(false, t("The partial recording's volume did not answer. Try again.", effects.language()));
         return true;
       }
-      if (!before?.isFile() || before.size <= 0) {
+      if (before === undefined) {
+        mark(false, t("The partial recording could not be read. Try again.", effects.language()));
+        return true;
+      }
+      if (before === "gone" || !before.isFile() || before.size <= 0) {
         mark(false);
         const row = current();
         if (row) { this.update(this.unknown(row)); effects.refresh(); }
@@ -523,8 +531,6 @@ export class RecordingResults {
       const { partialPath: _partial, recordingPath: _recording, previouslyPartial: _previously, recovering: _recovering, recoverFailure: _failed, ...rest } = row;
       this.update({ ...rest, outcome: "unknown", recoveredPath: outcome.file, recordingPath: partial });
       effects.refresh();
-      // Durable only when the saved history holds this very row with its copy: a save that trimmed it, or failed, keeps
-      // the partial (council review, 2026-12-03).
       // The copy at its name: the one written, one that is definitely not (gone, or another file, size or time), or not
       // known now (a volume that did not answer, an error), which never undoes the recovery.
       const checkCopy = async (): Promise<"same" | "differs" | "unknown"> => {
