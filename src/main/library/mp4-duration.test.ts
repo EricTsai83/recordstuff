@@ -35,7 +35,18 @@ describe("an editable recording's mark (plan 087)", () => {
       .toEqual({ seconds: expect.closeTo(6000 / 90000, 6), editable: true, description: '{"version":1,"sounds":["system"],"camera":null}' });
     expect(await mp4Facts(write("other-udta.mp4", moov(90000, 0, box("udta", box("meta", zeros(4)))), fragment(0, [3000])))).toMatchObject({ editable: false });
     expect(await mp4Facts(write("plain.mp4", moov(90000), fragment(0, [3000])))).toMatchObject({ editable: false });
-    expect(await mp4Facts(write("nothing.mp4", Buffer.from("no movie")))).toEqual({ editable: false });
+    expect(await mp4Facts(write("nothing.mp4", Buffer.from("no movie")))).toEqual({ editable: false, unread: true });
+  });
+
+  it("is read from a movie box too large to read whole, without its sample tables", async () => {
+    // A long recording saved plain: its sample tables pass the 16 MiB a movie box is read whole up to.
+    const tables = box("minf", box("stbl", zeros(17 << 20)));
+    const large = box("moov",
+      fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80)),
+      box("trak", fullBox("tkhd", 0, 3, zeros(8), u32(1), zeros(68)), box("mdia", fullBox("mdhd", 0, 0, zeros(8), u32(90000), u32(0), zeros(4)), tables)),
+      box("udta", box("rsed", Buffer.from('{"version":1,"sounds":["system"],"camera":{}}'))));
+    expect(await mp4Facts(write("long-editable.mp4", box("ftyp", zeros(8)), large)))
+      .toEqual({ seconds: 5, editable: true, description: '{"version":1,"sounds":["system"],"camera":{}}' });
   });
 });
 

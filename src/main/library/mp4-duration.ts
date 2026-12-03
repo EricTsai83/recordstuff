@@ -120,6 +120,63 @@ function fragmentEnd(data: Buffer, tracks: Map<number, Track>): number | undefin
   return end;
 }
 
+/** A `moov` up to this size is read whole; a larger one holds a long plain recording's sample tables. */
+const MOOV_LIMIT = 16 << 20;
+/** A box this module reads whole inside a large `moov`: a movie header, a description, the fragment defaults. */
+const SMALL_BOX = 1 << 20;
+
+type Read = (at: number, length: number) => Promise<Buffer>;
+
+/** The headers of the boxes from `from` to `to` in the file, read one by one; a truncated last box is left out. */
+async function headersAt(read: Read, from: number, to: number): Promise<Box[]> {
+  const boxes: Box[] = [];
+  for (let at = from; at + 8 <= to;) {
+    const head = await read(at, 16);
+    if (head.length < 8) break;
+    let size = head.readUInt32BE(0);
+    let header = 8;
+    if (size === 1) { if (head.length < 16) break; size = Number(head.readBigUInt64BE(8)); header = 16; }
+    else if (size === 0) size = to - at;
+    if (size < header || at + size > to) break;
+    boxes.push({ type: head.toString("latin1", 4, 8), start: at, size, header });
+    at += size;
+  }
+  return boxes;
+}
+
+const wrap = (type: string, ...parts: Buffer[]): Buffer => {
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(8 + body.length, 0);
+  head.write(type, 4, "latin1");
+  return Buffer.concat([head, body]);
+};
+
+/**
+ * A `moov` too large to read whole, rebuilt from what this module reads of it, by offset and never its sample tables:
+ * the movie header, `udta`, `mvex`, and each track's `tkhd` and `mdhd`. Without it a long editable recording read as
+ * plain, and its Video was handed out as the original with the camera and every sound (council review, 2026-12-03).
+ */
+async function summary(read: Read, from: number, to: number): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  const whole = async (box: Box): Promise<Buffer | undefined> => box.size <= SMALL_BOX ? read(box.start, box.size) : undefined;
+  for (const box of await headersAt(read, from, to)) {
+    if (box.type === "mvhd" || box.type === "udta" || box.type === "mvex") {
+      const data = await whole(box);
+      if (data) parts.push(data);
+    } else if (box.type === "trak") {
+      const inner = await headersAt(read, box.start + box.header, box.start + box.size);
+      const tkhd = inner.find(b => b.type === "tkhd");
+      const mdia = inner.find(b => b.type === "mdia");
+      const mdhd = mdia && (await headersAt(read, mdia.start + mdia.header, mdia.start + mdia.size)).find(b => b.type === "mdhd");
+      const head = tkhd && await whole(tkhd);
+      const media = mdhd && await whole(mdhd);
+      if (head && media) parts.push(wrap("trak", head, wrap("mdia", media)));
+    }
+  }
+  return Buffer.concat(parts);
+}
+
 /** The playing time in seconds, or undefined for a file whose boxes do not say. Never throws. */
 export async function mp4Duration(filePath: string): Promise<number | undefined> {
   return (await mp4Facts(filePath)).seconds;
@@ -127,9 +184,9 @@ export async function mp4Duration(filePath: string): Promise<number | undefined>
 
 /**
  * What the Recordings tab reads of a file's boxes: its playing time, if they say, whether it is editable, and a saved
- * copy's provenance (plan 100), unparsed.
+ * copy's provenance (plan 100), unparsed. `unread` says the movie box could not be read, so `editable` is a guess.
  */
-export async function mp4Facts(filePath: string): Promise<{ seconds?: number; editable: boolean; description?: string; provenance?: string }> {
+export async function mp4Facts(filePath: string): Promise<{ seconds?: number; editable: boolean; description?: string; provenance?: string; unread?: true }> {
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(filePath, "r");
@@ -153,18 +210,19 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       if (boxSize < headerSize || at + boxSize > size) break;
       const type = header.toString("latin1", 4, 8);
       // Both stay small: a movie header and one second's fragment index, never the media.
-      if (type === "moov" && boxSize <= 16 << 20) moov = (await read(at + headerSize, boxSize - headerSize));
+      if (type === "moov") moov = boxSize <= MOOV_LIMIT ? await read(at + headerSize, boxSize - headerSize) : await summary(read, at + headerSize, at + boxSize);
       if (type === "moof" && boxSize <= 16 << 20) lastMoof = { at: at + headerSize, size: boxSize - headerSize };
       at += boxSize;
     }
-    if (!moov) return { editable: false };
+    // No movie box read: whether it is editable is not known, which a caller handing the file out must not take as plain.
+    if (!moov) return { editable: false, unread: true };
     const { tracks, seconds, editable, description, provenance } = movie(moov);
     const fragment = lastMoof ? fragmentEnd(await read(lastMoof.at, lastMoof.size), tracks) : undefined;
     const result = fragment ?? seconds;
     const facts = { editable, ...(description === undefined ? {} : { description }), ...(provenance === undefined ? {} : { provenance }) };
     return result !== undefined && Number.isFinite(result) && result > 0 ? { seconds: result, ...facts } : facts;
   } catch {
-    return { editable: false };
+    return { editable: false, unread: true };
   } finally {
     await handle?.close().catch(() => {});
   }

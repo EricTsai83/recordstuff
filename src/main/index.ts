@@ -540,7 +540,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     runner: exportHost,
     // Editable by its description; with the description read, whether it holds a camera (Video without the camera).
     editable: async (file) => {
-      const facts = await mp4Facts(file).catch(() => ({ editable: false, description: undefined }));
+      const facts = await mp4Facts(file);
+      if (facts.unread) return "unknown";
       if (!facts.editable) return false;
       const description = facts.description ? parseEditableDescription(facts.description) : undefined;
       return description ? { camera: description.camera !== null } : true;

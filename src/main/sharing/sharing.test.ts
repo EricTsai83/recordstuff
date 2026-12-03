@@ -59,6 +59,8 @@ class FakeRunner implements SharingRunner {
   pace(held: boolean, careful: boolean): void { this.paced.push({ held, careful }); }
 }
 
+/** Files whose boxes the quick read could not read: their editability is the worker's to say. */
+const unread = new Set<string>();
 const edits = new Map<string, { removed: Array<[number, number]>; scene?: EditScene } | "unreadable" | "stale">();
 let runner: FakeRunner;
 let cache: VersionCache;
@@ -88,6 +90,7 @@ beforeEach(async () => {
   paused = undefined;
   logs.length = 0;
   edits.clear();
+  unread.clear();
   changes = 0;
   runner = new FakeRunner();
   cache = new VersionCache({ root: path.join(dir, "cache"), log: (line) => logs.push(line), freeSpace: async () => 500 * 1024 ** 3 });
@@ -106,6 +109,7 @@ beforeEach(async () => {
       },
     },
     editable: async (source) => {
+      if (unread.has(source)) return "unknown";
       const description = runner.descriptions.get(source);
       return description ? { camera: (JSON.parse(description) as { camera: unknown }).camera !== null } : false;
     },
@@ -118,6 +122,16 @@ beforeEach(async () => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("what a drag gives (plan 100)", () => {
+  it("asks the worker before giving the original of a recording whose boxes the quick read could not read", async () => {
+    const editable = recording("Long.recordstuff.mp4", MIXED);
+    unread.add(editable);
+    expect(await sharing.handOut(editable, "video")).not.toEqual({ file: editable });
+    expect(runner.calls[0]).toEqual({ type: "inspect", request: { source: editable, removed: [] } });
+    const plain = recording("Long.mp4");
+    unread.add(plain);
+    expect(await sharing.handOut(plain, "video")).toEqual({ file: plain });
+  });
+
   it("gives a plain recording never edited as it is, at once, with nothing made", async () => {
     const file = recording("Meeting.mp4");
     expect(await sharing.handOut(file, "video")).toEqual({ file });

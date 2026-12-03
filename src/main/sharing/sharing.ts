@@ -48,7 +48,7 @@ export interface SharingDeps {
    * Whether a file is an editable recording, by the description inside it (never by its name), and when that description
    * could be read, whether it holds a camera: a Video without the camera is offered, and prepared, only with one.
    */
-  editable(source: string): Promise<boolean | { camera: boolean }>;
+  editable(source: string): Promise<boolean | { camera: boolean } | "unknown">;
   /**
    * Why preparing yields now (the edit view, quit), or undefined: a version being made is cancelled, to be made again.
    * A recording, a Live preview, a save and the system's conditions hold it instead (`pace`).
@@ -443,7 +443,14 @@ export class Sharing {
     const loaded = await this.deps.store.load(source, identity);
     const record = loaded.kind === "ok" ? loaded.record : undefined;
     const unknownEdit = loaded.kind === "stale" || loaded.kind === "unreadable";
-    const editable = await this.deps.editable(source);
+    let editable = await this.deps.editable(source);
+    // Boxes that could not be read quickly are asked of the worker, which reads the whole file: taken as plain, an
+    // editable recording's Video would be its original, with the camera and every sound (council review, 2026-12-03).
+    if (editable === "unknown") {
+      const plan = await this.deps.runner.inspect({ source, removed: (record?.removed ?? []).map(([from, to]) => ({ from, to })) });
+      const description = plan.editable ? parseEditableDescription(plan.editable) : undefined;
+      editable = plan.editable ? (description ? { camera: description.camera !== null } : true) : false;
+    }
     const subject: VersionSubject = {
       fileName: path.basename(source),
       edited: record !== undefined,
