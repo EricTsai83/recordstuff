@@ -85,7 +85,7 @@ type FailureCode = "capture_host_crashed" | "capture_host_unresponsive";
 /** How long windows stay excluded after the capture process was told to end, if it does not report its exit. */
 const RELEASE_BOUND_MS = 5000;
 /** Past the engine's own 120 s bound for finishing a file: a process still silent then is ended, the file kept. */
-const FINISH_BOUND_MS = 150_000;
+export const FINISH_BOUND_MS = 150_000;
 /** Listing the audio inputs: the process's start and AVFoundation's or WASAPI's answer. */
 const LIST_BOUND_MS = 8000;
 /** One window's thumbnail as the process taking them answers it (protocol.ts `windowThumbnail`). */

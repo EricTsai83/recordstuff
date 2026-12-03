@@ -8,7 +8,7 @@ import type { HostMessage, MainMessage } from "../../shared/protocol";
 
 vi.mock("electron", () => ({ utilityProcess: { fork: () => { throw new Error("tests pass their own fork"); } } }));
 
-const { NativeCaptureHost, cameraChoice, pipeLines } = await import("./native-capture-host");
+const { FINISH_BOUND_MS, NativeCaptureHost, cameraChoice, pipeLines } = await import("./native-capture-host");
 
 class Child extends EventEmitter {
   sent: MainMessage[] = [];
@@ -824,5 +824,22 @@ describe("NativeCaptureHost", () => {
     expect(lines).toEqual(["microphone: 麥克風 ready", "capture host: timing frames=3"]);
     stream.emit("end");
     expect(lines).toEqual(["microphone: 麥克風 ready", "capture host: timing frames=3", "partial"]);
+  });
+});
+
+describe("the bounds main and the engine keep, in their order (council review, 2026-12-03)", () => {
+  it("waits for a finishing file longer than the engine's own bound, and fails a stall only after warning of it", async () => {
+    const fs = await import("node:fs");
+    const { RECORDING_HEALTH } = await import("./recording-health");
+    // The engine's finish bound, read from its source with comments left out: main must outlast it, or a slow finish is
+    // cut short as a hang. Exactly one live declaration, in seconds, or the test fails rather than read the wrong one.
+    const core = fs.readFileSync(new URL("../../../native/capture/src/core/mod.rs", import.meta.url), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const found = [...core.matchAll(/\bconst FINISH_TIMEOUT: Duration = Duration::from_secs\((\d+)\);/g)];
+    expect(found, "one FINISH_TIMEOUT in seconds in native/capture/src/core/mod.rs").toHaveLength(1);
+    const engineSeconds = Number(found[0]![1]);
+    expect(engineSeconds).toBeGreaterThan(0);
+    expect(FINISH_BOUND_MS).toBeGreaterThan(engineSeconds * 1000);
+    expect(RECORDING_HEALTH.stallFailMs).toBeGreaterThan(RECORDING_HEALTH.stallWarnMs);
   });
 });

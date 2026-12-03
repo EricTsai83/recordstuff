@@ -12,6 +12,7 @@ export default defineConfig({
     // test that hangs still fails, later.
     testTimeout: 15_000,
     // `--changed` (pnpm test:changed) selects tests through the import graph; a change to these runs them all.
-    forceRerunTriggers: ["**/package.json", "**/pnpm-lock.yaml", "**/vitest.config.ts", "**/tsconfig*.json", "**/src/renderer/testing/**"],
+    // The engine's finish bound is read by native-capture-host.test.ts, outside the import graph.
+    forceRerunTriggers: ["**/native/capture/src/core/mod.rs", "**/package.json", "**/pnpm-lock.yaml", "**/vitest.config.ts", "**/tsconfig*.json", "**/src/renderer/testing/**"],
   },
 });
