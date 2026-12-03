@@ -136,7 +136,8 @@ const windows = release.windows;
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
   }
-  section:has(> .platform-header #older-title) { padding-top: 1.5rem; border-top: 1px solid var(--border); }
+  section:has(> .platform-header #older-title) { margin-top: -3.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  @media (max-width: 640px) { section:has(> .platform-header #older-title) { margin-top: -2.75rem; } }
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   .platform-name {
     font-weight: 500;

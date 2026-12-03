@@ -27,12 +27,12 @@ const H = "h2";
 const settingsTabs = [...new Set(settings.map((row) => row.tab))];
 ---
 
-<PlatformSwitch macIds={["open-anyway", "install", "use", "camera", "edit", "update", "remove"]} windowsIds={["windows", "windows-update", "windows-remove"]} />
+<PlatformSwitch macIds={["open-anyway", "install", "use", "settings", "camera", "edit", "update", "remove"]} windowsIds={["windows", "windows-update", "windows-remove"]} />
 <div class="prose help">
-  <nav class="help-topics" aria-label="Help topics">
+  <nav class="help-topics" id="topics" aria-label="Help topics">
     <p class="topics-label">On this page</p>
     <ul data-only="mac">
-      {[["open-anyway", "App blocked?"], ["install", "Install"], ["use", "Record"], ["camera", "Camera"], ["edit", "Edit"], ["update", "Update"], ["remove", "Remove"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
+      {[["open-anyway", "App blocked?"], ["install", "Install"], ["use", "Record"], ["settings", "Settings"], ["camera", "Camera"], ["edit", "Edit"], ["update", "Update"], ["remove", "Remove"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
     </ul>
     <ul data-only="windows">
       {[["windows", "Install"], ["windows-update", "Update"], ["windows-remove", "Uninstall"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
@@ -60,6 +60,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
       <li><strong>Cancel or stop:</strong> the same menu or shortcut. Cancelling during the countdown saves nothing.</li>
       <li><strong>Find recordings:</strong> click the saved notification, or choose <em>Show last recording</em> or <em>Open RecordStuff</em> from the menu. RecordStuff lists your recordings, where you can play, rename, edit, reveal or delete them.</li>
     </ul>
+    <H id="settings">Settings</H>
     <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff <span class="nowrap">(<span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd></span>):</span></p>
     {settingsTabs.map((tab) => (
       <div class="table-scroll" role="region" aria-label={`${tab} settings`} tabindex="0">
@@ -73,6 +74,8 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
       </div>
     ))}
     <p>While recording, only Icon click, Language and Appearance can change, and Input device while Microphone is on.</p>
+
+    <p class="back-to-topics"><a href="#topics">Back to topics ↑</a></p>
 
     <H id="camera">Camera</H>
     <p>RecordStuff can draw your camera into the recording as a bubble. It is part of the video only: nothing is shown on your screen, so it never covers or catches clicks meant for the app you record.</p>
@@ -136,7 +139,8 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
 </div>
 
 <style>
-  .help-topics { margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
+  .back-to-topics { font-size: 0.9rem; }
+  .help-topics { scroll-margin-top: calc(var(--nav-h) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
   :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }

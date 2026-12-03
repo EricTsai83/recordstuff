@@ -145,7 +145,10 @@ const chapters = [
   .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-muted); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
   /* Both chapters read as choices; the current one is marked by a brighter track, even while paused. */
-  .chapter { min-height: 44px; }
+  /* Each chapter is a quiet tab, the current one a step brighter, so both read as choices before any click. */
+  .chapter { min-height: 44px; padding: 0.55rem 0.7rem 0.6rem; border-radius: 10px; background: rgba(255, 255, 255, 0.025); transition: background 150ms ease, color 150ms ease; }
+  .chapter:hover { background: rgba(255, 255, 255, 0.05); }
+  .chapter[aria-current] { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--border); }
   .chapter-track { background: rgba(245, 245, 244, 0.14); }
   .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
   /* A finished chapter's bar dims once the other plays, so only the current one is bright. */

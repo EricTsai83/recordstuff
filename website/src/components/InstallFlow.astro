@@ -235,9 +235,12 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
 </script>
 
 <style>
+  /* The band keeps 60-odd px of air above and below its drawing; the section takes some of it back. */
+  .install-flow { margin-bottom: -60px; }
+  @media (max-width: 900px) { .install-flow { margin-bottom: 0; } }
   .install-flow {
     /* The narrow layout's connectors; the desktop wire is the drawn grey below. */
-    --wire: color-mix(in srgb, var(--fg) 30%, transparent);
+    --wire: color-mix(in srgb, var(--fg) 46%, transparent); /* about 3.4:1 on --bg */
     /* Opaque rather than translucent, so where the drawn arms share the trunk and tail they are not doubled. */
     --line: color-mix(in srgb, var(--fg) 62%, var(--bg));
     --art-height: 240px;
@@ -286,7 +289,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
   .trace { overflow: visible; }
   .trace path { vector-effect: none; }
   /* Icon and caption side by side on the arm, one width for both, centred on the arm's line (120 ± ARM). */
-  .permission-node { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: .1rem; min-width: 8rem; white-space: nowrap; color: var(--fg-muted); font-size: .75rem; background: var(--bg); }
+  .permission-node { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: .1rem; width: 8.6rem; white-space: nowrap; color: var(--fg-muted); font-size: .75rem; background: var(--bg); }
   .permission-node--screen { top: 92px; }
   .permission-node--audio { top: 148px; }
   .permission-node .glyph { padding: 6px 6px; color: var(--fg); }
@@ -372,7 +375,10 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
   }
 
   @media (max-width: 1000px) {
-    .install-flow { --box: 38px; --fade: 24px; }
+    /* Narrower permission nodes and short fades keep the fork's corners visible down to the stacked layout. */
+    .install-flow { --box: 38px; --fade: 14px; --pbox: 60px; }
+    .permission-node { width: 6.9rem; font-size: .68rem; }
+    .permission-node .glyph :global(svg) { width: 28px; height: 28px; }
     .glyph { padding: 10px; }
     .glyph :global(svg) { width: 56px; height: 56px; }
   }
@@ -388,7 +394,8 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     .stage--permissions .stage-art { height: 132px; }
     .stage.stage--permissions::after { top: 132px; }
     .mobile-wires { display: block; position: absolute; inset: 0; width: 100%; height: 132px; fill: none; stroke: var(--wire); stroke-width: 1; overflow: visible; }
-    .permission-node { top: 30px; transform: translateX(-50%); flex-direction: column; gap: .35rem; min-width: 0; background: none; }
+    /* Icon and caption touch, so the arm's line runs behind them without a stray tick between. */
+    .permission-node { top: 30px; transform: translateX(-50%); flex-direction: column; gap: 0; width: auto; background: none; }
     .permission-node--screen { left: 25%; }
     .permission-node--audio { left: 75%; }
     .permission-node .glyph { padding: 4px 8px; }

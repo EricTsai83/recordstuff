@@ -288,12 +288,14 @@ const favicon =
     .mobile-nav summary { padding-inline: 0.6rem 0.25rem; min-width: 0; }
   }
   .menu-icon { display: none; }
-  /* The narrowest phones keep the name (the headline does not say it) and make room by turning Menu into an icon
-     whose label stays for assistive technology. */
+  /* The narrowest phones keep the name (the headline does not say it), a little smaller. */
   @media (max-width: 360px) {
     .nav-brand { gap: 0.45rem; }
     .nav-brand-name { font-size: 0.85rem; }
     .nav-cta { padding: 0 0.65rem; }
+  }
+  /* Phones: Menu is one icon at every width (hamburger, a close mark while open); its label stays for assistive technology. */
+  @media (max-width: 640px) {
     .menu-icon { display: block; }
     .mobile-nav[open] .menu-icon:not(.menu-icon--close),
     .mobile-nav:not([open]) .menu-icon--close { display: none; }
