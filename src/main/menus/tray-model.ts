@@ -278,12 +278,13 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
       ];
       // `REC` beside the icon and Stop say it; the line is gone (2026-10-05). A window's recording names the window
       // and the time it has recorded (plan 103, D9); choosing it brings the window forward (D10): its app on macOS, the
-      // window itself on Windows.
+      // window itself on Windows. Stop stays first, as Start recording is in idle, and the window's line follows it
+      // (2026-12-03, the maintainer's request).
       const window = ctx.recordingWindow;
       const windowLine: TrayMenuItem[] = window ? [item(recordingWindowLine(window, language), "showRecordedWindow")] : [];
       return model("recording", "REC", window ? recordingWindowLine(window, language) : text("Recording"), [
-        ...windowLine,
         item(text("Stop"), "stop", shortcutHint(ctx, "Start / stop recording with {value}"), shortcut),
+        ...windowLine,
         // Hide and show the camera while a plain recording runs (plan 075, D13); no global shortcut. An editable
         // recording's camera is hidden afterwards in Edit… (plan 097, D6).
         ...(ctx.camera?.session && !audio?.editable ? [{ kind: "item" as const, label: text(ctx.camera.session.hidden ? "Show camera" : "Hide camera"), enabled: true,
@@ -314,7 +315,7 @@ function recordScreen(ctx: AppContext, language: Language): TrayMenuItem {
       display.primary ? { recordDisplay: { kind: "primary" } } : { recordDisplay: { kind: "display", id: display.id, label: display.label } })) };
 }
 
-/** The first line while a window records (D9): the window, and the time when the menu opened. */
+/** The line under Stop while a window records (D9): the window, and the time when the menu opened. */
 function recordingWindowLine(window: NonNullable<AppContext["recordingWindow"]>, language: Language): string {
   const name = windowName(window.app, window.title, language);
   if (window.elapsedSeconds === undefined) return t("Recording: {window}", language, { window: name });

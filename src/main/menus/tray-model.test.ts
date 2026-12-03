@@ -765,17 +765,20 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     }
   });
 
-  it("leads a window's recording with the window and the time it has recorded, which brings it forward (D9, D10)", () => {
+  it("keeps Stop first while a window records, the window and its time under it, which brings it forward (D9, D10)", () => {
     const recording = { type: "recording" as const, startedAt: "2026-12-01T00:00:00Z" };
     const ctx: AppContext = { ...en, recordingWindow: { app: "Chrome", title: "Spec", elapsedSeconds: 192.7 } };
     const menu = trayModel(recording, ctx);
-    expect(menu.menu[0]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", action: "showRecordedWindow", enabled: true });
+    expect(menu.menu[0]).toMatchObject({ action: "stop" });
+    expect(menu.menu[1]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", action: "showRecordedWindow", enabled: true });
     expect(menu.tooltip).toContain("Recording: Chrome — Spec");
-    expect(trayModel(recording, { ...ctx, recordingWindow: { app: "Chrome", title: "Spec", elapsedSeconds: 3725 } }).menu[0])
+    expect(trayModel(recording, { ...ctx, recordingWindow: { app: "Chrome", title: "Spec", elapsedSeconds: 3725 } }).menu[1])
       .toMatchObject({ label: "Recording: Chrome — Spec · 1:02:05" });
     // Windows raises the window itself (step 5).
-    expect(trayModel(recording, { ...ctx, platform: "win32" }).menu[0]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", action: "showRecordedWindow", enabled: true });
-    // A display's recording keeps Stop first.
+    expect(trayModel(recording, { ...ctx, platform: "win32" }).menu[1]).toMatchObject({ label: "Recording: Chrome — Spec · 03:12", action: "showRecordedWindow", enabled: true });
+    // The application menu's Record menu keeps the same order.
+    expect(recordMenu(recording, ctx).slice(0, 2)).toMatchObject([{ action: "stop" }, { action: "showRecordedWindow" }]);
+    // A display's recording has no window line.
     expect(trayModel(recording, en).menu[0]).toMatchObject({ action: "stop" });
   });
 });
