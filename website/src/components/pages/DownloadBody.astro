@@ -26,7 +26,7 @@ const windows = release.windows;
         <a class="btn btn-primary" href={release.dmgUrl} download={release.fileName}>
           <AppleMark /> Download for macOS
         </a>
-        <p class="download-details dim"><span>v{release.version} · {release.architectureLabel}<span class="detail-sep"> ·</span></span> <span>.dmg · {release.sizeLabel}</span></p>
+        <p class="download-details dim"><span>v{release.version} · <span class="detail-key">Apple silicon only</span><span class="detail-sep"> ·</span></span> <span>.dmg · {release.sizeLabel}</span></p>
       </div>
       <p class="download-help"><a class="link" href="/help#install">Installation help</a><a class="link" href="/help#update">Update instructions</a></p>
       <p class="platform-fine dim">
@@ -170,6 +170,8 @@ const windows = release.windows;
   }
   /* Two whole groups, version with architecture and file type with size, so a line breaks only between them, after a dot. */
   .download-details span { white-space: nowrap; }
+  /* The one detail that decides whether this Mac can run it reads at the help links' brightness. */
+  .download-details .detail-key { color: var(--fg-muted); }
   .verify-platform { display: flex; flex-direction: column; gap: 1.5rem; }
   .verify-name { font-weight: 500; font-size: 1rem; color: var(--fg); }
   /* With the switch, the chosen platform is already named above: drop the per-platform names. */

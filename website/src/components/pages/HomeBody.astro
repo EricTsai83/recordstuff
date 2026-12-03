@@ -18,6 +18,8 @@ import ClosingCall from "../ClosingCall.astro";
      both home sections sit the same distance under their titles. */
   :global(#get) {
     --section-head-gap: calc(2rem - 52px);
+    /* The checks row above already ends the specs block; match the other section gaps. */
+    padding-top: calc(var(--section-y) * 0.7);
   }
   @media (max-width: 900px) {
     :global(#get) {

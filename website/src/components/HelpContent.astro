@@ -31,10 +31,10 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
 <div class="prose help">
   <nav class="help-topics" id="topics" aria-label="Help topics">
     <p class="topics-label">On this page</p>
-    <ul data-only="mac">
+    <ul data-only="mac" class="topics-mac">
       {[["open-anyway", "App blocked?"], ["install", "Install"], ["use", "Record"], ["settings", "Settings"], ["camera", "Camera"], ["edit", "Edit"], ["update", "Update"], ["remove", "Remove"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
     </ul>
-    <ul data-only="windows">
+    <ul data-only="windows" class="topics-windows">
       {[["windows", "Install"], ["windows-update", "Update"], ["windows-remove", "Uninstall"]].map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
     </ul>
   </nav>
@@ -158,10 +158,16 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     text-decoration: none;
     transition: background 0.2s ease, border-color 0.2s ease;
   }
-  /* On a phone the chips sit on an even grid (3 + 3 + 2, or rows of two), so none is left alone on a line. */
-  @media (max-width: 640px) {
-    :where(.help-topics) ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.4rem; }
-    .help-topics a { min-height: 2.5rem; padding: 0 0.6rem; justify-content: center; width: 100%; }
+  /* Below the width where all eight macOS chips fit on one row, they sit on an even grid (two rows of four, then rows of
+     two), and the three Windows chips on one row of three, so no chip is left alone on a line. */
+  @media (max-width: 820px) {
+    :where(.help-topics) ul { display: grid; gap: 0.4rem; }
+    .topics-mac { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .topics-windows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .help-topics a { min-height: 2.5rem; padding: 0 0.5rem; justify-content: center; width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .topics-mac { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {

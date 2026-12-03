@@ -102,6 +102,12 @@ h1, h2 { text-wrap: balance; }
   white-space: nowrap;
 }
 
+/* A keycap right after an opening bracket sits against it: "(Esc cancels)", "(⌥⌘,)". */
+.nowrap > kbd:first-child,
+.nowrap > .keys:first-child > kbd:first-child {
+  margin-left: 1px;
+}
+
 kbd {
   display: inline-block;
   min-width: 1.7em;
