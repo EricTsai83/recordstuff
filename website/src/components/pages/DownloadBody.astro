@@ -10,7 +10,7 @@ import { links, release } from "../../lib/release";
 const windows = release.windows;
 ---
 
-<TextPage title="Download RecordStuff" description={`Version ${release.version}, released ${release.publishedLabel}.`}>
+<TextPage title="Download RecordStuff" description={`Version ${release.version}, released ${release.publishedLabel.replace(/ /g, "\u00a0")}.`}>
   <p slot="meta" class="head-meta">
     <a class="link" href={release.notesUrl} target="_blank" rel="noopener noreferrer">v{release.version} release notes ↗</a>
   </p>
@@ -26,7 +26,7 @@ const windows = release.windows;
         <a class="btn btn-primary" href={release.dmgUrl} download={release.fileName}>
           <AppleMark /> Download for macOS
         </a>
-        <p class="download-details dim">v{release.version} · {release.architectureLabel} · .dmg · {release.sizeLabel}</p>
+        <p class="download-details dim">{[`v${release.version}`, release.architectureLabel, ".dmg", release.sizeLabel].map((part, i) => <>{i > 0 && " · "}<span>{part}</span></>)}</p>
       </div>
       <p class="download-help"><a class="link" href="/help#install">Installation help</a><a class="link" href="/help#update">Update instructions</a></p>
       <p class="platform-fine dim">
@@ -43,7 +43,7 @@ const windows = release.windows;
         <>
           <div class="download-action">
             <a class="btn btn-primary" href={windows.url} download={windows.name}><WindowsMark size={16} /> Download for Windows</a>
-            <p class="download-details dim">v{release.version} · {windows.architectureLabel} · .exe installer · {windows.sizeLabel}</p>
+            <p class="download-details dim">{[`v${release.version}`, windows.architectureLabel, ".exe installer", windows.sizeLabel].map((part, i) => <>{i > 0 && " · "}<span>{part}</span></>)}</p>
           </div>
           <p class="download-help"><a class="link" href="/help#windows">Installation help</a><a class="link" href="/help#windows-update">Update instructions</a></p>
           <p class="platform-fine dim">
@@ -140,9 +140,11 @@ const windows = release.windows;
     font-size: 0.9rem;
     line-height: 1.8;
   }
-  .platform-fine { max-width: 720px; }
+  .platform-fine { max-width: 720px; text-wrap: pretty; }
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
   .download-details { font-size: 0.85rem; line-height: 1.8; }
+  /* Each detail ("134.1 MB", "Apple silicon (arm64)") stays on one line; only the separators break. */
+  .download-details span { white-space: nowrap; }
   .verify-platform { display: flex; flex-direction: column; gap: 1.5rem; }
   .verify-name { font-weight: 500; font-size: 1rem; color: var(--fg); }
   /* With the switch, the chosen platform is already named above: drop the per-platform names. */
@@ -160,5 +162,9 @@ const windows = release.windows;
     .platform-section { gap: 1.25rem; }
     .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
     .download-action .btn { width: 100%; }
+  }
+  @media (max-width: 360px) {
+    .platform-section[data-only] { padding-inline: 1rem; }
+    .download-action .btn { padding-inline: 0.9rem; }
   }
 </style>

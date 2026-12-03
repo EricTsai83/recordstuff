@@ -137,7 +137,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 </div>
 
 <style>
-  .help-topics { margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
+  .help-topics { margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
   :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }
@@ -155,6 +155,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     text-decoration: none;
     transition: background 0.2s ease, border-color 0.2s ease;
   }
+  @media (max-width: 520px) { .help-topics a { min-height: 2.5rem; } }
   .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {
     overflow-x: auto;
@@ -168,6 +169,11 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     table-layout: fixed;
     width: 100%;
     min-width: 36rem;
+  }
+  /* On a phone the tables fit the column and wrap, so the Default column is seen without swiping. */
+  @media (max-width: 640px) {
+    .settings-table { min-width: 0; }
+    .prose.help .settings-table :is(th, td) { padding-inline: 0.4rem; overflow-wrap: anywhere; }
   }
   .settings-table th:nth-child(1) { width: 30%; }
   .settings-table th:nth-child(2) { width: 44%; }

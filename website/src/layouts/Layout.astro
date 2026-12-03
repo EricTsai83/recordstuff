@@ -102,7 +102,7 @@ const favicon =
           </a>
           <div class="nav-right">
             {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
-            <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub</a>
+            <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub ↗</a>
             <!-- The one call to action in the bar: the download page, where the platform is chosen. -->
             <a class="nav-cta" href="/download" aria-current={currentPath === "/download" ? "page" : undefined}>Download</a>
           </div>
@@ -275,6 +275,12 @@ const favicon =
     transition: background 0.2s ease;
   }
   .nav-cta:hover { background: #fff; }
+  /* On the download page itself the pill turns to an outline: it names where you are instead of asking you to go. */
+  .nav-cta[aria-current="page"] {
+    background: transparent;
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
   .footer {
     border-top: 1px solid var(--border);
     padding: 1rem 0;

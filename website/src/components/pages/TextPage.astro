@@ -52,6 +52,9 @@ const { title, description } = Astro.props;
     .text-head { gap: 0.75rem; margin-bottom: 2rem; }
     .reading-layout { padding-top: 0.75rem; }
     .reading-content :global(:is(.prose, .prose > [data-only]) > h2) { margin-top: 2.5rem; padding-top: 2rem; }
+    .reading-content :global(.prose > h2:first-child),
+    .reading-content :global(.prose > [data-only]:first-child > h2:first-child),
+    :global(:root[data-platform]) .reading-content :global(.prose > [data-only] > h2:first-child) { margin-top: 0; padding-top: 0; border-top: 0; }
     .reading-content :global(.prose .step) { padding: 1rem 0; gap: 0.5rem; grid-template-columns: 1.5rem minmax(0, 1fr); }
     .reading-content :global(.callout) { padding: 0 0 0 1rem; }
     .reading-content :global(.prose th), .reading-content :global(.prose td) { padding: 0.5rem 0.6rem; }

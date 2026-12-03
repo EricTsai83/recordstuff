@@ -119,6 +119,13 @@ const chapters = [
     align-items: center;
     gap: 0.9rem;
   }
+  @media (max-width: 640px) {
+    .hero { padding-top: 3rem; }
+    .hero-inner { gap: 1.6rem; }
+    .hero-heading { gap: 1.1rem; }
+    .hero-lede { font-size: 0.98rem; max-width: 30ch; }
+    .workflow { margin-top: 0.4rem; }
+  }
   .hero-meta { font-size: 0.8rem; max-width: 42ch; text-wrap: balance; }
   .hero-meta a { color: var(--fg-muted); text-underline-offset: 3px; }
   .hero-meta a:hover { color: var(--fg); text-decoration: underline; }
@@ -170,6 +177,7 @@ const chapters = [
     max-width: 820px;
     margin-top: 0;
   }
-  .scene-note { position: absolute; left: 12px; bottom: 9px; color: var(--fg-muted); font-size: 10px; pointer-events: none; }
+  /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
+  .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: var(--fg-muted); font-size: 10px; pointer-events: none; }
 
 </style>
