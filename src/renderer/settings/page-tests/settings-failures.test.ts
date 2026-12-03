@@ -306,3 +306,20 @@ it("describes a control only by the note and diagnostics that are shown", async 
   await show(view([]));
   expect(select().hasAttribute("aria-describedby")).toBe(false);
 });
+
+it("asks main to recover a partial recording, then shows the row as recovered with its own label (2026-12-03)", async () => {
+  const partial = row("cut", { outcomeState: "partial", outcome: "A partial recording was kept; it may not play.", actions: [
+    { id: "recover", label: "Recover recording", enabled: true, checked: false },
+    { id: "reveal", label: "Show partial recording", enabled: true, checked: false },
+  ] });
+  await show(view([partial]));
+  tab("failures").click();
+  key(headers()[0]!, "Enter");
+  choose.mockImplementationOnce(async () => ({ applied: true, view: view([row("cut", { outcomeState: "recovered", outcome: "Recovered as a.mp4. The partial recording was moved to the Trash.",
+    actions: [{ id: "reveal", label: "Show recovered recording", enabled: true, checked: false }] })]) }));
+  [...document.querySelectorAll<HTMLButtonElement>(".result-actions button")].find((b) => b.textContent === "Recover recording")!.click();
+  await vi.waitFor(() => expect(document.querySelector(".result-badge")?.textContent).toBe("Recovered"));
+  expect(choose).toHaveBeenLastCalledWith("recordingResult:cut", "recover");
+  expect(document.querySelector(".result-outcome")?.textContent).toBe("Recovered as a.mp4. The partial recording was moved to the Trash.");
+  expect(document.querySelector(".result-badge")?.getAttribute("data-outcome")).toBe("recovered");
+});

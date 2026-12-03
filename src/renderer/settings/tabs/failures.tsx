@@ -36,6 +36,7 @@ const outcomeLabels: Record<RecordingResultView["outcomeState"], PlainMessageKey
   partial: "Partially kept",
   empty: "Not kept",
   unknown: "Unconfirmed result",
+  recovered: "Recovered",
 };
 
 function FailureRow({ result }: { result: RecordingResultView }) {

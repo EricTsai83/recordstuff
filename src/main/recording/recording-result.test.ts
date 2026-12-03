@@ -9,7 +9,9 @@ function effects() {
   return { stat: vi.fn(async () => ({ isFile: (): boolean => true, size: 1 })), refresh: vi.fn(), notify: vi.fn(),
     settled: () => true, platform: "darwin" as NodeJS.Platform, reveal: vi.fn(), folder: vi.fn(async () => {}),
     permission: vi.fn(async () => {}), relaunch: vi.fn(async () => {}),
-    inputPrivacy: vi.fn(async (_input: "microphone" | "camera") => true), inputSettings: vi.fn(async () => {}) };
+    inputPrivacy: vi.fn(async (_input: "microphone" | "camera") => true), inputSettings: vi.fn(async () => {}),
+    recover: vi.fn(async (file: string) => file.replace(/\.recording\.mp4$|\.mp4$/, " recovered.mp4")),
+    trash: vi.fn(async (_file: string) => {}), log: vi.fn() };
 }
 it("notifies immediately only on pending and discards a stale asynchronous confirmation", async () => {
   const store = new RecordingResults(), io = effects();
@@ -354,5 +356,54 @@ describe("rows a launch sentinel keeps (an unreadable history)", () => {
     expect([store.unsaved(), store.all[0]!.persistenceFailed]).toEqual([[], undefined]);
     expect(await store.flush(50)).toBe("safe");
     store.close();
+  });
+});
+
+describe("recovering a partial recording (2026-12-03)", () => {
+  const cut = { ...partial, partialPath: "/Movies/a.recording.mp4" };
+  it("says it is recovering, then where it went, and moves the partial to the Trash", async () => {
+    const store = new RecordingResults(), io = effects();
+    store.update(cut);
+    let finish!: (file: string) => void;
+    io.recover.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const acting = store.act("a", "recover", io);
+    await vi.waitFor(() => expect(store.current?.recovering).toBe(true));
+    expect(await store.act("a", "recover", io)).toBe(false);
+    finish("/Movies/a.mp4");
+    expect(await acting).toBe(true);
+    expect(io.recover).toHaveBeenCalledExactlyOnceWith("/Movies/a.recording.mp4");
+    expect(io.trash).toHaveBeenCalledExactlyOnceWith("/Movies/a.recording.mp4");
+    expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a.mp4" });
+    expect(store.current?.partialPath).toBeUndefined();
+    expect(store.current?.recovering).toBeUndefined();
+    expect(failureOutcome(store.current!, "en")).toBe("Recovered as a.mp4. The partial recording was moved to the Trash.");
+    expect(await store.act("a", "reveal", io)).toBe(true);
+    expect(io.reveal).toHaveBeenCalledWith("/Movies/a.mp4");
+  });
+  it("keeps the partial named when the Trash refuses it, and says so", async () => {
+    const store = new RecordingResults(), io = effects();
+    store.update(cut);
+    io.trash.mockRejectedValueOnce(new Error("no Trash on this volume"));
+    expect(await store.act("a", "recover", io)).toBe(true);
+    expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a recovered.mp4", recordingPath: "/Movies/a.recording.mp4" });
+    expect(failureOutcome(store.current!, "en")).toBe("Recovered as a recovered.mp4. The partial recording could not be moved to the Trash.");
+  });
+  it("leaves the row as it was when the recovery fails, and the partial where it is", async () => {
+    const store = new RecordingResults(), io = effects();
+    store.update(cut);
+    io.recover.mockRejectedValueOnce(new Error("refused"));
+    expect(await store.act("a", "recover", io)).toBe(false);
+    expect(store.current).toMatchObject({ outcome: "partial", partialPath: "/Movies/a.recording.mp4" });
+    expect(store.current?.recovering).toBeUndefined();
+    expect(io.trash).not.toHaveBeenCalled();
+  });
+  it("is refused for a partial gone meanwhile, which then reads as unknown, and while a recording is settling", async () => {
+    const store = new RecordingResults(), io = effects();
+    store.update(cut);
+    expect(await store.act("a", "recover", { ...io, settled: () => false })).toBe(false);
+    io.stat.mockRejectedValueOnce(new Error("missing"));
+    expect(await store.act("a", "recover", io)).toBe(false);
+    expect(store.current?.outcome).toBe("unknown");
+    expect(io.recover).not.toHaveBeenCalled();
   });
 });

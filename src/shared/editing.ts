@@ -66,10 +66,11 @@ const EXTRACT_TRACKS: readonly ExtractTrack[] = ["camera", "sound1", "sound2"];
 
 /**
  * A track copied as it is into a file of its own (plan 100): the screen, the camera, the sound players play (`sound0`)
- * or a disabled sound track by its place.
+ * or a disabled sound track by its place. `whole`, alone, is every track in its place with the recording's description:
+ * a recording cut short, recovered as a plain file, editable as it was.
  */
-export type CopyTrack = "screen" | "camera" | "sound0" | "sound1" | "sound2";
-const COPY_TRACKS: readonly CopyTrack[] = ["screen", "camera", "sound0", "sound1", "sound2"];
+export type CopyTrack = "screen" | "camera" | "sound0" | "sound1" | "sound2" | "whole";
+const COPY_TRACKS: readonly CopyTrack[] = ["screen", "camera", "sound0", "sound1", "sound2", "whole"];
 
 /** Tracks copied into one file (plan 100); `output` must not exist. */
 export interface CopyTracksRequest {
@@ -182,6 +183,7 @@ export function isExportMainMessage(value: unknown): value is ExportMainMessage 
     case "tracks": return isCount(value["id"]) && isRecord(request) && typeof request["source"] === "string" && typeof request["output"] === "string"
       && Array.isArray(request["tracks"]) && request["tracks"].length > 0 && request["tracks"].length <= 5
       && request["tracks"].every((track) => (COPY_TRACKS as readonly unknown[]).includes(track))
+      && (!request["tracks"].includes("whole") || request["tracks"].length === 1)
       && (request["background"] === undefined || request["background"] === true);
     default: return false;
   }

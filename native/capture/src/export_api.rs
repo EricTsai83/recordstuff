@@ -310,7 +310,8 @@ impl Task for CopyTask {
 pub struct CopyTracksTask {
     source: PathBuf,
     output: PathBuf,
-    which: Vec<render::Extract>,
+    /// None copies every track with the description, as a recovered recording needs (render::recover).
+    which: Option<Vec<render::Extract>>,
     cancel: Arc<Control>,
     progress: Arc<ProgressCallback>,
 }
@@ -324,7 +325,11 @@ impl Task for CopyTracksTask {
         let mut report = move |fraction: f64| {
             progress.call(fraction, ThreadsafeFunctionCallMode::NonBlocking);
         };
-        let bytes = render::copy_tracks(&self.source, &self.output, &self.which, &mut report, &self.cancel).map_err(reject)?;
+        let bytes = match &self.which {
+            Some(which) => render::copy_tracks(&self.source, &self.output, which, &mut report, &self.cancel),
+            None => render::recover(&self.source, &self.output, &mut report, &self.cancel),
+        }
+        .map_err(reject)?;
         Ok(bytes as f64)
     }
 
@@ -446,25 +451,35 @@ impl NativeExport {
 
     /// Copies `source`'s `tracks` (`screen`, `camera`, `sound0` the sound players play, `sound1` and `sound2` its
     /// disabled ones), as they are, into `output`, which must not exist (plan 100): a version that needs no rendering, or
-    /// one of a recording's sources. Progress is reported as an export's, and `cancel` stops it. The bytes written.
+    /// one of a recording's sources. `whole`, alone, copies every track in its place with the recording's description: a
+    /// recording cut short, recovered as a plain file, editable as it was. Progress is reported as an export's, and
+    /// `cancel` stops it. The bytes written.
     #[napi(ts_return_type = "Promise<number>")]
     pub fn copy_tracks(&self, source: String, tracks: Vec<String>, output: String) -> Result<AsyncTask<CopyTracksTask>> {
+        let whole = tracks.iter().any(|track| track == "whole");
+        if whole && tracks.len() != 1 {
+            return Err(failure("invalid_range", "whole is copied alone"));
+        }
         let which = tracks
             .iter()
             .map(|track| match track.as_str() {
-                "screen" => Ok(render::Extract::Screen),
-                "camera" => Ok(render::Extract::Camera),
-                "sound0" => Ok(render::Extract::Sound(0)),
-                "sound1" => Ok(render::Extract::Sound(1)),
-                "sound2" => Ok(render::Extract::Sound(2)),
+                "whole" => Ok(None),
+                "screen" => Ok(Some(render::Extract::Screen)),
+                "camera" => Ok(Some(render::Extract::Camera)),
+                "sound0" => Ok(Some(render::Extract::Sound(0))),
+                "sound1" => Ok(Some(render::Extract::Sound(1))),
+                "sound2" => Ok(Some(render::Extract::Sound(2))),
                 other => Err(failure("invalid_range", format!("no track {other:?} to copy"))),
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
         self.cancel.reset();
         Ok(AsyncTask::new(CopyTracksTask {
             source: PathBuf::from(source),
             output: PathBuf::from(output),
-            which,
+            which: (!whole).then_some(which),
             cancel: self.cancel.clone(),
             progress: self.progress.clone(),
         }))

@@ -7,7 +7,8 @@ export const REVIEWED_FAILURES_KEPT = 20;
  * What the user can do with one failure-history record. `inputPrivacy` and `inputSettings` are a missing microphone's
  * or camera's ways out (2026-10-31): the system's privacy page for it, and Recording settings, where it is turned off.
  */
-export type RecordingResultAction = "acknowledge" | "retry" | "remove" | "reveal" | "folder" | "permission" | "relaunch" | "inputPrivacy" | "inputSettings";
+export type RecordingResultAction =
+  | "acknowledge" | "retry" | "remove" | "reveal" | "recover" | "folder" | "permission" | "relaunch" | "inputPrivacy" | "inputSettings";
 
 /** The actions that change the saved history, so each waits for a durable save; the others only open something. */
 export type PersistingResultAction = Extract<RecordingResultAction, "acknowledge" | "remove" | "retry">;
@@ -30,6 +31,11 @@ export interface RecordingFailure {
   recordingPath?: string;
   /** Allows a previously confirmed partial to be rechecked after a temporary outage. */
   previouslyPartial?: boolean;
+  /**
+   * Where the partial recording was recovered to, a plain MP4 (2026-12-03); the partial went to the Trash. Its outcome
+   * is then `unknown`, without a partial or recording path, so a version from before recovery still reads the history.
+   */
+  recoveredPath?: string;
 }
 export interface RecordingResult extends RecordingFailure {
   acknowledged: boolean;
@@ -41,4 +47,6 @@ export interface RecordingResult extends RecordingFailure {
   saving?: "acknowledge" | "remove";
   /** Runtime only: this failure came from a previous app process. */
   restored?: boolean;
+  /** Runtime only: its partial recording is being recovered. */
+  recovering?: true;
 }

@@ -69,7 +69,7 @@ import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAcc
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
 import { startProblems } from "./settings/model/inputs";
-import { Recorder } from "./recording/recorder";
+import { Recorder, savedName } from "./recording/recorder";
 import { SessionSentinels, reportInterruptions } from "./recording/session-sentinel";
 import { SavedNotification } from "./recording/saved-notification";
 import { CaptureNotices } from "./recording/capture-notices";
@@ -1422,6 +1422,13 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     relaunch: () => quitCoordinator.relaunch(),
     openExternal: url => shell.openExternal(url),
     revealFile: file => shell.showItemInFolder(file),
+    // The name it would have been saved as, from its temporary one, marked editable as its description says (2026-12-03).
+    recoverPartial: async (partial) => {
+      const stem = path.basename(partial).replace(/\.recording\.mp4$/i, "");
+      const { editable: marked } = await mp4Facts(partial);
+      return editing.recover(partial, (attempt) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined);
+    },
+    trashFile: file => shell.trashItem(file),
     openScreenCaptureSettings, openNotificationSettings, openMicrophoneSettings, openOptionalFeatures,
     openCameraSettings: () => openCameraSettings(),
     openAccessibilitySettings: () => openAccessibilitySettings(),

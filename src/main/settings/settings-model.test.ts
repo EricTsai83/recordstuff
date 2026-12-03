@@ -1475,6 +1475,26 @@ it("offers result actions by exact failure identity with recording and cleanup l
   expect(settingsView(idle, unknown).recordingResults?.[0]).toMatchObject({ code: "disk_full", outcomeState: "unknown", fileName: "unconfirmed.mp4" });
 });
 
+it("offers to recover a partial recording while nothing records, then to show what it was recovered as (2026-12-03)", () => {
+  const result = { id: "failure-1", occurredAt: "2026-09-24T12:00:00Z", code: "capture_host_crashed" as const, detail: "", acknowledged: false,
+    outcome: "partial" as const, partialPath: "/Movies/a.recording.mp4" };
+  const ctx = { ...context, notifications: false, recordingResults: [result] };
+  const actions = (state: RecordingState, c: AppContext) => settingsView(state, c).recordingResults![0]!.actions.map(a => [a.id, a.label, a.enabled]);
+  expect(actions(idle, ctx).slice(0, 2)).toEqual([["recover", "Recover recording", true], ["reveal", "Show partial recording", true]]);
+  expect(actions({ type: "recording", startedAt: "" }, ctx)[0]).toEqual(["recover", "Recover recording", false]);
+  expect(settingsAction(idle, ctx, "recordingResult:failure-1", "recover")).toEqual({ recordingResult: { id: "failure-1", action: "recover" } });
+  expect(settingsAction({ type: "recording", startedAt: "" }, ctx, "recordingResult:failure-1", "recover")).toBeUndefined();
+  const recovering = { ...ctx, recordingResults: [{ ...result, recovering: true as const }] };
+  expect(actions(idle, recovering)[0]).toEqual(["recover", "Recovering…", false]);
+  expect(settingsView(idle, recovering).recordingResults![0]!.saving).toBe("Recovering the recording…");
+  const { partialPath: _partial, ...rest } = result;
+  const recovered = { ...ctx, recordingResults: [{ ...rest, outcome: "unknown" as const, recoveredPath: "/Movies/a.mp4" }] };
+  expect(settingsView(idle, recovered).recordingResults![0]).toMatchObject({ outcomeState: "recovered", fileName: "a.mp4",
+    outcome: "Recovered as a.mp4. The partial recording was moved to the Trash." });
+  expect(actions(idle, recovered)[0]).toEqual(["reveal", "Show recovered recording", true]);
+  expect(actions(idle, recovered).map(([id]) => id)).not.toContain("recover");
+});
+
 it("offers macOS permission recovery with pending relaunch locked and no macOS action on Windows", () => {
   const result = { id: "permission-a", occurredAt: "2026-09-24T12:00:00Z", code: "permission_denied" as const, detail: "", outcome: "pending" as const, acknowledged: false };
   const ctx = { ...context, platform: "darwin" as const, recordingResults: [result] };

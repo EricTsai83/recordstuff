@@ -311,8 +311,12 @@ impl SourceIndex {
     }
 }
 
-/// Reads the index of `source`, an MP4 the engine wrote.
-pub fn read(source: &dyn ReadAt) -> Result<SourceIndex> {
+/// What `tracks` reads: the tracks, the description, whether fragmented, the movie's timescale, the file's length.
+type Tracks = (Vec<TrakInfo>, Option<String>, bool, u32, u64);
+
+/// The file's tracks in its order, fragments read, its description, whether it was fragmented, the movie's timescale and
+/// the file's length: what `read` and `read_whole` share.
+fn tracks(source: &dyn ReadAt) -> Result<Tracks> {
     let length = source.size().map_err(ReadError::io)?;
     let mut at = 0;
     let mut first = true;
@@ -351,9 +355,15 @@ pub fn read(source: &dyn ReadAt) -> Result<SourceIndex> {
     if fragmented {
         read_fragments(source, &tops, length, &mut traks)?;
     }
+    let description = editable_description(m, body, end)?;
+    Ok((traks, description, fragmented, movie_timescale, length))
+}
+
+/// Reads the index of `source`, an MP4 the engine wrote.
+pub fn read(source: &dyn ReadAt) -> Result<SourceIndex> {
+    let (traks, description, fragmented, movie_timescale, length) = tracks(source)?;
     // The enabled track of each kind is what players present; an editable recording (plan 087), and only one, adds a
     // disabled one of each kind and describes itself in its `udta`.
-    let description = editable_description(m, body, end)?;
     let (mut video, mut audio, mut camera) = (None, None, None);
     let mut alternates = Vec::new();
     for t in traks {
@@ -392,6 +402,60 @@ pub fn read(source: &dyn ReadAt) -> Result<SourceIndex> {
         check_sizes(samples, length)?;
     }
     Ok(SourceIndex { video, audio, camera, alternate_audio, description, fragmented })
+}
+
+/// A track as a recovery copies it (render::recover): what the muxer needs to write it again, and its samples, none for a camera
+/// or an input's sound an interrupted recording wrote nothing of yet.
+pub struct WholeTrack {
+    pub config: crate::mux::mp4::TrackConfig,
+    pub samples: Samples,
+    /// Whether each picture is a key frame; None for sound.
+    pub sync: Option<Vec<bool>>,
+    /// Sound frames after the priming its edit list presents, when it says.
+    pub presented: Option<u64>,
+}
+
+/// Every track of `source` in the file's order, empty ones included, and its description: what writing it again as a
+/// plain MP4 needs to keep it the same recording, editable as it was (a recovered recording). The file is read by `read`
+/// first, so only one it accepts is read whole.
+pub fn read_whole(source: &dyn ReadAt) -> Result<(Vec<WholeTrack>, Option<String>)> {
+    read(source)?;
+    let (traks, description, _, movie_timescale, _) = tracks(source)?;
+    let mut whole = Vec::with_capacity(traks.len());
+    for t in traks {
+        whole.push(match &t.description {
+            Description::Avc { avcc, width, height } => {
+                let config = crate::mux::mp4::TrackConfig {
+                    codec: crate::mux::mp4::Codec::H264 { avcc: avcc.clone(), width: *width, height: *height },
+                    timescale: t.timescale,
+                    skip: 0,
+                };
+                if t.samples.is_empty() {
+                    WholeTrack { config, samples: t.samples, sync: Some(Vec::new()), presented: None }
+                } else {
+                    let video = video_track(t)?;
+                    WholeTrack { config, samples: video.samples, sync: Some(video.sync), presented: None }
+                }
+            }
+            Description::Aac { .. } => {
+                let sound = audio_track(t, movie_timescale)?;
+                let codec = crate::mux::mp4::Codec::Aac {
+                    config: sound.config,
+                    sample_rate: sound.sample_rate,
+                    channels: sound.channels,
+                    average_bitrate: sound.average_bitrate,
+                    max_bitrate: sound.max_bitrate,
+                };
+                WholeTrack {
+                    config: crate::mux::mp4::TrackConfig { codec, timescale: sound.timescale, skip: sound.skip },
+                    samples: sound.samples,
+                    sync: None,
+                    presented: sound.presented,
+                }
+            }
+        });
+    }
+    Ok((whole, description))
 }
 
 fn video_track(t: TrakInfo) -> Result<VideoTrack> {
@@ -743,6 +807,11 @@ pub(crate) mod tests {
     use crate::mux::mp4::tests::{audio_config, video_config};
     use crate::mux::mp4::{HybridMp4, Sample, TrackConfig};
 
+    /// A plain recording (screen and sound) as an interrupted recording leaves it, three whole fragments.
+    pub(crate) fn interrupted_plain_recording() -> Vec<u8> {
+        recording(3, false).0
+    }
+
     fn recording(fragments: usize, finish: bool) -> (Vec<u8>, Vec<Vec<u8>>) {
         let audio = TrackConfig { skip: 2112, ..audio_config() };
         let mut mp4 = HybridMp4::create(Vec::new(), vec![video_config(), audio]).unwrap();
@@ -765,7 +834,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn sample_bytes(source: &Vec<u8>, samples: &Samples, index: usize) -> Vec<u8> {
+    pub(crate) fn sample_bytes(source: &Vec<u8>, samples: &Samples, index: usize) -> Vec<u8> {
         let mut out = Vec::new();
         samples.locate(index, index + 1, |_, offset, size| {
             let mut buffer = vec![0u8; size as usize];

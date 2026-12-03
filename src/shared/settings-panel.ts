@@ -186,7 +186,8 @@ export interface RecordingResultView {
   id: string;
   /** Stable identities for the cause icon and preservation badge; never inferred from localized text or a path. */
   code: ErrorCode;
-  outcomeState: RecordingFailure["outcome"];
+  /** The record's outcome, or `recovered` once its partial recording was recovered (2026-12-03). */
+  outcomeState: RecordingFailure["outcome"] | "recovered";
   reason: string;
   /** Localized day heading the row is grouped under: Today, Yesterday or the date (plan 047). */
   day: string;

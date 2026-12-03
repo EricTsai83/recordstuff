@@ -133,6 +133,9 @@ async function removePlaceholder(file: string, mark: FileMark, files: Publicatio
 /** An export's temporary file: hidden, in the recording's folder, named so only RecordStuff's own are ever removed. */
 export const OWNED_PART = /^\..*\.recordstuff-export-[0-9a-f]{12}\.part$/;
 
+/** A recovery that cannot start now: a recording, a Live preview, a save, quit, or another copy being saved. */
+export class RecoveryRefused extends Error {}
+
 export function partName(title: string): string {
   return `.${title}.recordstuff-export-${randomBytes(6).toString("hex")}.part`;
 }
@@ -854,21 +857,7 @@ export class Editing {
         settledPaths = [...reserved];
         for (const file of parts) if (!(await this.files.exists(file))) settledPaths.push(file);
       } catch (cause) {
-        for (const file of parts) {
-          let gone = true;
-          await this.files.unlink(file).catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-            gone = false;
-            this.deps.log(`editing: could not remove ${file} now; it stays in the journal for the next launch: ${String(error)}`);
-          });
-          if (gone) settledPaths.push(file);
-        }
-        // A placeholder was removed by publish, or holds someone else's file now: the journal forgets it either way
-        // only when it is not an empty file this export left.
-        for (const target of reserved) {
-          const mark = await this.files.mark(target).catch(() => ({ size: 0 }) as FileMark);
-          if (mark?.size !== 0) settledPaths.push(target);
-        }
+        settledPaths = await this.leftBehind(parts, reserved);
         const failure = cause instanceof ExportFailure ? cause : undefined;
         this.deps.log(`editing: the export of ${open.path} ${failure?.code === "cancelled" ? "was cancelled" : `failed: ${String(cause)}`}`);
         const stopped = failure?.code === "cancelled" || run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED";
@@ -881,6 +870,80 @@ export class Editing {
       this.deps.changed();
     })();
     return true;
+  }
+
+  /**
+   * After a failed or cancelled export: its temporary files are removed, and the paths the journal can forget returned. A
+   * placeholder was removed by publish, or holds someone else's file now: the journal forgets it either way only when it
+   * is not an empty file this export left.
+   */
+  private async leftBehind(parts: string[], reserved: string[]): Promise<string[]> {
+    const settled: string[] = [];
+    for (const file of parts) {
+      let gone = true;
+      await this.files.unlink(file).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        gone = false;
+        this.deps.log(`editing: could not remove ${file} now; it stays in the journal for the next launch: ${String(error)}`);
+      });
+      if (gone) settled.push(file);
+    }
+    for (const target of reserved) {
+      const mark = await this.files.mark(target).catch(() => ({ size: 0 }) as FileMark);
+      if (mark?.size !== 0) settled.push(target);
+    }
+    return settled;
+  }
+
+  /**
+   * A recording cut short (a crash, a failure, the app ending), kept as its fragmented temporary file, written again as a
+   * plain MP4 beside it under the name it would have been saved as, every track and its description kept, so an
+   * editable recording stays editable (the maintainer's decision, 2026-12-03). It runs as an export does: one at a time,
+   * journalled, published without replacing anything, and cancelled by a recording, a Live preview or quit. The path
+   * published; throws `RecoveryRefused` when it cannot start now, an `ExportFailure` when the worker failed.
+   */
+  async recover(partial: string, named: (attempt: number) => string, progress: (fraction: number) => void): Promise<string> {
+    const block = this.blockReason();
+    if (block) throw new RecoveryRefused(block);
+    if (this.exportRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
+    const part = path.join(path.dirname(partial), partName(path.basename(partial, ".recording.mp4")));
+    const run: ExportRun = { part, cancelled: false, started: false, promise: Promise.resolve() };
+    this.exportRun = run;
+    const reserved: string[] = [];
+    let settled: string[] = [];
+    let published: string | undefined;
+    let failure: unknown;
+    const done = (async () => {
+      try {
+        await this.journal((entries) => [...entries, part]);
+        if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it began");
+        run.started = true;
+        this.deps.log(`editing: recovering ${partial} into ${part}`);
+        const bytes = await this.deps.runner.copyTracks({ source: partial, tracks: ["whole"], output: part }, progress);
+        if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it was published");
+        published = await publish(part, named, this.files, this.deps.log, async (target, mark) => {
+          if (!reserved.includes(target)) reserved.push(target);
+          const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
+          await this.journal((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);
+        }, () => run.cancelled, this.deps.language());
+        this.deps.log(`editing: recovered ${partial} as ${published} (${bytes} bytes)`);
+        settled = [...reserved];
+        if (!(await this.files.exists(part))) settled.push(part);
+      } catch (cause) {
+        failure = cause;
+        this.deps.log(`editing: the recovery of ${partial} ${run.cancelled ? "was cancelled" : `failed: ${String(cause)}`}`);
+        settled = await this.leftBehind([part], reserved);
+      }
+      await this.journal((entries) => entries.filter((entry) => !settled.includes(entryPath(entry)))).catch((cause: unknown) => this.deps.log(`editing: the export journal could not be written: ${String(cause)}`));
+      if (this.exportRun === run) this.exportRun = undefined;
+      if (!this.open) this.deps.runner.closeIdle();
+      this.deps.changed();
+    })();
+    run.promise = done;
+    await done;
+    if (published === undefined) throw failure instanceof Error ? failure : new Error(String(failure));
+    if (published) this.deps.published(published);
+    return published;
   }
 
   private lastExport: string | undefined;

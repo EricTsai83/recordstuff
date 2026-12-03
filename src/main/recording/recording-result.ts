@@ -1,3 +1,4 @@
+import path from "node:path";
 import { REVIEWED_FAILURES_KEPT, persistsHistory, type PersistenceIssue, type RecordingFailure, type RecordingResult, type RecordingResultAction } from "../../shared/recording-result";
 import { translate as t, type Language, type PlainMessageKey } from "../../shared/i18n";
 import type { ErrorCode } from "../../shared/state";
@@ -45,6 +46,11 @@ interface ResultActions {
   /** Settings on the Recording tab, where the microphone and the camera are turned off. */
   inputSettings(): Promise<void>;
   needsRelaunch?(): boolean;
+  /** Writes the partial recording again as a plain MP4 beside it; the path published. Throws when it could not. */
+  recover(partial: string): Promise<string>;
+  /** Moves a file to the Trash. */
+  trash(file: string): Promise<void>;
+  log(message: string): void;
 }
 interface PendingAction {
   kind: "acknowledge" | "remove";
@@ -444,6 +450,51 @@ export class RecordingResults {
   private logAction(action: string, id: string, outcome: string): void {
     this.log(`recording result: ${action} ${id} ${outcome}`);
   }
+  /**
+   * A partial recording written again as a plain MP4 (2026-12-03): the row says it is being recovered, then where it
+   * went, and the partial goes to the Trash, the recovered copy holding all it held. A partial gone meanwhile makes the
+   * row unknown, as Show partial recording does; one that could not be recovered stays as it was.
+   */
+  private async recover(result: RecordingResult, effects: ResultActions): Promise<boolean> {
+    const partial = result.partialPath;
+    if (result.outcome !== "partial" || !partial || result.recovering || !effects.settled()) return false;
+    if (!(await this.exists(result, effects.stat))) {
+      if (this.results.some(r => r.id === result.id)) { this.update(this.unknown(result)); effects.refresh(); }
+      return false;
+    }
+    const current = (): RecordingResult | undefined => this.results.find(r => r.id === result.id);
+    const mark = (recovering: boolean): void => {
+      const row = current();
+      if (!row) return;
+      const { recovering: _was, ...rest } = row;
+      this.set(this.results.map(r => r === row ? (recovering ? { ...rest, recovering: true as const } : rest) : r));
+      effects.refresh();
+    };
+    mark(true);
+    let recovered: string;
+    try {
+      recovered = await effects.recover(partial);
+    } catch (cause) {
+      effects.log(`recording result: recover ${result.id} failed: ${String(cause)}`);
+      mark(false);
+      return false;
+    }
+    const trashed = await effects.trash(partial).then(() => true, (cause: unknown) => {
+      effects.log(`recording result: the partial of ${result.id} stays where it was: ${String(cause)}`);
+      return false;
+    });
+    const row = current();
+    if (row) {
+      const { partialPath: _partial, recordingPath: _recording, previouslyPartial: _previously, recovering: _recovering, ...rest } = row;
+      // A partial the Trash refused stays named, as a hint, so the row can say where it still is.
+      this.update({ ...rest, outcome: "unknown", recoveredPath: recovered, ...(trashed ? {} : { recordingPath: partial }) });
+      effects.refresh();
+      const saved = await this.persist();
+      this.logAction("recover", result.id, saved ? "saved" : `failed (${this.issue ?? "io"})`);
+      effects.refresh();
+    }
+    return true;
+  }
   private unknown(result: RecordingFailure): RecordingFailure {
     const { partialPath: _path, ...base } = result;
     return { ...base, ...(_path ? { recordingPath: _path, previouslyPartial: true } : {}), outcome: "unknown" };
@@ -492,6 +543,11 @@ export class RecordingResults {
       effects.refresh();
       return done;
     }
+    if (action === "reveal" && result.recoveredPath) {
+      effects.reveal(result.recoveredPath);
+      return true;
+    }
+    if (action === "recover") return this.recover(result, effects);
     if (action === "reveal") {
       if (result.outcome !== "partial" || !result.partialPath) return false;
       const confirmed = await this.exists(result, effects.stat);
@@ -590,6 +646,12 @@ const persistenceWarnings: Record<PersistenceIssue, PlainMessageKey> = {
 /** Only `io` promises automatic retry; freeing disk space does not fix every storage error. */
 export const persistenceWarning = (issue: PersistenceIssue, language: Language): string => t(persistenceWarnings[issue], language);
 export function failureOutcome(result: RecordingFailure, language: Language): string {
+  if (result.recoveredPath) {
+    const name = path.basename(result.recoveredPath);
+    return result.recordingPath
+      ? t("Recovered as {name}. The partial recording could not be moved to the Trash.", language, { name })
+      : t("Recovered as {name}. The partial recording was moved to the Trash.", language, { name });
+  }
   return t(result.outcome === "pending" ? "Processing the recording…"
     : result.outcome === "partial" ? "A partial recording was kept; it may not play."
     : result.outcome === "empty" ? "No recording was kept."
