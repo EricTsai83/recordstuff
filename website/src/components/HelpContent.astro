@@ -21,6 +21,7 @@ import {
   windowsUpdateSteps,
 } from "../content/site";
 import { links, release } from "../lib/release";
+import { renderCell } from "../lib/text";
 
 const H = "h2";
 const settingsTabs = [...new Set(settings.map((row) => row.tab))];
@@ -46,7 +47,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
       <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
       <li>Scroll to <strong>Security</strong>, click <strong>Open Anyway</strong> next to RecordStuff and confirm.</li>
     </ol>
-    <p class="dim">For malware or damaged-file warnings, stop and report the issue. <a href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
+    <p class="dim">For malware or damaged-file warnings, stop and report the issue. <a class="nowrap" href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
 
     <H id="install">Install</H>
     <StepList steps={installSteps} />
@@ -56,19 +57,19 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 
     <H id="use">Record</H>
     <ul>
-      <li><strong>Start:</strong> click the menu bar icon and choose <em>Start recording</em>, or press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>.</li>
+      <li><strong>Start:</strong> click the menu bar icon and choose <em>Start recording</em>, or press <span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd></span>.</li>
       <li><strong>One window:</strong> choose <em>Record another window…</em> and click the window (<kbd>Esc</kbd> cancels), or choose it in the Recording Studio's Window grid. It is recorded alone, covered or moved; closing it stops and saves. To record one browser tab, drag it out into its own window first.</li>
       <li><strong>Cancel or stop:</strong> the same menu or shortcut. Cancelling during the countdown saves nothing.</li>
       <li><strong>Find recordings:</strong> click the saved notification, or choose <em>Show last recording</em> or <em>Open RecordStuff</em> from the menu. RecordStuff lists your recordings, where you can play, rename, edit, reveal or delete them.</li>
     </ul>
-    <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff (<kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd>):</p>
+    <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff (<span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd></span>):</p>
     {settingsTabs.map((tab) => (
       <div class="table-scroll" role="region" aria-label={`${tab} settings`} tabindex="0">
         <table class="settings-table" role="table">
           <caption>{tab}</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting</th><th role="columnheader">Options</th><th role="columnheader">Default</th></tr></thead>
           <tbody role="rowgroup">
-            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><th role="rowheader" scope="row">{row.setting}</th><td role="cell">{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td role="cell" data-label="Default">{row.fallback}</td></tr>))}
+            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><th role="rowheader" scope="row">{row.setting}</th><td role="cell" set:html={renderCell(row.options)} /><td role="cell" data-label="Default" set:html={renderCell(row.fallback)} /></tr>))}
           </tbody>
         </table>
       </div>
@@ -195,8 +196,8 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
     .settings-table td[data-label]::before { content: attr(data-label) ": "; color: var(--fg-dim); }
     .settings-table tbody th + td, .settings-table td + td { margin-top: 0.2rem; }
   }
-  .settings-table th:nth-child(1) { width: 30%; }
-  .settings-table th:nth-child(2) { width: 44%; }
+  .settings-table thead th:nth-child(1) { width: 30%; }
+  .settings-table thead th:nth-child(2) { width: 44%; }
   .table-scroll caption {
     text-align: left;
     font-weight: 600;
