@@ -6,7 +6,7 @@ import { ERROR_CODES } from "../../shared/state";
 const a: RecordingFailure = { id: "a", code: "disk_full", detail: "ENOSPC", occurredAt: "2026-09-24T12:00:00Z", outcome: "pending" };
 const partial = { ...a, outcome: "partial" as const, partialPath: "/a.mp4" };
 function effects() {
-  return { stat: vi.fn(async () => ({ isFile: (): boolean => true, size: 1 })), refresh: vi.fn(), notify: vi.fn(),
+  return { stat: vi.fn(async (_file: string): Promise<{ isFile(): boolean; size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number }> => ({ isFile: (): boolean => true, size: 1 })), refresh: vi.fn(), notify: vi.fn(),
     settled: () => true, platform: "darwin" as NodeJS.Platform, reveal: vi.fn(), folder: vi.fn(async () => {}),
     permission: vi.fn(async () => {}), relaunch: vi.fn(async () => {}),
     inputPrivacy: vi.fn(async (_input: "microphone" | "camera") => true), inputSettings: vi.fn(async () => {}),
