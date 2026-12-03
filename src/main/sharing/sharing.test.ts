@@ -6,7 +6,7 @@ import type { CopyTracksRequest, ExportPlan, ExportRequest } from "../../shared/
 import type { EditScene } from "../../shared/editable";
 import { editRecord, sourceIdentity, type LoadedEdit } from "../editing/edit-store";
 import { ExportFailure } from "../editing/export-host";
-import { Sharing, SOUND_AFTER_VIDEO, type SharingRunner } from "./sharing";
+import { INSPECT_WAIT_MS, Sharing, SOUND_AFTER_VIDEO, type SharingRunner } from "./sharing";
 import { VersionCache } from "./version-cache";
 
 let dir: string;
@@ -29,10 +29,12 @@ class FakeRunner implements SharingRunner {
   closed = 0;
 
   inspectFails = false;
+  inspectHangs = false;
 
   async inspect(request: { source: string }): Promise<ExportPlan> {
     this.calls.push({ type: "inspect", request });
     if (this.inspectFails) throw new ExportFailure("malformed", "no movie box");
+    if (this.inspectHangs) await new Promise(() => {});
     return { timescale: 90000, duration: 900000, outputDuration: 900000, frames: 300, removed: [], parts: [], dropped: [], secondDescription: false, hasAudio: true,
       editable: this.descriptions.get(request.source) ?? null };
   }
@@ -167,6 +169,34 @@ describe("what a drag gives (plan 100)", () => {
     unread.add(gone);
     fs.rmSync(gone);
     await expect(sharing.handOut(gone, "original")).rejects.toThrow();
+  });
+
+  it("takes an empty description from the worker as a mark, never as plain", async () => {
+    const file = recording("Empty mark.mp4");
+    runner.descriptions.set(file, "");
+    unread.add(file);
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
+    await settle();
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
+  });
+
+  it("does not wait for a worker that does not answer, and never gives the original as the Video meanwhile", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const file = recording("Held.recordstuff.mp4", MIXED);
+      unread.add(file);
+      runner.inspectHangs = true;
+      let answer: unknown;
+      void sharing.handOut(file, "video").then((given) => { answer = given; });
+      // The hand-out reads the file before it asks the worker; time passes until it answers.
+      for (let n = 0; n < 50 && answer === undefined; n++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
+      }
+      expect(answer).toEqual({ preparing: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never gives the original as the Video of a recording neither read could read", async () => {

@@ -541,7 +541,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     editable: async (file) => {
       const facts = await mp4Facts(file);
       if (facts.unread) return "unknown";
-      return facts.editable ? editableOf(facts.description) || true : false;
+      return facts.editable ? editableOf(facts.description ?? "") : false;
     },
     // A recording, a Live preview and a save hold a version where it is (the governor below); these cancel it.
     paused: () => (quitInProgress() ? "quitting" : editing.view() || editing.exporting ? "editing" : undefined),
