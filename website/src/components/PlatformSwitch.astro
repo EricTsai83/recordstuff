@@ -114,6 +114,11 @@ const { macIds, windowsIds, tight = false } = Astro.props;
     color: var(--fg);
   }
   /* A quiet fill, not the solid white of .btn-primary: the download button stays the one primary action. */
+  /* The marks keep their size at any text size; the padding gives way first. */
+  .platform-switch button :global(svg) { flex-shrink: 0; }
+  @media (max-width: 400px) {
+    .platform-switch button { padding-inline: 0.7rem; gap: 0.4rem; }
+  }
   .platform-switch button[aria-pressed="true"] {
     background: var(--accent-dim);
     color: var(--fg);

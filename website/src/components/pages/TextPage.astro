@@ -9,7 +9,8 @@ const { title, description } = Astro.props;
 
 <article class="text-page container">
   <header class="text-head">
-    <h1 class="display">{title}</h1>
+    <!-- "RecordStuff" may break only between its two words, never mid-word, when enlarged text makes it wider than the column. -->
+    <h1 class="display">{title.split("RecordStuff").map((part, i) => <>{i > 0 && <>Record<wbr />Stuff</>}{part}</>)}</h1>
     <p class="intro">{description}</p>
     <slot name="meta" />
   </header>
