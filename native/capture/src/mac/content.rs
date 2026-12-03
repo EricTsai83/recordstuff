@@ -279,8 +279,9 @@ pub fn audio_filter(
         // Never one of RecordStuff's own apps, its helpers included (review S2), which the audio-only stream's filter
         // would leave out.
         (SystemAudio::Apps(pids), Source::Window(id))
-            if window_owner(content, *id)
-                .is_some_and(|owner| pids == &[owner] && !own_apps(content, own_pids).iter().any(|app| unsafe { app.processID() } == owner)) =>
+            if window_owner(content, *id).is_some_and(|owner| {
+                pids == &[owner] && !own_pids.contains(&owner) && !own_apps(content, own_pids).iter().any(|app| unsafe { app.processID() } == owner)
+            }) =>
         {
             Ok(None)
         }
