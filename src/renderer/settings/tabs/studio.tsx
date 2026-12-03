@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { balancedLines } from "./balanced-lines";
 import { isStudioPreviewRate, isStudioView, type StudioPreviewRate, type StudioView } from "../../../shared/studio-port";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
@@ -574,17 +575,47 @@ function Toolbar({ controls }: { controls: SettingsGroup | undefined }) {
 function Sources({ phase }: { phase: string | undefined }) {
   const type = groupOf("studioType");
   const pickers = ["studioScreen", "studioWindow", "studioCameraDevice", "studioSystemAudio", "studioMicrophoneDevice"].map(groupOf).filter((group): group is SettingsGroup => Boolean(group?.picker));
+  const grid = useRef<HTMLDivElement>(null);
+  const starts = useBalancedLines(grid);
   if (!type && pickers.length === 0) return null;
+  const sources = [...(type ? [<TypePicker key="studioType" type={type} />] : []), ...pickers.map((group) => <Picker key={group.id} group={group} />)];
   return (
     <section className="studio-sources" data-phase={phase} aria-labelledby="studio-sources-heading">
       <h2 id="studio-sources-heading" className="sr-only">{model.text("Recording sources")}</h2>
-      <div className="studio-sources-grid">
-        {type && <TypePicker type={type} />}
-        {pickers.map((group) => <Picker key={group.id} group={group} />)}
+      <div ref={grid} className="studio-sources-grid" data-lines={starts.length > 0 ? starts.length + 1 : undefined}>
+        {sources.flatMap((source, index) => starts.includes(index) ? [<span key={`line-${index}`} className="studio-sources-break" aria-hidden="true" />, source] : [source])}
       </div>
       <Failures groups={[type]} />
     </section>
   );
+}
+
+/**
+ * Where the sources' lines start (balanced-lines.ts): measured from each source's own width and the line's after every
+ * render, so a new language, a longer device name or a new width is measured alike, and set before the frame shows.
+ * The breaks are elements of no height between the sources, so a source keeps its place in the tree and its state.
+ */
+function useBalancedLines(grid: RefObject<HTMLDivElement | null>): number[] {
+  const [starts, setStarts] = useState<number[]>([]);
+  const measure = useCallback((update: (next: number[]) => void) => {
+    const element = grid.current;
+    if (!element) return;
+    // The sources in the flow, one each: not a line's end or a select's hidden native input beside its trigger.
+    const sources = [...element.children].filter((child) => !child.classList.contains("studio-sources-break") && !["absolute", "fixed"].includes(getComputedStyle(child).position));
+    const widths = sources.map((source) => source.getBoundingClientRect().width);
+    const next = balancedLines(widths, element.clientWidth, Number.parseFloat(getComputedStyle(element).columnGap) || 0);
+    update(next);
+  }, [grid]);
+  const same = (a: number[], b: number[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+  useLayoutEffect(() => measure((next) => setStarts((shown) => same(shown, next) ? shown : next)));
+  useLayoutEffect(() => {
+    const element = grid.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => measure((next) => flushSync(() => setStarts((shown) => same(shown, next) ? shown : next))));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [grid, measure]);
+  return starts;
 }
 
 /**
