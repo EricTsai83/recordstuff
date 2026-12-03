@@ -154,27 +154,42 @@ const wrap = (type: string, ...parts: Buffer[]): Buffer => {
 
 /**
  * A `moov` too large to read whole, rebuilt from what this module reads of it, by offset and never its sample tables:
- * the movie header, `udta`, `mvex`, and each track's `tkhd` and `mdhd`. Without it a long editable recording read as
- * plain, and its Video was handed out as the original with the camera and every sound (council review, 2026-12-03).
+ * the movie header, `udta`'s small children, `mvex`, and each track's `tkhd` and `mdhd`. Without it a long editable
+ * recording read as plain, and its Video was handed out as the original with the camera and every sound (council
+ * review, 2026-12-03). `complete` is false when a box it reads was too large to read, so plain is then not known.
  */
-async function summary(read: Read, from: number, to: number): Promise<Buffer> {
+async function summary(read: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
   const parts: Buffer[] = [];
-  const whole = async (box: Box): Promise<Buffer | undefined> => box.size <= SMALL_BOX ? read(box.start, box.size) : undefined;
+  let complete = true;
+  const whole = async (box: Box): Promise<Buffer | undefined> => {
+    if (box.size <= SMALL_BOX) return read(box.start, box.size);
+    complete = false;
+    return undefined;
+  };
+  const within = (box: Box): Promise<Box[]> => headersAt(read, box.start + box.header, box.start + box.size);
   for (const box of await headersAt(read, from, to)) {
-    if (box.type === "mvhd" || box.type === "udta" || box.type === "mvex") {
+    if (box.type === "mvhd" || box.type === "mvex") {
       const data = await whole(box);
       if (data) parts.push(data);
+    } else if (box.type === "udta") {
+      // RecordStuff's description and provenance are small; another child may not be.
+      const kept: Buffer[] = [];
+      for (const child of await within(box)) {
+        const data = await whole(child);
+        if (data) kept.push(data);
+      }
+      parts.push(wrap("udta", ...kept));
     } else if (box.type === "trak") {
-      const inner = await headersAt(read, box.start + box.header, box.start + box.size);
+      const inner = await within(box);
       const tkhd = inner.find(b => b.type === "tkhd");
       const mdia = inner.find(b => b.type === "mdia");
-      const mdhd = mdia && (await headersAt(read, mdia.start + mdia.header, mdia.start + mdia.size)).find(b => b.type === "mdhd");
+      const mdhd = mdia && (await within(mdia)).find(b => b.type === "mdhd");
       const head = tkhd && await whole(tkhd);
       const media = mdhd && await whole(mdhd);
       if (head && media) parts.push(wrap("trak", head, wrap("mdia", media)));
     }
   }
-  return Buffer.concat(parts);
+  return { data: Buffer.concat(parts), complete: complete && parts.length > 0 };
 }
 
 /** The playing time in seconds, or undefined for a file whose boxes do not say. Never throws. */
@@ -198,6 +213,7 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       return buffer.subarray(0, bytesRead);
     };
     let moov: Buffer | undefined;
+    let moovComplete = true;
     let lastMoof: { at: number; size: number } | undefined;
     // Box headers only, from the start: every fragment is a moof and an mdat.
     for (let at = 0; at + 8 <= size;) {
@@ -210,7 +226,10 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       if (boxSize < headerSize || at + boxSize > size) break;
       const type = header.toString("latin1", 4, 8);
       // Both stay small: a movie header and one second's fragment index, never the media.
-      if (type === "moov") moov = boxSize <= MOOV_LIMIT ? await read(at + headerSize, boxSize - headerSize) : await summary(read, at + headerSize, at + boxSize);
+      if (type === "moov") {
+        if (boxSize <= MOOV_LIMIT) moov = await read(at + headerSize, boxSize - headerSize);
+        else ({ data: moov, complete: moovComplete } = await summary(read, at + headerSize, at + boxSize));
+      }
       if (type === "moof" && boxSize <= 16 << 20) lastMoof = { at: at + headerSize, size: boxSize - headerSize };
       at += boxSize;
     }
@@ -219,7 +238,8 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
     const { tracks, seconds, editable, description, provenance } = movie(moov);
     const fragment = lastMoof ? fragmentEnd(await read(lastMoof.at, lastMoof.size), tracks) : undefined;
     const result = fragment ?? seconds;
-    const facts = { editable, ...(description === undefined ? {} : { description }), ...(provenance === undefined ? {} : { provenance }) };
+    const facts = { editable, ...(description === undefined ? {} : { description }), ...(provenance === undefined ? {} : { provenance }),
+      ...(!editable && !moovComplete ? { unread: true as const } : {}) };
     return result !== undefined && Number.isFinite(result) && result > 0 ? { seconds: result, ...facts } : facts;
   } catch {
     return { editable: false, unread: true };

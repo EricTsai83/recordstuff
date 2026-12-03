@@ -28,8 +28,11 @@ class FakeRunner implements SharingRunner {
   fail = false;
   closed = 0;
 
+  inspectFails = false;
+
   async inspect(request: { source: string }): Promise<ExportPlan> {
     this.calls.push({ type: "inspect", request });
+    if (this.inspectFails) throw new ExportFailure("malformed", "no movie box");
     return { timescale: 90000, duration: 900000, outputDuration: 900000, frames: 300, removed: [], parts: [], dropped: [], secondDescription: false, hasAudio: true,
       editable: this.descriptions.get(request.source) ?? null };
   }
@@ -130,6 +133,31 @@ describe("what a drag gives (plan 100)", () => {
     const plain = recording("Long.mp4");
     unread.add(plain);
     expect(await sharing.handOut(plain, "video")).toEqual({ file: plain });
+  });
+
+  it("gives such a recording's Original at once, and makes its Video from the inspection that read it, not a second one", async () => {
+    const editable = recording("Long.recordstuff.mp4", MIXED);
+    unread.add(editable);
+    expect(await sharing.handOut(editable, "original")).toEqual({ file: editable });
+    expect(runner.calls).toEqual([]);
+    expect(await sharing.handOut(editable, "video")).toEqual({ preparing: true });
+    await settle();
+    expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(2);
+    expect(runner.calls.some((call) => call.type === "export")).toBe(true);
+    const ready = await sharing.handOut(editable, "video");
+    expect(ready).toMatchObject({ file: expect.any(String) });
+    expect(ready).not.toEqual({ file: editable });
+  });
+
+  it("never gives the original as the Video of a recording neither read could read", async () => {
+    const file = recording("Broken.recordstuff.mp4", MIXED);
+    unread.add(file);
+    runner.inspectFails = true;
+    expect(await sharing.handOut(file, "original")).toEqual({ file });
+    const video = await sharing.handOut(file, "video");
+    expect(video).not.toEqual({ file });
+    await settle();
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
   });
 
   it("gives a plain recording never edited as it is, at once, with nothing made", async () => {

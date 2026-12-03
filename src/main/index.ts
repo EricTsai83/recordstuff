@@ -17,7 +17,6 @@ import { SettingsWindowState } from "./settings/settings-window-state";
 import { DisplayMedia } from "./display/display-media";
 import { isDisplayInfo, type DisplayInfo, type WindowInfo } from "../shared/display";
 import { SHOW_SYSTEM_UI, systemUiCrop } from "../shared/system-ui";
-import { parseEditableDescription } from "../shared/editable";
 import {
   app,
   BaseWindow,
@@ -104,7 +103,7 @@ import { ExportHost } from "./editing/export-host";
 import { Editing } from "./editing/editing";
 import { mp4Facts } from "./library/mp4-duration";
 import { VersionCache } from "./sharing/version-cache";
-import { inOutputFolder, Sharing, VersionFailed } from "./sharing/sharing";
+import { editableOf, inOutputFolder, Sharing, VersionFailed } from "./sharing/sharing";
 import { clipboardFiles, copiedFiles, filesPropertyList, saveInto } from "./sharing/give";
 import { Housekeeping } from "./sharing/housekeeping";
 import { Governor, pacePolicy, type Conditions } from "./sharing/governor";
@@ -542,9 +541,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     editable: async (file) => {
       const facts = await mp4Facts(file);
       if (facts.unread) return "unknown";
-      if (!facts.editable) return false;
-      const description = facts.description ? parseEditableDescription(facts.description) : undefined;
-      return description ? { camera: description.camera !== null } : true;
+      return facts.editable ? editableOf(facts.description) || true : false;
     },
     // A recording, a Live preview and a save hold a version where it is (the governor below); these cancel it.
     paused: () => (quitInProgress() ? "quitting" : editing.view() || editing.exporting ? "editing" : undefined),

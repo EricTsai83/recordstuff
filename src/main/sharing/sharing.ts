@@ -111,6 +111,19 @@ interface Described {
 
 const jobId = (source: string, kind: VersionKind): string => `${kind}\n${source}`;
 
+const removedOf = (record: EditRecord | undefined): Array<{ from: number; to: number }> =>
+  (record?.removed ?? []).map(([from, to]) => ({ from, to }));
+
+/**
+ * What a file's editable description says of it for sharing: plain without one, editable with one, and with it read,
+ * whether it holds a camera.
+ */
+export function editableOf(description: string | null | undefined): boolean | { camera: boolean } {
+  if (!description) return false;
+  const parsed = parseEditableDescription(description);
+  return parsed ? { camera: parsed.camera !== null } : true;
+}
+
 /** The edit a version is made from, as its key counts it: the cuts, and an editable recording's scene. */
 function editOf(record: EditRecord | undefined): string {
   return record ? JSON.stringify({ removed: record.removed, scene: record.scene ?? null }) : "";
@@ -399,6 +412,8 @@ export class Sharing {
   async handOut(source: string, kind: VersionKind): Promise<HandOut> {
     // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
     await this.movesSettled();
+    // The Original is the recording's own bytes whatever it holds: a file the quick read could not read needs no worker.
+    if (kind === "original" && (await this.deps.editable(source)) === "unknown") return { file: source };
     const described = await this.describeQuickly(source);
     const { subject } = described;
     // The recording as made: an editable original, or a plain recording never edited, whose Original is its Video.
@@ -444,12 +459,13 @@ export class Sharing {
     const record = loaded.kind === "ok" ? loaded.record : undefined;
     const unknownEdit = loaded.kind === "stale" || loaded.kind === "unreadable";
     let editable = await this.deps.editable(source);
+    let plan: ExportPlan | undefined;
     // Boxes that could not be read quickly are asked of the worker, which reads the whole file: taken as plain, an
     // editable recording's Video would be its original, with the camera and every sound (council review, 2026-12-03).
+    // A file the worker cannot read either is taken as editable, so its Video fails instead of being the original.
     if (editable === "unknown") {
-      const plan = await this.deps.runner.inspect({ source, removed: (record?.removed ?? []).map(([from, to]) => ({ from, to })) });
-      const description = plan.editable ? parseEditableDescription(plan.editable) : undefined;
-      editable = plan.editable ? (description ? { camera: description.camera !== null } : true) : false;
+      plan = await this.deps.runner.inspect({ source, removed: removedOf(record) }).catch(() => undefined);
+      editable = plan ? editableOf(plan.editable) : true;
     }
     const subject: VersionSubject = {
       fileName: path.basename(source),
@@ -458,14 +474,14 @@ export class Sharing {
       // assumed until it is read, as Sources are offered to every editable recording.
       ...(editable ? { editable: { camera: typeof editable === "object" ? editable.camera : true, sounds: [] } } : {}),
     };
-    return { identity, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}) };
+    return { identity, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}), ...(plan ? { plan } : {}) };
   }
 
   /** Reads the recording's description and plan through the worker, as making a version needs them. */
   private async describe(source: string): Promise<Described> {
     const quick = await this.describeQuickly(source);
-    const removed = (quick.record?.removed ?? []).map(([from, to]) => ({ from, to }));
-    const plan = await this.deps.runner.inspect({ source, removed });
+    // A file the quick read could not read was inspected already, for the same edit.
+    const plan = quick.plan ?? await this.deps.runner.inspect({ source, removed: removedOf(quick.record) });
     const description = plan.editable ? parseEditableDescription(plan.editable) : undefined;
     if (plan.editable && !description) throw new ExportFailure("malformed", "its editable description could not be read");
     if (!description) {

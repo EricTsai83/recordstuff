@@ -48,6 +48,18 @@ describe("an editable recording's mark (plan 087)", () => {
     expect(await mp4Facts(write("long-editable.mp4", box("ftyp", zeros(8)), large)))
       .toEqual({ seconds: 5, editable: true, description: '{"version":1,"sounds":["system"],"camera":{}}' });
   });
+
+  it("finds the description beside a large udta child, and says it could not read a large movie box it could not", async () => {
+    const tables = box("minf", box("stbl", zeros(17 << 20)));
+    const track = box("trak", fullBox("tkhd", 0, 3, zeros(8), u32(1), zeros(68)), box("mdia", fullBox("mdhd", 0, 0, zeros(8), u32(90000), u32(0), zeros(4)), tables));
+    const header = fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80));
+    const beside = box("moov", header, track, box("udta", box("blob", zeros(2 << 20)), box("rsed", Buffer.from('{"version":1,"sounds":[],"camera":null}'))));
+    expect(await mp4Facts(write("beside.mp4", beside))).toMatchObject({ editable: true });
+    const hidden = box("moov", header, track, box("udta", box("blob", zeros(2 << 20))));
+    expect(await mp4Facts(write("hidden.mp4", hidden))).toMatchObject({ editable: false, unread: true });
+    const plain = box("moov", header, track);
+    expect(await mp4Facts(write("long-plain.mp4", plain))).toEqual({ seconds: 5, editable: false });
+  });
 });
 
 describe("mp4Duration", () => {
