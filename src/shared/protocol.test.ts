@@ -99,6 +99,8 @@ describe("isMainMessage", () => {
     expect(isMainMessage({ type: "watchWindow", windowId: -1 })).toBe(false);
     expect(isHostMessage({ type: "windowGone", windowId: 7 })).toBe(true);
     expect(isHostMessage({ type: "windowGone", windowId: "7" })).toBe(false);
+    expect(isMainMessage({ type: "checkWindow", windowId: 7 })).toBe(true);
+    expect(isHostMessage({ type: "windowPresent", windowId: 7 })).toBe(true);
   });
 
   it("carries a built-in input's closed lid (plan 089, D2)", () => {

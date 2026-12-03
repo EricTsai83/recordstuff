@@ -11,14 +11,14 @@ const benq: DisplayPreference = { kind: "display", id: "2", label: "BenQ" };
 function setup(windows: readonly WindowInfo[] | Error = [], allowed = true) {
   let listed = windows;
   const logs: string[] = [];
-  const watches: { id: number; gone: () => void; ended: (detail: string) => void; closed: boolean }[] = [];
+  const watches: { id: number; gone: () => void; ended: (detail: string) => void; closed: boolean; exists: boolean | undefined }[] = [];
   const deps: SourceResolverDeps = {
     display: () => benq,
     listWindows: vi.fn(async () => { if (listed instanceof Error) throw listed; return listed; }),
     watch: vi.fn((id: number, gone: () => void, ended: (detail: string) => void) => {
-      const watch = { id, gone, ended, closed: false };
+      const watch = { id, gone, ended, closed: false, exists: true as boolean | undefined };
       watches.push(watch);
-      return { close: () => { watch.closed = true; } };
+      return { close: () => { watch.closed = true; }, check: async () => { if (watch.exists === false) gone(); return watch.exists; } };
     }),
     allowed: () => allowed,
     changed: vi.fn(),
@@ -58,6 +58,25 @@ describe("SourceResolver (issue #53: the chosen window is followed while it exis
     expect(logs).toContain("source: Google Chrome's window forgotten (it closed or its app quit); recordings go back to the display");
   });
 
+  it("still hears the close of a window a start found, whose listing replaced what was chosen (review S1)", async () => {
+    const { resolver, deps, watches, list } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    list([chrome(7, "Spec")]);
+    expect(await resolver.resolve()).toMatchObject({ kind: "window" });
+    watches[0]!.gone();
+    expect(resolver.chosenWindow).toBeUndefined();
+    expect(deps.changed).toHaveBeenCalledOnce();
+  });
+
+  it("records the display, not the picker, when a start comes right after the window closed, before its watch told (review S2)", async () => {
+    const { resolver, deps, watches } = setup([chrome(8, "Inbox")]);
+    resolver.choose(chrome(7, "Spec"));
+    watches[0]!.exists = false;
+    expect(await resolver.resolve()).toEqual({ kind: "display", display: benq });
+    expect(resolver.chosenWindow).toBeUndefined();
+    expect(deps.changed).toHaveBeenCalled();
+  });
+
   it("forgets the window, and stops following it, once a display is chosen; nothing more is said after", () => {
     const { resolver, deps, watches } = setup();
     expect(resolver.forget("a display was chosen")).toBe(false);
@@ -80,10 +99,14 @@ describe("SourceResolver (issue #53: the chosen window is followed while it exis
     expect(deps.changed).not.toHaveBeenCalled();
   });
 
-  it("keeps a window it can no longer follow, saying why", () => {
+  it("follows the window again once when its watch ends, then keeps it unfollowed, saying why (review S4)", () => {
     const { resolver, logs, watches } = setup();
     resolver.choose(chrome(7, "Spec"));
     watches[0]!.ended("it exited with 1");
+    expect(watches.map((watch) => watch.id)).toEqual([7, 7]);
+    expect(logs).toContain("source: following the chosen window again: it exited with 1");
+    watches[1]!.ended("it exited with 1");
+    expect(watches).toHaveLength(2);
     expect(resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
     expect(logs).toContain("source: the chosen window is no longer followed: it exited with 1");
   });

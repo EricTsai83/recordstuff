@@ -31,6 +31,8 @@ import { FileWriteError } from "./file-writer";
 import { pipeLines } from "../lib/pipe-lines";
 
 type ListKind = "microphones" | "cameras" | "windows";
+/** How long a start waits for the window watch to say whether the chosen window exists. */
+const WINDOW_CHECK_MS = 1000;
 const LIST_REQUESTS = { microphones: "listMicrophones", cameras: "listCameras", windows: "listWindows" } as const satisfies Record<ListKind, MainMessage["type"]>;
 
 /** A window recording hides none of the system's chrome (plan 103, D15). */
@@ -381,19 +383,37 @@ export class NativeCaptureHost implements RecorderHost {
   /**
    * Follows window `windowId` between recordings (2026-12-03, the maintainer's decision) from a process of its own that
    * asks once a second whether it still exists: `onGone` hears once that it closed or its app quit, `onExit` that the
-   * process ended otherwise (it is not followed any more). `close` ends it, saying nothing.
+   * process ended otherwise (it is not followed any more). `check` asks now, answering false once it is gone and
+   * undefined when the process cannot answer within `WINDOW_CHECK_MS`. `close` ends it, saying nothing.
    */
-  watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { close(): void } {
+  watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { check(): Promise<boolean | undefined>; close(): void } {
     let monitor: MonitorProcess | undefined;
     let over = false;
+    const asking = new Set<(exists: boolean | undefined) => void>();
+    const answer = (exists: boolean | undefined): void => { for (const each of [...asking]) each(exists); };
     monitor = this.openMonitor((message) => {
-      if (over || message.type !== "windowGone" || message.windowId !== windowId) return;
+      if (over || (message.type !== "windowGone" && message.type !== "windowPresent") || message.windowId !== windowId) return;
+      if (message.type === "windowPresent") { answer(true); return; }
       over = true;
       monitor?.close();
+      answer(false);
       onGone();
-    }, (detail) => { if (!over) { over = true; onExit(detail); } }, "window watch");
+    }, (detail) => {
+      if (over) return;
+      over = true;
+      answer(undefined);
+      onExit(detail);
+    }, "window watch");
     monitor.post({ type: "watchWindow", windowId });
-    return { close: () => { over = true; monitor?.close(); } };
+    return {
+      check: () => over ? Promise.resolve(undefined) : new Promise((resolve) => {
+        const done = (exists: boolean | undefined): void => { clearTimeout(bound); asking.delete(done); resolve(exists); };
+        const bound = setTimeout(() => done(undefined), WINDOW_CHECK_MS);
+        asking.add(done);
+        monitor?.post({ type: "checkWindow", windowId });
+      }),
+      close: () => { over = true; answer(undefined); monitor?.close(); },
+    };
   }
 
   /** Ends a listing in flight: a session is starting, and no input is listed while one runs (plan 074). */

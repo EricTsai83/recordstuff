@@ -493,6 +493,26 @@ describe("NativeCaptureHost", () => {
     expect(gone).toHaveBeenCalledOnce();
   });
 
+  it("asks the window watch now when a start did not find the window, and answers undefined when it cannot tell (review S2)", async () => {
+    const ctx = setup();
+    const gone = vi.fn();
+    const watch = ctx.host.watchWindow(7, gone, () => undefined);
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    const present = watch.check();
+    expect(child.sent.at(-1)).toEqual({ type: "checkWindow", windowId: 7 });
+    child.deliver({ type: "windowPresent", windowId: 7 });
+    expect(await present).toBe(true);
+    const silent = watch.check();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await silent).toBeUndefined();
+    const missing = watch.check();
+    child.deliver({ type: "windowGone", windowId: 7 });
+    expect(await missing).toBe(false);
+    expect(gone).toHaveBeenCalledOnce();
+    expect(await watch.check()).toBeUndefined();
+  });
+
   it("lists the cameras the same way, one listing at a time (plan 075)", async () => {
     const ctx = setup();
     const listed = ctx.host.listCameras();

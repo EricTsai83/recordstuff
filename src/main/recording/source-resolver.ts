@@ -10,21 +10,32 @@ export type ResolvedSource =
   | { kind: "window"; window: WindowInfo }
   | { kind: "pick"; reason: "notFound" | "busy" };
 
+/** Following one chosen window (native-capture-host.ts `watchWindow`). */
+export interface WindowWatch {
+  /** Asks now whether the window still exists: false once it is gone, undefined when the watch cannot answer. */
+  check(): Promise<boolean | undefined>;
+  close(): void;
+}
+
 export interface SourceResolverDeps {
   /** The display settings keep: the source whenever no window is chosen, and the one a closed window falls back to. */
   display(): DisplayPreference;
   /** The engine's windows on screen (plan 103, step 3); asked only when `allowed`. */
   listWindows(): Promise<readonly WindowInfo[]>;
-  /**
-   * Follows window `id` while it is chosen (native-capture-host.ts `watchWindow`): `gone` once it closed or its app quit,
-   * `ended` when it can no longer be followed. `close` stops following.
-   */
-  watch(id: number, gone: () => void, ended: (detail: string) => void): { close(): void };
+  /** Follows window `id`: `gone` once it closed or its app quit, `ended` when its process ended otherwise. */
+  watch(id: number, gone: () => void, ended: (detail: string) => void): WindowWatch;
   /** Whether windows may be listed: never while a session runs, as for the devices (device-lists.ts). */
   allowed(): boolean;
   /** The source changed on its own (the chosen window went): every surface redraws. */
   changed(): void;
   log(message: string): void;
+}
+
+/** One choice of a window: its latest listing, and its watch, restarted once should its process end. */
+interface Selection {
+  window: WindowInfo;
+  following: WindowWatch | undefined;
+  restarted: boolean;
 }
 
 /**
@@ -35,25 +46,25 @@ export interface SourceResolverDeps {
  * the shortcut, the Studio) asks here, so there is one way to find the window.
  */
 export class SourceResolver {
-  private chosen: WindowInfo | undefined;
-  private following: { close(): void } | undefined;
+  private selection: Selection | undefined;
 
   constructor(private readonly deps: SourceResolverDeps) {}
 
   /** What the next recording records, as every surface names it: the chosen window, else the display. */
   get source(): RecordingSource {
-    const chosen = this.chosen;
+    const chosen = this.selection?.window;
     return chosen ? { kind: "window", app: { id: chosen.app.id, name: chosen.app.name }, title: chosen.title } : this.deps.display();
   }
 
   /** The chosen window, which the Studio's grid checks while it is listed. */
   get chosenWindow(): { id: number; pid: number } | undefined {
-    return this.chosen ? { id: this.chosen.id, pid: this.chosen.pid } : undefined;
+    const chosen = this.selection?.window;
+    return chosen ? { id: chosen.id, pid: chosen.pid } : undefined;
   }
 
   async resolve(): Promise<ResolvedSource> {
-    const chosen = this.chosen;
-    if (!chosen) return { kind: "display", display: this.deps.display() };
+    const selection = this.selection;
+    if (!selection) return { kind: "display", display: this.deps.display() };
     if (!this.deps.allowed()) return { kind: "pick", reason: "busy" };
     let windows: readonly WindowInfo[];
     try {
@@ -63,14 +74,23 @@ export class SourceResolver {
       return { kind: "pick", reason: "notFound" };
     }
     // A display chosen, or the window gone, while the windows were listed: what is chosen now decides.
-    if (this.chosen !== chosen) return this.resolve();
+    if (this.selection !== selection) return this.resolve();
+    const chosen = selection.window;
     const same = windows.find((window) => window.id === chosen.id && window.pid === chosen.pid);
     if (same) {
       // Its title as it is now, for the names the surfaces show.
-      this.chosen = same;
+      selection.window = same;
       return { kind: "window", window: same };
     }
-    // Still there (its watch has not said otherwise) but not on screen: minimized or on another Space (D19).
+    // Not on screen: minimized or on another Space (D19), or closed a moment ago, before its watch could tell. Asked now,
+    // so a start right after closing it records the display rather than asking for a window.
+    const exists = await selection.following?.check();
+    if (this.selection !== selection) return this.resolve();
+    if (exists === false) {
+      this.forget("it closed or its app quit");
+      this.deps.changed();
+      return this.resolve();
+    }
     this.deps.log(`source: the chosen window of ${chosen.app.name || chosen.app.id} is not on screen; asking`);
     return { kind: "pick", reason: "notFound" };
   }
@@ -78,34 +98,50 @@ export class SourceResolver {
   /** A window chosen in the picker or the Studio: recorded until it closes or a display is chosen. Nothing is saved. */
   choose(window: WindowInfo): void {
     this.stopFollowing();
-    this.chosen = window;
-    const followed = this.deps.watch(window.id, () => {
-      if (this.chosen !== window) return;
-      this.following = undefined;
-      this.forget("it closed or its app quit");
-      this.deps.changed();
-    }, (detail) => {
-      if (this.chosen !== window || !this.following) return;
-      this.following = undefined;
-      this.deps.log(`source: the chosen window is no longer followed: ${detail}`);
-    });
-    // A watch that ended at once (its process could not start) said so above; one that closed the window did too.
-    if (this.chosen === window) this.following = followed;
-    else followed.close();
+    const selection: Selection = { window, following: undefined, restarted: false };
+    this.selection = selection;
+    this.follow(selection);
   }
 
   /** Back to the display, once one is chosen or the window went; true when a window was chosen. */
   forget(reason: string): boolean {
-    const chosen = this.chosen;
+    const chosen = this.selection?.window;
     if (!chosen) return false;
     this.stopFollowing();
-    this.chosen = undefined;
+    this.selection = undefined;
     this.deps.log(`source: ${chosen.app.name || chosen.app.id}'s window forgotten (${reason}); recordings go back to the display`);
     return true;
   }
 
+  /** Stops following the chosen window as RecordStuff quits; it is not kept. */
+  dispose(): void {
+    this.stopFollowing();
+  }
+
+  /** Follows the selection's window; a watch whose process ends is started again once, then the window stays unfollowed. */
+  private follow(selection: Selection): void {
+    const watch = this.deps.watch(selection.window.id, () => {
+      if (this.selection !== selection) return;
+      selection.following = undefined;
+      this.forget("it closed or its app quit");
+      this.deps.changed();
+    }, (detail) => {
+      if (this.selection !== selection || selection.following !== watch) return;
+      selection.following = undefined;
+      if (!selection.restarted) {
+        selection.restarted = true;
+        this.deps.log(`source: following the chosen window again: ${detail}`);
+        this.follow(selection);
+        return;
+      }
+      this.deps.log(`source: the chosen window is no longer followed: ${detail}`);
+    });
+    if (this.selection === selection) selection.following = watch;
+    else watch.close();
+  }
+
   private stopFollowing(): void {
-    this.following?.close();
-    this.following = undefined;
+    this.selection?.following?.close();
+    if (this.selection) this.selection.following = undefined;
   }
 }

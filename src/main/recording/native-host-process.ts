@@ -362,6 +362,9 @@ export class NativeHost {
       case "watchWindow":
         this.watchWindow(message.windowId);
         return;
+      case "checkWindow":
+        this.checkWindow(message.windowId);
+        return;
       case "raiseWindow":
         if (this.session?.id !== message.sessionId || !this.capture.raiseWindow) return;
         void this.raiseWindow(message.windowId);
@@ -569,6 +572,21 @@ export class NativeHost {
       clearInterval(this.windowWatch);
       this.send({ type: "windowGone", windowId });
     }, WINDOW_WATCH_MS);
+  }
+
+  /**
+   * Whether the followed window exists now (`checkWindow`), asked when a start did not find it on screen: one miss is
+   * enough here, since the listing missed it too, and ends the watch as two misses in a row would.
+   */
+  private checkWindow(windowId: number): void {
+    const exists = this.capture.windowExists?.(windowId);
+    if (exists === undefined) return;
+    if (exists) {
+      this.send({ type: "windowPresent", windowId });
+      return;
+    }
+    clearInterval(this.windowWatch);
+    this.send({ type: "windowGone", windowId });
   }
 
   /** The audio inputs, for the Settings device menu (plan 074). Never while a session holds the engine. */

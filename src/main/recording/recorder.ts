@@ -1234,7 +1234,7 @@ export class Recorder {
     // Settings' monitor process answers these (plan 079), never an attempt's.
     if (message.type === "meterStarted" || message.type === "meterLevel" || message.type === "meterStopped") return;
     // The window watch's process answers this (issue #53), never an attempt's.
-    if (message.type === "windowGone") return;
+    if (message.type === "windowGone" || message.type === "windowPresent") return;
     const session = this.session;
     if (message.type === "error") {
       if (session && !session.finalizing && message.sessionId === session.id) {

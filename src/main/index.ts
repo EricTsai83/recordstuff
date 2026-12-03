@@ -1747,6 +1747,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     keepAwake.dispose();
     shortcuts.dispose();
     permission?.stop();
+    sources.dispose();
     host.destroy();
     overlay.close();
     settingsWindow.destroy();
