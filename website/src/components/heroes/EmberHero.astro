@@ -36,6 +36,8 @@ const chapters = [
         const system = navigator.userAgentData?.platform || navigator.userAgent;
         if (!/Windows/i.test(system) || !document.querySelector('[data-download-os="windows"]')) return;
         document.querySelectorAll("[data-download-os]").forEach((el) => { el.hidden = el.dataset.downloadOs !== "windows"; });
+        // Read by CSS further down the page, which this early script cannot reach: the walkthrough's caption names macOS.
+        document.documentElement.dataset.visitorOs = "windows";
       })();
     </script>
     <div class="workflow" data-workflow data-stage="0">
@@ -56,7 +58,7 @@ const chapters = [
         <div id="record-demo" role="region" data-chapter-panel aria-label="Recording demonstration" class="workflow-panel" data-active>
     <div class="hero-scene">
       <div class="scene-frame" data-scene-frame><DesktopScene /></div>
-      <span class="scene-note">Simplified recording walkthrough</span>
+      <span class="scene-note">Simplified recording walkthrough<span class="scene-note-os"> on macOS</span></span>
 
     </div>
         </div>
@@ -192,6 +194,16 @@ const chapters = [
     margin-top: 0;
   }
   /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
+  .scene-note-os { display: none; }
+  :global(:root[data-visitor-os="windows"]) .scene-note-os { display: inline; }
+  /* A desktop window around 900 px tall shows the whole walkthrough, campsite included, without scrolling. */
+  @media (min-width: 900px) and (max-height: 1000px) {
+    .hero { padding-top: 2.1rem; }
+    .hero-inner { gap: 1.3rem; }
+    .hero-heading { gap: 1rem; }
+    .workflow { max-width: 700px; margin-top: 0.25rem; }
+    .hero-scene { max-width: 700px; }
+  }
   .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: var(--fg-muted); font-size: 10px; pointer-events: none; }
 
   /* Phones: calmer hero spacing so the walkthrough starts sooner; the caption moves under the frame, off the art. */

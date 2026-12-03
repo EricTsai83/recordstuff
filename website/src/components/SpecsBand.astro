@@ -92,10 +92,10 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     align-items: center;
     gap: 0.5rem;
   }
-  /* The second check is the longer one: it may run across the next column too. */
-  .checks li + li { grid-column: span 2; }
-  @media (max-width: 520px) {
-    .checks li + li { grid-column: auto; }
+  /* Each check takes two of the four columns, so the pair spans the row as the features above do. */
+  .checks li { grid-column: span 2; }
+  @media (max-width: 900px) {
+    .checks li { grid-column: auto; }
   }
   @media (max-width: 900px) {
     .cells, .checks {

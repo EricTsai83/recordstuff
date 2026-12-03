@@ -172,7 +172,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     width: 100%;
   }
   /* Each setting's name heads its row, in body weight like the cells beside it. */
-  .prose.help .settings-table tbody th { font-weight: 400; color: var(--fg-muted); }
+  .prose.help .settings-table tbody th { font-weight: 500; color: var(--fg); }
   /* Whenever the reading column is narrower than the tables' 36rem, they fit it
      and wrap at word boundaries (hyphenating only long words), so the Default
      column is seen without swiping. */
@@ -196,9 +196,11 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
   }
   .settings-table thead th:nth-child(1) { width: 30%; }
   .settings-table thead th:nth-child(2) { width: 44%; }
+  /* Each group heading is the brightest thing in its table, with more space above it than between rows. */
   .table-scroll caption {
     text-align: left;
     font-weight: 600;
-    padding-bottom: 0.5rem;
+    color: var(--fg);
+    padding: 0.75rem 0 0.5rem;
   }
 </style>

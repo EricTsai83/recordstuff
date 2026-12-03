@@ -105,7 +105,7 @@ h1, h2 { text-wrap: balance; }
 kbd {
   display: inline-block;
   min-width: 1.7em;
-  margin-inline: 2px;
+  margin-inline: 3px;
   /* Tight enough that a line holding a keycap is no taller than its neighbours. */
   line-height: 1.15;
   text-align: center;
