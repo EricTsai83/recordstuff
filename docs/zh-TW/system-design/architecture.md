@@ -98,7 +98,7 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 
 - **在 `ready` 之前結束**（引擎載入失敗，經 stderr 記錄後以代碼 3 結束，或超過 8 秒的 ready 期限）：`start` reject，recorder 以 `capture_start_failed` 讓這次嘗試失敗。
 - **在 session 期間結束**：`capture_host_crashed`；監看 session 時兩次 ping（每 5 秒一次）未獲回應：`capture_host_unresponsive`，並結束該程序。在 `record` 之前，兩者都改為註明階段的 `capture_start_failed`。Recorder 接著讓 session 失敗並 abandon writer，非空的暫存檔會被保留：引擎寫的是分段 MP4，播放器可讀到最後一個完整片段（錄影中途結束該程序，留下可播放的 8.0 秒檔案）。
-- **在 `stopped` 之後、完成檔案期間結束**，或沉默達 150 秒（`FINISH_BOUND_MS`，超過引擎自己的 120 秒上限）：檔案結果 reject，存檔以 `output_write_failed` 失敗，暫存檔保留。
+- **在 `stopped` 之後、完成檔案期間結束**，或沉默達 150 秒（`FINISH_BOUND_MS`，超過引擎自己的 120 秒上限，native-capture-host.test.ts 會從引擎原始碼讀出並守住這個順序）：檔案結果 reject，存檔以 `output_write_failed` 失敗，暫存檔保留。
 
 Main 每次嘗試 fork 一個新程序，透過它的 parent port 交換下列訊息。雙方在接收處執行手寫 type guard（`isMainMessage`、`isHostMessage`）。驗證是必要欄位的形狀檢查，不是嚴格拒絕所有額外欄位或完整資源配額限制。協定沒有版本協商，因為兩端隨同一 App 一起出貨。
 

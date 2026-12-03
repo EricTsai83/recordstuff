@@ -98,7 +98,7 @@ When the process goes away, main decides from what it knows:
 
 - **It exits before `ready`** (the engine failed to load, which it logs through stderr and exits with code 3, or the 8-second readiness deadline passes): `start` rejects and the recorder fails the attempt with `capture_start_failed`.
 - **It exits during a session**: `capture_host_crashed`; two unanswered pings (one every 5 s) while a session is watched: `capture_host_unresponsive`, and the process is killed. Before `record` either becomes `capture_start_failed` naming the phase. The recorder then fails the session and abandons the writer, which keeps a nonempty temporary file: the engine writes a fragmented MP4 that players read up to its last whole fragment (killing the process mid-recording left an 8.0 s playable file).
-- **It exits after `stopped`, while finishing the file**, or stays silent for 150 s (`FINISH_BOUND_MS`, past the engine's own 120 s bound): the file's outcome rejects, the save fails with `output_write_failed`, and the temporary file is kept.
+- **It exits after `stopped`, while finishing the file**, or stays silent for 150 s (`FINISH_BOUND_MS`, past the engine's own 120 s bound, an order native-capture-host.test.ts reads from the engine's source and keeps): the file's outcome rejects, the save fails with `output_write_failed`, and the temporary file is kept.
 
 Main forks a fresh process for each attempt and exchanges the messages below over its parent port. Both ends run handwritten type guards (`isMainMessage`, `isHostMessage`). These validate required shapes, not strict rejection of extra fields or comprehensive resource quotas. There is no protocol-version negotiation because both ends ship together.
 
