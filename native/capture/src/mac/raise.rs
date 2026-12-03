@@ -150,7 +150,7 @@ fn copy(element: &CFType, attribute: &'static str) -> Option<CFRetained<CFType>>
     if status == AX_SUCCESS { value } else { None }
 }
 
-/// The front window on this Mac raised again: `cargo test --lib -- --ignored --nocapture mac::raise`. Ignored by
+/// The front window on this Mac raised again: `cargo test --lib -- --ignored --nocapture mac::raise::live_tests::raises_the_front_window`. Ignored by
 /// default, since it needs a desktop session and Accessibility for the test binary's terminal; it raises the window
 /// already in front, so nothing on screen moves.
 #[cfg(test)]
