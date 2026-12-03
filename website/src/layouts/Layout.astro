@@ -271,20 +271,6 @@ const favicon =
   .nav-link[aria-current="page"] {
     color: var(--fg);
   }
-  /* The current page also gets a short centred bar under it, so it differs from a hovered link. */
-  .nav-link[aria-current="page"] { position: relative; }
-  .nav-link[aria-current="page"]::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: -7px;
-    width: 14px;
-    height: 1.5px;
-    border-radius: 1px;
-    background: currentColor;
-    transform: translateX(-50%);
-  }
-  .mobile-nav-links .nav-link[aria-current="page"]::after { left: 0.75rem; bottom: 0.35rem; transform: none; }
   .nav-cta {
     display: inline-flex;
     align-items: center;
