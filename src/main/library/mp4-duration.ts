@@ -181,11 +181,11 @@ const wrap = (type: string, ...parts: Buffer[]): Buffer => {
  * recording read as plain, and its Video was handed out as the original with the camera and every sound (council
  * review, 2026-12-03). `complete` is false when a box it reads was too large to read, so plain is then not known.
  */
-async function summary(read: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
+async function summary(read: Read, exact: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
   const parts: Buffer[] = [];
   let complete = true;
   const whole = async (box: Box): Promise<Buffer | undefined> => {
-    if (box.size <= SMALL_BOX) return read(box.start, box.size);
+    if (box.size <= SMALL_BOX) return exact(box.start, box.size);
     complete = false;
     return undefined;
   };
@@ -199,9 +199,10 @@ async function summary(read: Read, from: number, to: number): Promise<{ data: Bu
       const data = await whole(box);
       if (data) parts.push(data);
     } else if (box.type === "udta") {
-      // RecordStuff's description and provenance are small; another child may not be.
+      // Only RecordStuff's description and provenance are read; any other child is passed over by its header.
       const kept: Buffer[] = [];
       for (const child of await within(box)) {
+        if (child.type !== "rsed" && child.type !== PROVENANCE_BOX) continue;
         const data = await whole(child);
         if (data) kept.push(data);
       }
@@ -239,6 +240,16 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       const { bytesRead } = await handle!.read(buffer, 0, length, at);
       return buffer.subarray(0, bytesRead);
     };
+    // A box read whole must be read whole: one cut short throws, and what the file holds is then unread (council review).
+    const exact = async (at: number, length: number): Promise<Buffer> => {
+      const buffer = Buffer.alloc(length);
+      for (let done = 0; done < length;) {
+        const { bytesRead } = await handle!.read(buffer, done, length - done, at + done);
+        if (bytesRead === 0) throw new Error(`read ${done} of ${length} bytes at ${at}`);
+        done += bytesRead;
+      }
+      return buffer;
+    };
     let moov: Buffer | undefined;
     let moovComplete = true;
     let lastMoof: { at: number; size: number } | undefined;
@@ -255,8 +266,8 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       // Both stay small: a movie header and one second's fragment index, never the media.
       // The first movie box, as the worker reads it: a later one never overrides what the first one says.
       if (type === "moov" && !moov) {
-        if (boxSize <= MOOV_LIMIT) moov = await read(at + headerSize, boxSize - headerSize);
-        else ({ data: moov, complete: moovComplete } = await summary(read, at + headerSize, at + boxSize));
+        if (boxSize <= MOOV_LIMIT) moov = await exact(at + headerSize, boxSize - headerSize);
+        else ({ data: moov, complete: moovComplete } = await summary(read, exact, at + headerSize, at + boxSize));
       }
       if (type === "moof" && boxSize <= 16 << 20) lastMoof = { at: at + headerSize, size: boxSize - headerSize };
       at += boxSize;

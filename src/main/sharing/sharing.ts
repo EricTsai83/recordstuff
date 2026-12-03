@@ -413,11 +413,12 @@ export class Sharing {
     // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
     await this.movesSettled();
     const editable = await this.deps.editable(source);
-    // The Original is the recording's own bytes whatever it holds: one the quick read could not read, never cut, needs no
+    // The Original is the recording's own bytes whatever it holds: one the quick read could not read, not cut, needs no
     // worker. Reading its identity first fails for a file gone from its folder, as every other hand-out does.
     if (kind === "original" && editable === "unknown") {
       const identity = await sourceIdentity(source);
-      if ((await this.deps.store.load(source, identity)).kind === "none") return { file: source };
+      // With no usable edit (none, stale or unreadable) the Original is the file whatever the worker would say.
+      if ((await this.deps.store.load(source, identity)).kind !== "ok") return { file: source };
     }
     const described = await this.describeQuickly(source, editable);
     const { subject } = described;

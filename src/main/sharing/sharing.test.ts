@@ -150,13 +150,19 @@ describe("what a drag gives (plan 100)", () => {
     expect(ready).not.toEqual({ file: editable });
   });
 
-  it("gives such a recording's Original through the worker once it is cut, and fails it once it is gone", async () => {
+  it("gives such a recording's Original through the worker once it is cut, at once when its edit is unusable, and fails it once it is gone", async () => {
     const cut = recording("Long cut.mp4");
     unread.add(cut);
     edits.set(cut, { removed: [[0, 9000]] });
     const original = await sharing.handOut(cut, "original");
     expect(runner.calls[0]).toMatchObject({ type: "inspect" });
     expect(original).not.toEqual({ file: cut });
+    runner.calls.length = 0;
+    const stale = recording("Long stale.mp4");
+    unread.add(stale);
+    edits.set(stale, "stale");
+    expect(await sharing.handOut(stale, "original")).toEqual({ file: stale });
+    expect(runner.calls).toEqual([]);
     const gone = recording("Gone.mp4");
     unread.add(gone);
     fs.rmSync(gone);

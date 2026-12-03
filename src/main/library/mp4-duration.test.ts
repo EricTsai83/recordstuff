@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { afterAll, describe, expect, it } from "vitest";
+import fsp from "node:fs/promises";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { mp4Duration, mp4Facts } from "./mp4-duration";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recordstuff-mp4-"));
@@ -49,14 +50,15 @@ describe("an editable recording's mark (plan 087)", () => {
       .toEqual({ seconds: 5, editable: true, description: '{"version":1,"sounds":["system"],"camera":{}}' });
   });
 
-  it("finds the description beside a large udta child, and says it could not read a large movie box it could not", async () => {
+  it("finds the description beside a large udta child, which it passes over unread", async () => {
     const tables = box("minf", box("stbl", zeros(17 << 20)));
     const track = box("trak", fullBox("tkhd", 0, 3, zeros(8), u32(1), zeros(68)), box("mdia", fullBox("mdhd", 0, 0, zeros(8), u32(90000), u32(0), zeros(4)), tables));
     const header = fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80));
     const beside = box("moov", header, track, box("udta", box("blob", zeros(2 << 20)), box("rsed", Buffer.from('{"version":1,"sounds":[],"camera":null}'))));
     expect(await mp4Facts(write("beside.mp4", beside))).toMatchObject({ editable: true });
     const hidden = box("moov", header, track, box("udta", box("blob", zeros(2 << 20))));
-    expect(await mp4Facts(write("hidden.mp4", hidden))).toMatchObject({ editable: false, unread: true });
+    // Its header says it is not the mark, so the movie is known to be plain without reading it.
+    expect(await mp4Facts(write("hidden.mp4", hidden))).toEqual({ seconds: 5, editable: false });
     const plain = box("moov", header, track);
     expect(await mp4Facts(write("long-plain.mp4", plain))).toEqual({ seconds: 5, editable: false });
   });
@@ -78,6 +80,23 @@ describe("an editable recording's mark (plan 087)", () => {
     const swallowed = box("moov", fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80)), track, swallowing,
       box("udta", box("rsed", Buffer.from("{}"))));
     expect(await mp4Facts(write("zero-size.mp4", swallowed))).toMatchObject({ editable: false, unread: true });
+  });
+
+  it("says it could not read a movie box whose read came back short", async () => {
+    const file = write("short-read.mp4", moov(90000, 0, box("udta", box("rsed", Buffer.from("{}")))));
+    const open = fsp.open.bind(fsp);
+    // The file changes under the read: the movie box's bytes stop after its first child.
+    const spy = vi.spyOn(fsp, "open").mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await open(...args);
+      const read = handle.read.bind(handle) as (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number; buffer: Buffer }>;
+      return Object.assign(handle, { read: async (buffer: Buffer, offset: number, length: number, position: number) =>
+        length > 16 ? { bytesRead: 0, buffer } : read(buffer, offset, length, position) });
+    });
+    try {
+      expect(await mp4Facts(file)).toEqual({ editable: false, unread: true });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("reads the first movie box, and takes a udta's closing zero word as its end", async () => {
