@@ -26,7 +26,7 @@ const chapters = [
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
       {windows && <p class="hero-warn" id="hero-windows-warn" data-download-os="windows" hidden><a href="/download#windows-title">Not verified on Windows hardware</a></p>}
       {windows && <a class="btn btn-primary btn-lg" href={windows.url} data-download-os="windows" aria-describedby="hero-windows-warn" hidden><WindowsMark size={16} /><span>{hero.windowsCta}</span></a>}
-      <p class="hero-meta dim" data-download-os="mac"><span>v{release.version} ·</span> <span>Apple silicon{windows && " ·"}</span>{windows && <> <a href="/download#windows-title">Windows</a></>}</p>
+      <p class="hero-meta dim" data-download-os="mac"><span>v{release.version} ·</span> <span class="meta-key">Apple silicon only{windows && " ·"}</span>{windows && <> <a href="/download#windows-title">Windows</a></>}</p>
       {windows && <p class="hero-meta dim" data-download-os="windows" hidden><span>v{release.version} · {windows.architectureLabel} ·</span> <a href="/download#macos-title">macOS</a></p>}
     </div>
     <!-- Inline so it runs while the page is parsed, before the hero paints: a Windows visitor never sees the macOS
@@ -134,6 +134,8 @@ const chapters = [
   .hero-warn a:hover { text-decoration-color: var(--warn); }
   /* Each item keeps its trailing dot and stays whole, so two links never run together across a line break. */
   .hero-meta > span, .hero-meta a { white-space: nowrap; }
+  /* Who can run it, at the Windows link's brightness: the button downloads straight away. */
+  .hero-meta .meta-key { color: var(--fg-muted); }
   .hero-meta a { color: var(--fg-muted); text-decoration: underline; text-decoration-color: rgba(161, 161, 170, 0.4); text-underline-offset: 3px; transition: color 0.2s ease, text-decoration-color 0.2s ease; }
   .hero-meta a:hover { color: var(--fg); text-decoration-color: var(--fg); }
   /* .btn sets display, which would otherwise outrank the hidden attribute. */
@@ -156,6 +158,12 @@ const chapters = [
   .chapter:not([aria-current]) .chapter-fill { opacity: 0; }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
   .chapter-caption { display: none; }
+  /* A walkthrough narrowed by a short window shows one shared sentence under the tabs instead of one in each. */
+  .workflow { container-type: inline-size; }
+  @container (max-width: 430px) {
+    .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .chapter-caption { display: block; margin: -4px 0 10px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
+  }
   .chapter-caption span { display: none; }
   .workflow[data-stage="0"] .chapter-caption [data-caption="0"],
   .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { display: inline; }
@@ -209,12 +217,12 @@ const chapters = [
   /* On a tablet or desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), its caption and its control
      are in the first view at any height; a Windows visitor's warning line is counted in. */
   @media (min-width: 641px) {
-    .hero { --hero-extra: 0px; --hero-above: calc(337px + 17vh); padding-top: clamp(1.1rem, calc((100vh - 680px) * 0.16), 5rem); }
+    .hero { --hero-extra: 0px; --hero-above: calc(378px + 17vh); padding-top: clamp(1.1rem, calc((100vh - 680px) * 0.16), 5rem); }
     :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 34px; }
     .hero-inner { gap: clamp(0.8rem, calc((100vh - 600px) * 0.035), 1.2rem); }
     .hero-heading { gap: clamp(0.6rem, calc((100vh - 600px) * 0.025), 0.9rem); }
     .hero-title { font-size: clamp(2.5rem, min(6.4vw, calc(100vh * 0.09)), 5.2rem); }
-    .workflow, .hero-scene { max-width: clamp(340px, calc((100vh - var(--hero-extra) - var(--hero-above)) * 1.575), 900px); }
+    .workflow, .hero-scene { max-width: clamp(280px, calc((100vh - var(--hero-extra) - var(--hero-above)) * 1.575), 900px); }
     .workflow { margin-top: 0.25rem; }
   }
   .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: rgba(245, 245, 244, 0.72); font-size: 11.5px; pointer-events: none; }
@@ -227,6 +235,6 @@ const chapters = [
     .hero-lede { font-size: 0.98rem; max-width: 30ch; }
     .workflow { margin-top: 0.4rem; }
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
-    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); font-size: 0.75rem; }
+    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); font-size: 0.75rem; text-align: center; }
   }
 </style>

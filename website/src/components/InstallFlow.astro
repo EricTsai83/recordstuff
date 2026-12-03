@@ -289,7 +289,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
   .trace { overflow: visible; }
   .trace path { vector-effect: none; }
   /* Icon and caption side by side on the arm, one width for both, centred on the arm's line (120 ± ARM). */
-  .permission-node { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: .1rem; width: 8.6rem; white-space: nowrap; color: var(--fg-muted); font-size: .75rem; background: var(--bg); }
+  .permission-node { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: .1rem; width: 8.6rem; white-space: nowrap; color: color-mix(in srgb, var(--fg) 78%, var(--bg)); font-size: .75rem; background: var(--bg); }
   .permission-node--screen { top: 92px; }
   .permission-node--audio { top: 148px; }
   .permission-node .glyph { padding: 6px 6px; color: var(--fg); }
@@ -391,7 +391,8 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     .stage-art { height: 50px; }
     .glyph { padding: 0; }
     .glyph :global(svg) { width: 38px; height: 38px; }
-    .stage--permissions .stage-art { height: 132px; }
+    /* The fork's crossbar starts right under the previous connector, so its lead-in is as short as the others. */
+    .stage--permissions .stage-art { height: 132px; margin-top: -18px; }
     .stage.stage--permissions::after { top: 132px; }
     .mobile-wires { display: block; position: absolute; inset: 0; width: 100%; height: 132px; fill: none; stroke: var(--wire); stroke-width: 1; overflow: visible; }
     /* Icon and caption touch, so the arm's line runs behind them without a stray tick between. */

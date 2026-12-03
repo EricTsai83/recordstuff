@@ -161,7 +161,8 @@ const windows = release.windows;
   /* Read before the button, so the boundary is known before the download starts. */
   .download-warn { flex-basis: 100%; margin-bottom: -0.4rem; color: var(--warn); font-size: 0.9rem; }
   /* On a phone the warning comes straight after the full-width button, before the file details. */
-  @media (max-width: 640px) {
+  /* Stacked (full-width button, details on two lines) wherever the panel is too narrow for button and details side by side. */
+  @media (max-width: 760px) {
     .download-warn { margin-top: 0; }
     .download-action .download-details { order: 2; margin-top: -0.4rem; }
     /* On a phone the two groups are two lines, so no line ends on a separator. */
@@ -188,6 +189,8 @@ const windows = release.windows;
     .platforms { gap: 2.75rem; }
     .platform-section { gap: 1.25rem; }
     .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
+  }
+  @media (max-width: 760px) {
     .download-action .btn { width: 100%; }
   }
   @media (max-width: 360px) {
