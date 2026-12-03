@@ -103,13 +103,13 @@ const favicon =
           <div class="nav-right">
             {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
             <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub ↗</a>
-            <!-- The one call to action in the bar: the download page, where the platform is chosen. -->
-            <a class="nav-cta" href="/download" aria-current={currentPath === "/download" ? "page" : undefined}>Download</a>
           </div>
+          <!-- The one call to action in the bar, at every width: the download page, where the platform is chosen. -->
+          <a class="nav-cta" href="/download" aria-current={currentPath === "/download" ? "page" : undefined}>Download</a>
           <details class="mobile-nav">
-            <summary><span class="menu-label">Menu</span><span class="close-label">Close</span></summary>
+            <summary><span class="menu-label">Menu</span><span class="close-label">Close</span><svg class="menu-chevron" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
             <div class="mobile-nav-links">
-              {nav.map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
+              {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
               <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </details>
@@ -206,9 +206,9 @@ const favicon =
   .nav-inner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 1rem;
   }
+  .nav-brand { margin-right: auto; }
   .nav-brand {
     flex-shrink: 0;
     display: inline-flex;
@@ -233,6 +233,9 @@ const favicon =
     text-decoration: none;
   }
   .mobile-nav summary::-webkit-details-marker { display: none; }
+  .mobile-nav summary { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .menu-chevron { transition: transform 0.2s ease; }
+  .mobile-nav[open] .menu-chevron { transform: rotate(180deg); }
   .mobile-nav .close-label,
   .mobile-nav[open] .menu-label { display: none; }
   .mobile-nav[open] .close-label { display: inline; }
@@ -275,6 +278,15 @@ const favicon =
     transition: background 0.2s ease;
   }
   .nav-cta:hover { background: #fff; }
+  .nav-right + .nav-cta { margin-left: 0.4rem; }
+  @media (max-width: 640px) {
+    .nav-cta { height: 1.85rem; padding: 0 0.8rem; font-size: 0.8rem; }
+  }
+  /* The narrowest phones keep the mark (the link is still named "RecordStuff home") so Download and Menu fit beside it. */
+  @media (max-width: 360px) {
+    .nav-brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .mobile-nav summary { padding-inline: 0.5rem; }
+  }
   /* On the download page itself the pill turns to an outline: it names where you are instead of asking you to go. */
   .nav-cta[aria-current="page"] {
     background: transparent;

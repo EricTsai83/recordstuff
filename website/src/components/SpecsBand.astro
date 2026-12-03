@@ -102,8 +102,13 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
       white-space: normal;
     }
   }
-  @media (max-width: 360px) {
-    .cells { column-gap: 1rem; }
-    .cell-value { font-size: 0.8rem; white-space: nowrap; }
+  /* On a phone each value is one row: icon and label on the left, under the
+     feature icons and titles above, and the value on the right. */
+  @media (max-width: 520px) {
+    .cells { grid-template-columns: 1fr; row-gap: 0.7rem; }
+    .cell { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
+    .cell-label { gap: 0.75rem; font-size: 0.8rem; }
+    .cell-icon { width: 1.6rem; }
+    .cell-value { font-size: 0.82rem; white-space: nowrap; text-align: right; }
   }
 </style>

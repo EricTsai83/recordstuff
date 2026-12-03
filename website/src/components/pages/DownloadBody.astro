@@ -43,6 +43,8 @@ const windows = release.windows;
         <>
           <div class="download-action">
             <a class="btn btn-primary" href={windows.url} download={windows.name}><WindowsMark size={16} /> Download for Windows</a>
+            <!-- The platform header that says this is hidden once the switch names Windows, so it is repeated at the button. -->
+            <p class="download-warn">Not verified on Windows hardware.</p>
             <p class="download-details dim">{[`v${release.version}`, windows.architectureLabel, ".exe installer", windows.sizeLabel].map((part, i) => <>{i > 0 && " "}<span>{i > 0 && "· "}{part}</span></>)}</p>
           </div>
           <p class="download-help"><a class="link" href="/help#windows">Installation help</a><a class="link" href="/help#windows-update">Update instructions</a></p>
@@ -143,6 +145,7 @@ const windows = release.windows;
   .platform-fine { max-width: 720px; text-wrap: pretty; }
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
   .download-details { font-size: 0.85rem; line-height: 1.8; }
+  .download-warn { order: 3; flex-basis: 100%; margin-top: -0.5rem; color: var(--warn); font-size: 0.85rem; }
   /* Each detail ("134.1 MB", "Apple silicon (arm64)") stays on one line with the dot before it, so a line breaks before a dot, never after one. */
   .download-details span { white-space: nowrap; }
   .verify-platform { display: flex; flex-direction: column; gap: 1.5rem; }

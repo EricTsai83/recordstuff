@@ -24,6 +24,8 @@ export const hero = {
   title: "Record it. Trim it. Share it.",
   /** Under the headline: what the app is, for a visitor who has never heard of it. */
   lede: "A free, open-source screen recorder that lives in your Mac's menu bar. Screen and sound to a plain MP4, then cut what you don't need.",
+  /** The lede for a Windows visitor, shown with the Windows button: the same facts without the Mac's menu bar. */
+  ledeWindows: "A free, open-source screen recorder. Screen and sound to a plain MP4, then cut what you don't need.",
   primaryCta: "Download for macOS",
   /** Replaces the macOS button for Windows visitors, only while the release carries the installer. */
   windowsCta: "Download for Windows",

@@ -19,7 +19,8 @@ const chapters = [
   <div class="container hero-inner">
     <div class="hero-heading">
     <h1 class="hero-title display">{hero.title.split(". ").map((phrase, index, phrases) => <><span>{phrase}{index < phrases.length - 1 ? "." : ""}</span>{index < phrases.length - 1 ? " " : ""}</>)}</h1>
-    <p class="hero-lede">{hero.lede}</p>
+    <p class="hero-lede" data-download-os="mac">{hero.lede}</p>
+    {windows && <p class="hero-lede" data-download-os="windows" hidden>{hero.ledeWindows}</p>}
     </div>
     <div class="hero-actions">
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
@@ -98,6 +99,7 @@ const chapters = [
     gap: 2rem;
   }
   .hero-heading { display: grid; justify-items: center; gap: 1.35rem; }
+  .hero-heading [hidden] { display: none; }
   .hero-lede {
     max-width: 38rem;
     color: var(--fg-muted);
@@ -147,6 +149,8 @@ const chapters = [
   .workflow-stage:has([data-active] :is(.scene-frame, .editor-motion):hover) .workflow-toggle, .workflow-toggle:hover, .workflow-toggle:focus-visible, .workflow[data-playing="false"] .workflow-toggle { opacity: 1; transform: none; }
   .workflow-toggle:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
   @media (hover: none) { .workflow-toggle { opacity: 1; transform: none; } }
+  /* A 44 px touch target around the small visible button. */
+  .workflow-toggle::after { content: ""; position: absolute; inset: -8px; }
   @media (max-width: 640px) {
     .chapter-copy { display: none; }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
