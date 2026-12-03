@@ -6,7 +6,7 @@ import type { CopyTracksRequest, ExportPlan, ExportRequest } from "../../shared/
 import type { EditScene } from "../../shared/editable";
 import { editRecord, sourceIdentity, type LoadedEdit } from "../editing/edit-store";
 import { ExportFailure } from "../editing/export-host";
-import { Sharing, SOUND_AFTER_VIDEO, type SharingRunner } from "./sharing";
+import { INSPECT_WAIT_MS, Sharing, SOUND_AFTER_VIDEO, type SharingRunner } from "./sharing";
 import { VersionCache } from "./version-cache";
 
 let dir: string;
@@ -28,8 +28,15 @@ class FakeRunner implements SharingRunner {
   fail = false;
   closed = 0;
 
+  inspectFails = false;
+  inspectHangs = false;
+  inspectDelay = 0;
+
   async inspect(request: { source: string }): Promise<ExportPlan> {
     this.calls.push({ type: "inspect", request });
+    if (this.inspectFails) throw new ExportFailure("malformed", "no movie box");
+    if (this.inspectHangs) await new Promise(() => {});
+    if (this.inspectDelay) await new Promise((resolve) => setTimeout(resolve, this.inspectDelay));
     return { timescale: 90000, duration: 900000, outputDuration: 900000, frames: 300, removed: [], parts: [], dropped: [], secondDescription: false, hasAudio: true,
       editable: this.descriptions.get(request.source) ?? null };
   }
@@ -59,6 +66,8 @@ class FakeRunner implements SharingRunner {
   pace(held: boolean, careful: boolean): void { this.paced.push({ held, careful }); }
 }
 
+/** Files whose boxes the quick read could not read: their editability is the worker's to say. */
+const unread = new Set<string>();
 const edits = new Map<string, { removed: Array<[number, number]>; scene?: EditScene } | "unreadable" | "stale">();
 let runner: FakeRunner;
 let cache: VersionCache;
@@ -88,6 +97,7 @@ beforeEach(async () => {
   paused = undefined;
   logs.length = 0;
   edits.clear();
+  unread.clear();
   changes = 0;
   runner = new FakeRunner();
   cache = new VersionCache({ root: path.join(dir, "cache"), log: (line) => logs.push(line), freeSpace: async () => 500 * 1024 ** 3 });
@@ -106,6 +116,7 @@ beforeEach(async () => {
       },
     },
     editable: async (source) => {
+      if (unread.has(source)) return "unknown";
       const description = runner.descriptions.get(source);
       return description ? { camera: (JSON.parse(description) as { camera: unknown }).camera !== null } : false;
     },
@@ -118,6 +129,132 @@ beforeEach(async () => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("what a drag gives (plan 100)", () => {
+  it("asks the worker before giving the original of a recording whose boxes the quick read could not read", async () => {
+    const editable = recording("Long.recordstuff.mp4", MIXED);
+    unread.add(editable);
+    expect(await sharing.handOut(editable, "video")).not.toEqual({ file: editable });
+    expect(runner.calls[0]).toEqual({ type: "inspect", request: { source: editable, removed: [] } });
+    const plain = recording("Long.mp4");
+    unread.add(plain);
+    expect(await sharing.handOut(plain, "video")).toEqual({ file: plain });
+    expect(runner.closed, "the worker started for the answer goes again").toBeGreaterThan(0);
+  });
+
+  it("gives such a recording's Original at once, and makes its Video from the inspection that read it, not a second one", async () => {
+    const editable = recording("Long.recordstuff.mp4", MIXED);
+    unread.add(editable);
+    expect(await sharing.handOut(editable, "original")).toEqual({ file: editable });
+    expect(runner.calls).toEqual([]);
+    expect(await sharing.handOut(editable, "video")).toEqual({ preparing: true });
+    await settle();
+    expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(2);
+    expect(runner.calls.some((call) => call.type === "export")).toBe(true);
+    const ready = await sharing.handOut(editable, "video");
+    expect(ready).toMatchObject({ file: expect.any(String) });
+    expect(ready).not.toEqual({ file: editable });
+  });
+
+  it("gives such a recording's Original through the worker once it is cut, at once when its edit is unusable, and fails it once it is gone", async () => {
+    const cut = recording("Long cut.mp4");
+    unread.add(cut);
+    edits.set(cut, { removed: [[0, 9000]] });
+    const original = await sharing.handOut(cut, "original");
+    expect(runner.calls[0]).toMatchObject({ type: "inspect" });
+    expect(original).not.toEqual({ file: cut });
+    runner.calls.length = 0;
+    const stale = recording("Long stale.mp4");
+    unread.add(stale);
+    edits.set(stale, "stale");
+    expect(await sharing.handOut(stale, "original")).toEqual({ file: stale });
+    expect(runner.calls).toEqual([]);
+    const gone = recording("Gone.mp4");
+    unread.add(gone);
+    fs.rmSync(gone);
+    await expect(sharing.handOut(gone, "original")).rejects.toThrow();
+  });
+
+  it("takes an empty description from the worker as a mark, never as plain", async () => {
+    const file = recording("Empty mark.mp4");
+    runner.descriptions.set(file, "");
+    unread.add(file);
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
+    await settle();
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
+  });
+
+  it("does not wait for a worker that does not answer, and never gives the original as the Video meanwhile", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const file = recording("Held.recordstuff.mp4", MIXED);
+      unread.add(file);
+      runner.inspectHangs = true;
+      let answer: unknown;
+      void sharing.handOut(file, "video").then((given) => { answer = given; });
+      // The hand-out reads the file before it asks the worker; time passes until it answers.
+      for (let n = 0; n < 50 && answer === undefined; n++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
+      }
+      expect(answer).toEqual({ preparing: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps what a slow worker said, so the next hand-out of a plain file gives it at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const file = recording("Slow.mp4");
+      unread.add(file);
+      runner.inspectDelay = INSPECT_WAIT_MS * 2;
+      const answer = async (): Promise<unknown> => {
+        let given: unknown;
+        void sharing.handOut(file, "video").then((value) => { given = value; });
+        for (let n = 0; n < 50 && given === undefined; n++) {
+          await new Promise((resolve) => setImmediate(resolve));
+          await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
+        }
+        return given;
+      };
+      expect(await answer()).not.toEqual({ file });
+      // The job that hand-out queued waits for the same question instead of asking its own.
+      expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(1);
+      // The worker answered after the hand-out stopped waiting, the Video queued meanwhile found the file plain, and the
+      // worker went again.
+      for (let n = 0; n < 10; n++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS * 2);
+      }
+      expect(runner.closed).toBeGreaterThan(0);
+      runner.calls.length = 0;
+      expect(await answer()).toEqual({ file });
+      expect(runner.calls.filter((call) => call.type === "inspect")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks the worker once for a file however many hand-outs wait for it", async () => {
+    const file = recording("Asked.recordstuff.mp4", MIXED);
+    unread.add(file);
+    // Slow enough that the second hand-out asks while the first still waits.
+    runner.inspectDelay = 200;
+    const given = await Promise.all([sharing.handOut(file, "video"), sharing.handOut(file, "sound")]);
+    expect(given).not.toContainEqual({ file });
+    expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(1);
+  });
+
+  it("never gives the original as the Video of a recording neither read could read", async () => {
+    const file = recording("Broken.recordstuff.mp4", MIXED);
+    unread.add(file);
+    runner.inspectFails = true;
+    expect(await sharing.handOut(file, "original")).toEqual({ file });
+    const video = await sharing.handOut(file, "video");
+    expect(video).not.toEqual({ file });
+    await settle();
+    expect(await sharing.handOut(file, "video")).not.toEqual({ file });
+  });
+
   it("gives a plain recording never edited as it is, at once, with nothing made", async () => {
     const file = recording("Meeting.mp4");
     expect(await sharing.handOut(file, "video")).toEqual({ file });

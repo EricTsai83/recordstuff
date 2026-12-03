@@ -48,7 +48,7 @@ export interface SharingDeps {
    * Whether a file is an editable recording, by the description inside it (never by its name), and when that description
    * could be read, whether it holds a camera: a Video without the camera is offered, and prepared, only with one.
    */
-  editable(source: string): Promise<boolean | { camera: boolean }>;
+  editable(source: string): Promise<boolean | { camera: boolean } | "unknown">;
   /**
    * Why preparing yields now (the edit view, quit), or undefined: a version being made is cancelled, to be made again.
    * A recording, a Live preview, a save and the system's conditions hold it instead (`pace`).
@@ -111,6 +111,27 @@ interface Described {
 
 const jobId = (source: string, kind: VersionKind): string => `${kind}\n${source}`;
 
+/** How long a hand-out waits for the worker to say whether a file it could not read quickly is editable. */
+export const INSPECT_WAIT_MS = 5_000;
+
+/** How many of the worker's answers on editability are kept. */
+const CLASSIFIED_KEPT = 64;
+const identityKey = (identity: SourceIdentity): string => `${identity.size}:${identity.mtimeMs}:${identity.hash}`;
+
+const removedOf = (record: EditRecord | undefined): Array<{ from: number; to: number }> =>
+  (record?.removed ?? []).map(([from, to]) => ({ from, to }));
+
+/**
+ * What a file's editable description says of it for sharing: plain without one, editable with one, and with it read,
+ * whether it holds a camera.
+ */
+export function editableOf(description: string | null | undefined): boolean | { camera: boolean } {
+  // An empty description is a mark all the same.
+  if (description === null || description === undefined) return false;
+  const parsed = parseEditableDescription(description);
+  return parsed ? { camera: parsed.camera !== null } : true;
+}
+
 /** The edit a version is made from, as its key counts it: the cuts, and an editable recording's scene. */
 function editOf(record: EditRecord | undefined): string {
   return record ? JSON.stringify({ removed: record.removed, scene: record.scene ?? null }) : "";
@@ -136,6 +157,10 @@ function copiable(described: Described, camera: boolean): boolean {
 export class Sharing {
   private readonly queue: Job[] = [];
   private running: { job: Job; cancelled: boolean; done: Promise<void> } | undefined;
+  /** What the worker said of files the quick read could not read, by identity, the latest last. */
+  private readonly classified = new Map<string, boolean | { camera: boolean }>();
+  /** The worker's answers still awaited, by file and edit. */
+  private readonly asking = new Map<string, Promise<ExportPlan>>();
   /** Why the governor holds versions now (`pace`); none starts meanwhile. */
   private held: string | undefined;
   /** Versions that could not be made, by job, until asked again. */
@@ -399,6 +424,14 @@ export class Sharing {
   async handOut(source: string, kind: VersionKind): Promise<HandOut> {
     // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
     await this.movesSettled();
+    // The Original is the recording's own bytes whatever it holds: with no usable edit (none, stale or unreadable) it is
+    // the file, read for nothing else. Its identity is read first, and fails for a file gone from its folder as every
+    // other hand-out does.
+    if (kind === "original") {
+      const identity = await sourceIdentity(source);
+      // Uncut, whatever it holds, the Original is the recording itself: an editable one's, or a plain one's Video.
+      if ((await this.deps.store.load(source, identity)).kind !== "ok") return { file: source };
+    }
     const described = await this.describeQuickly(source);
     const { subject } = described;
     // The recording as made: an editable original, or a plain recording never edited, whose Original is its Video.
@@ -438,12 +471,31 @@ export class Sharing {
    * What a hand-out needs, without the export worker: the recording's identity, its edit, and whether it is editable.
    * Only the key and the subject's kind depend on it; the description is read when the version is made.
    */
-  private async describeQuickly(source: string): Promise<Described> {
+  private async describeQuickly(source: string, wait = true): Promise<Described> {
     const identity = await sourceIdentity(source);
     const loaded = await this.deps.store.load(source, identity);
     const record = loaded.kind === "ok" ? loaded.record : undefined;
     const unknownEdit = loaded.kind === "stale" || loaded.kind === "unreadable";
-    const editable = await this.deps.editable(source);
+    let editable = await this.deps.editable(source);
+    let plan: ExportPlan | undefined;
+    // Boxes that could not be read quickly are asked of the worker, which reads the whole file: taken as plain, an
+    // editable recording's Video would be its original, with the camera and every sound (council review, 2026-12-03).
+    // A file the worker cannot read either, or does not answer for in time (held behind a version Low Power Mode holds),
+    // is taken as editable, so its Video is prepared or fails instead of being the original.
+    // A job waits as long as the worker takes; a hand-out does not. What the worker said of this file, even after a
+    // hand-out stopped waiting, is kept for the next one, so a slow file is not asked of it again and again.
+    if (editable === "unknown") {
+      const known = this.classified.get(identityKey(identity));
+      if (known !== undefined) editable = known;
+      else {
+        const asked = this.inspect(source, identity, record).catch(() => undefined);
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<undefined>((resolve) => { if (wait) timer = setTimeout(() => resolve(undefined), INSPECT_WAIT_MS); });
+        plan = await (wait ? Promise.race([asked, late]) : asked);
+        clearTimeout(timer);
+        editable = plan ? editableOf(plan.editable) : true;
+      }
+    }
     const subject: VersionSubject = {
       fileName: path.basename(source),
       edited: record !== undefined,
@@ -451,16 +503,43 @@ export class Sharing {
       // assumed until it is read, as Sources are offered to every editable recording.
       ...(editable ? { editable: { camera: typeof editable === "object" ? editable.camera : true, sounds: [] } } : {}),
     };
-    return { identity, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}) };
+    return { identity, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}), ...(plan ? { plan } : {}) };
+  }
+
+  /**
+   * The worker's plan for the recording, and what it says of whether it is editable, kept against the file's identity.
+   * Started for this answer alone, the worker goes again once it answers and nothing is queued or running.
+   */
+  private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined): Promise<ExportPlan> {
+    // One question per file and edit at a time: a Share… asking for each version, and the job a hand-out queued, wait for
+    // the same answer instead of queueing theirs on the worker behind it.
+    const removed = removedOf(record);
+    const ask = `${source}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
+    const pending = this.asking.get(ask);
+    if (pending) return pending;
+    const asked = this.deps.runner.inspect({ source, removed }).then((plan) => {
+      const key = identityKey(identity);
+      this.classified.delete(key);
+      this.classified.set(key, editableOf(plan.editable));
+      for (const old of this.classified.keys()) if (this.classified.size > CLASSIFIED_KEPT) this.classified.delete(old);
+      return plan;
+    }).finally(() => {
+      this.asking.delete(ask);
+      if (!this.running && !this.queue.length && !this.deps.paused()) this.deps.runner.closeIdle();
+    });
+    this.asking.set(ask, asked);
+    return asked;
   }
 
   /** Reads the recording's description and plan through the worker, as making a version needs them. */
   private async describe(source: string): Promise<Described> {
-    const quick = await this.describeQuickly(source);
-    const removed = (quick.record?.removed ?? []).map(([from, to]) => ({ from, to }));
-    const plan = await this.deps.runner.inspect({ source, removed });
-    const description = plan.editable ? parseEditableDescription(plan.editable) : undefined;
-    if (plan.editable && !description) throw new ExportFailure("malformed", "its editable description could not be read");
+    const quick = await this.describeQuickly(source, false);
+    // A file the quick read could not read was inspected already, for the same edit.
+    const plan = quick.plan ?? await this.inspect(source, quick.identity, quick.record);
+    // An empty description is still a mark: the recording is editable, and one that cannot be read is not plain.
+    const marked = plan.editable !== null && plan.editable !== undefined;
+    const description = marked ? parseEditableDescription(plan.editable!) : undefined;
+    if (marked && !description) throw new ExportFailure("malformed", "its editable description could not be read");
     if (!description) {
       const { editable: _none, ...plain } = quick.subject;
       return { ...quick, subject: plain, plan };
