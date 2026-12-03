@@ -1,3 +1,4 @@
+import path from "node:path";
 import { REVIEWED_FAILURES_KEPT, persistsHistory, type PersistenceIssue, type RecordingFailure, type RecordingResult, type RecordingResultAction } from "../../shared/recording-result";
 import { translate as t, type Language, type PlainMessageKey } from "../../shared/i18n";
 import type { ErrorCode } from "../../shared/state";
@@ -22,10 +23,29 @@ export const isPermissionFailure = (code: ErrorCode): boolean => PERMISSION_FAIL
 export const RETRY_DELAYS_MS: readonly number[] = [2000, 5000, 15_000, 30_000];
 /** How long one partial-file check waits for a slow or disconnected volume. */
 const STAT_BOUND_MS = 2000;
+
+/** The same file, unchanged: its identity, size and times. */
+function sameFile(a: { size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number },
+  b: { size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number }): boolean {
+  return a.ino === b.ino && a.dev === b.dev && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+}
+
+/** A file check that answers within `STAT_BOUND_MS`, as undefined when it failed, or "timeout". */
+async function bounded<T>(check: Promise<T>): Promise<T | undefined | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      check.catch(() => undefined),
+      new Promise<"timeout">(resolve => { timer = setTimeout(() => resolve("timeout"), STAT_BOUND_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** `safe`: nothing the user would lose; `writing`: a save is still in flight, so exit is not offered. */
 export type FlushOutcome = "safe" | "unsaved" | "writing";
 
-type Stat = (path: string) => Promise<{ isFile(): boolean; size: number }>;
+type Stat = (path: string) => Promise<{ isFile(): boolean; size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number }>;
 interface ResultEffects {
   stat: Stat;
   refresh(): void;
@@ -45,6 +65,15 @@ interface ResultActions {
   /** Settings on the Recording tab, where the microphone and the camera are turned off. */
   inputSettings(): Promise<void>;
   needsRelaunch?(): boolean;
+  /**
+   * Writes the partial recording again as a plain MP4 beside it: the path published, or why it could not be, in the
+   * app's language; no reason when it was cancelled (a recording starting, quit).
+   */
+  recover(partial: string): Promise<{ file: string; copy?: { ino: number; dev: number; size: number; mtimeMs?: number } } | { failed?: string }>;
+  /** Moves a file to the Trash. */
+  trash(file: string): Promise<void>;
+  log(message: string): void;
+  language(): Language;
 }
 interface PendingAction {
   kind: "acknowledge" | "remove";
@@ -74,6 +103,8 @@ export class RecordingResults {
   private readonly fingerprints = new WeakMap<RecordingResult, string>();
   private readonly flagged = new Map<string, PersistenceIssue>();
   private readonly pending = new Map<string, PendingAction>();
+  /** Rows whose partial is being recovered, claimed before the first wait. */
+  private readonly recovering = new Set<string>();
   private readonly waiters: Array<{ revision: number; settle(ok: boolean): void }> = [];
   /** IDs that were in a saved file at some point in this process; a later removal does not undo that. */
   private readonly everSaved = new Set<string>();
@@ -101,7 +132,7 @@ export class RecordingResults {
     if (value === undefined) {
       value = JSON.stringify([result.id, result.occurredAt, result.code, result.detail, result.outcome,
         result.acknowledged, result.acknowledgedAt, result.partialPath, result.outcome === "partial" ? null : result.recordingPath,
-        result.outcome === "partial" ? false : Boolean(result.previouslyPartial)]);
+        result.outcome === "partial" ? false : Boolean(result.previouslyPartial), result.recoveredPath ?? null]);
       this.fingerprints.set(result, value);
     }
     return value;
@@ -444,6 +475,128 @@ export class RecordingResults {
   private logAction(action: string, id: string, outcome: string): void {
     this.log(`recording result: ${action} ${id} ${outcome}`);
   }
+  /**
+   * A partial recording written again as a plain MP4 (2026-12-03). The row is claimed at once, so a second request
+   * finds it busy, and says it is being recovered. The copy's path is saved with the partial still named before the
+   * partial goes to the Trash, and only the very file the copy was made from goes there: one moved away and replaced
+   * meanwhile stays. A partial gone before it began makes the row unknown, as Show partial recording does; one that
+   * could not be recovered stays partial, the reason on its row.
+   */
+  private async recover(result: RecordingResult, effects: ResultActions): Promise<boolean> {
+    const partial = result.partialPath;
+    const id = result.id;
+    if (result.outcome !== "partial" || !partial || this.recovering.has(id) || !effects.settled()) return false;
+    this.recovering.add(id);
+    const current = (): RecordingResult | undefined => this.results.find(r => r.id === id);
+    const mark = (recovering: boolean, failure?: string): void => {
+      const row = current();
+      if (!row) return;
+      const { recovering: _was, recoverFailure: _failed, ...rest } = row;
+      this.set(this.results.map(r => r === row ? { ...rest, ...(recovering ? { recovering: true as const } : {}), ...(failure ? { recoverFailure: failure } : {}) } : r));
+      effects.refresh();
+    };
+    try {
+      mark(true);
+      // Bounded, as every check of a partial is: a volume that does not answer leaves the row as it was, to try again.
+      // Gone (ENOENT) is told apart from an error that may pass, which leaves the row to try again.
+      const before = await bounded(effects.stat(partial).catch((cause: NodeJS.ErrnoException) => {
+        if (cause?.code === "ENOENT") return "gone" as const;
+        throw cause;
+      }));
+      if (before === "timeout") {
+        mark(false, t("The partial recording's volume did not answer. Try again.", effects.language()));
+        return true;
+      }
+      if (before === undefined) {
+        mark(false, t("The partial recording could not be read. Try again.", effects.language()));
+        return true;
+      }
+      if (before === "gone" || !before.isFile() || before.size <= 0) {
+        mark(false);
+        const row = current();
+        if (row) { this.update(this.unknown(row)); effects.refresh(); }
+        return false;
+      }
+      const outcome = await effects.recover(partial);
+      if (!("file" in outcome)) {
+        effects.log(`recording result: recover ${id} ${outcome.failed ? "failed" : "was cancelled"}`);
+        mark(false, outcome.failed);
+        return true;
+      }
+      // The copy as it was written, before anything could take its published name, to know it again before the partial goes.
+      const copy = outcome.copy;
+      const row = current();
+      if (!row) return true;
+      // Saved first with the partial still named: whatever ends here, the history knows where the copy is.
+      const { partialPath: _partial, recordingPath: _recording, previouslyPartial: _previously, recovering: _recovering, recoverFailure: _failed, ...rest } = row;
+      this.update({ ...rest, outcome: "unknown", recoveredPath: outcome.file, recordingPath: partial });
+      effects.refresh();
+      // The copy at its name: the one written, one that is definitely not (gone, or another file, size or time), or not
+      // known now (a volume that did not answer, an error), which never undoes the recovery.
+      const checkCopy = async (): Promise<"same" | "differs" | "unknown"> => {
+        if (!copy) return "differs";
+        const now = await bounded(effects.stat(outcome.file).catch((cause: NodeJS.ErrnoException) => {
+          if (cause?.code === "ENOENT") return "gone" as const;
+          throw cause;
+        }));
+        if (now === undefined || now === "timeout") return "unknown";
+        if (now === "gone") return "differs";
+        return now.isFile() && now.size > 0 && now.ino === copy.ino && now.dev === copy.dev && now.size === copy.size && now.mtimeMs === copy.mtimeMs
+          ? "same" : "differs";
+      };
+      // A copy that is definitely not the one written, beside a partial that is: the row is partial again, to recover.
+      const reopen = async (): Promise<boolean> => {
+        const verified = await bounded(effects.stat(partial));
+        const row = current();
+        if (!row || verified === undefined || verified === "timeout" || !verified.isFile() || !sameFile(verified, before)) return false;
+        const { recoveredPath: _copy, recordingPath: _hint, ...back } = row;
+        this.update({ ...back, outcome: "partial", partialPath: partial });
+        this.set(this.results.map(r => r.id === id ? { ...r, recoverFailure: t("The recovered copy changed before the partial recording could be moved. Recover it again.", effects.language()) } : r));
+        effects.refresh();
+        await this.persist();
+        this.logAction("recover", id, "the copy changed; the row is partial again");
+        return true;
+      };
+      // Durable only when the saved history holds this very row with its copy: a save that trimmed it, or failed, keeps
+      // the partial (council review, 2026-12-03).
+      const persisted = await this.persist();
+      const kept = current();
+      if (!persisted || !kept || kept.recoveredPath !== outcome.file || this.savedRows.get(id) !== this.fingerprint(kept)) {
+        this.logAction("recover", id, `kept the partial: the history did not save the copy (${persisted ? "row not saved" : this.issue ?? "io"})`);
+        if (kept?.recoveredPath === outcome.file && await checkCopy() === "differs") await reopen();
+        effects.refresh();
+        return true;
+      }
+      // The copy still the one written at its name, then, last and right before the Trash, the very file the copy was
+      // made from, unchanged: otherwise the partial stays.
+      const copyState = await checkCopy();
+      const after = copyState === "same" ? await bounded(effects.stat(partial)) : undefined;
+      const same = copyState === "same" && after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before);
+      // Saved still, with its copy, right before the Trash: a removal committed meanwhile keeps the partial.
+      const still = current();
+      const durable = still !== undefined && still.recoveredPath === outcome.file && this.savedRows.get(id) === this.fingerprint(still);
+      const trashed = same && durable && await effects.trash(partial).then(() => true, (cause: unknown) => {
+        effects.log(`recording result: the partial of ${id} stays where it was: ${String(cause)}`);
+        return false;
+      });
+      if (!same) effects.log(`recording result: the partial of ${id} or its copy changed meanwhile, or did not answer; the partial stays where it is`);
+      else if (!durable) effects.log(`recording result: the row of ${id} left the saved history meanwhile; the partial stays`);
+      if (copyState === "differs" && await reopen()) return true;
+      const saved = current();
+      if (trashed && saved) {
+        const { recordingPath: _hint, ...without } = saved;
+        this.set(this.results.map(r => r === saved ? without : r));
+        effects.refresh();
+        await this.persist();
+      }
+      this.logAction("recover", id, trashed ? "saved, the partial in the Trash" : "saved, the partial kept");
+      effects.refresh();
+      return true;
+    } finally {
+      this.recovering.delete(id);
+      if (current()?.recovering) mark(false, current()?.recoverFailure);
+    }
+  }
   private unknown(result: RecordingFailure): RecordingFailure {
     const { partialPath: _path, ...base } = result;
     return { ...base, ...(_path ? { recordingPath: _path, previouslyPartial: true } : {}), outcome: "unknown" };
@@ -492,12 +645,19 @@ export class RecordingResults {
       effects.refresh();
       return done;
     }
+    if (action === "reveal" && result.recoveredPath) {
+      effects.reveal(result.recoveredPath);
+      return true;
+    }
+    if (action === "recover") return this.recover(result, effects);
     if (action === "reveal") {
       if (result.outcome !== "partial" || !result.partialPath) return false;
       const confirmed = await this.exists(result, effects.stat);
-      if (!this.results.some(r => r.id === id)) return false;
+      // The row as it is now: a recovery may have changed it meanwhile, and only the same partial is marked unknown.
+      const now = this.results.find(r => r.id === id);
+      if (!now) return false;
       if (!confirmed) {
-        this.update(this.unknown(result));
+        if (now.outcome === "partial" && now.partialPath === result.partialPath) this.update(this.unknown(now));
         effects.refresh();
         return false;
       }
@@ -590,6 +750,12 @@ const persistenceWarnings: Record<PersistenceIssue, PlainMessageKey> = {
 /** Only `io` promises automatic retry; freeing disk space does not fix every storage error. */
 export const persistenceWarning = (issue: PersistenceIssue, language: Language): string => t(persistenceWarnings[issue], language);
 export function failureOutcome(result: RecordingFailure, language: Language): string {
+  if (result.recoveredPath) {
+    const name = path.basename(result.recoveredPath);
+    return result.recordingPath
+      ? t("Recovered as {name}. The partial recording could not be moved to the Trash.", language, { name })
+      : t("Recovered as {name}. The partial recording was moved to the Trash.", language, { name });
+  }
   return t(result.outcome === "pending" ? "Processing the recording…"
     : result.outcome === "partial" ? "A partial recording was kept; it may not play."
     : result.outcome === "empty" ? "No recording was kept."

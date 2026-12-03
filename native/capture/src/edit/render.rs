@@ -177,7 +177,6 @@ struct Copied<'a> {
 /// same time, each video fragment from a key frame on. `progress` hears the fraction copied; cancel is checked at every
 /// sample. Returns the bytes written.
 pub fn copy_tracks(source_path: &Path, output_path: &Path, which: &[Extract], progress: &mut dyn FnMut(f64), cancel: &Control) -> Result<u64, ExportError> {
-    use crate::mux::mp4::{HybridMp4, Sample};
     if which.is_empty() {
         return Err(ExportError::new("invalid_range", "no track to copy"));
     }
@@ -228,6 +227,44 @@ pub fn copy_tracks(source_path: &Path, output_path: &Path, which: &[Extract], pr
         }
         tracks.push(copied);
     }
+    write_copies(&source, tracks, None, output_path, progress, cancel)
+}
+
+/// Writes a recording cut short (a crash, a failure, the app ending) again as a plain MP4 at `output_path`, which it
+/// creates: every track in its order, a camera or an input's sound it wrote nothing of yet kept empty in its place, and
+/// its description, so an editable recording stays editable (the maintainer's decision, 2026-12-03). Nothing is
+/// encoded; what a cut-off last fragment held is left out, as every reader leaves it out.
+/// The bytes written, and whether the copy is an editable recording (it holds a description), so its name says so.
+pub fn recover(source_path: &Path, output_path: &Path, progress: &mut dyn FnMut(f64), cancel: &Control) -> Result<(u64, bool), ExportError> {
+    let source = File::open(source_path).map_err(|e| ExportError::read(&e))?;
+    let (whole, description) = source::read_whole(&source)?;
+    let editable = description.is_some();
+    let tracks = whole
+        .iter()
+        .map(|t| Copied {
+            config: t.config.clone(),
+            samples: &t.samples,
+            sync: t.sync.as_deref(),
+            presented: t.presented,
+            timescale: t.config.timescale,
+            next: 0,
+            ticks: 0,
+        })
+        .collect();
+    let bytes = write_copies(&source, tracks, description.map(String::into_bytes), output_path, progress, cancel)?;
+    Ok((bytes, editable))
+}
+
+/// Copies `tracks` of `source`, in their order, into a new plain MP4 at `output_path` with `metadata` in its `udta`.
+fn write_copies(
+    source: &File,
+    mut tracks: Vec<Copied<'_>>,
+    metadata: Option<Vec<u8>>,
+    output_path: &Path,
+    progress: &mut dyn FnMut(f64),
+    cancel: &Control,
+) -> Result<u64, ExportError> {
+    use crate::mux::mp4::{HybridMp4, Sample};
     let out = OpenOptions::new().write(true).create_new(true).open(output_path).map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
             ExportError::new("output_exists", format!("{} exists", output_path.display()))
@@ -236,7 +273,8 @@ pub fn copy_tracks(source_path: &Path, output_path: &Path, which: &[Extract], pr
         }
     })?;
     let total: f64 = tracks.iter().map(|t| t.samples.durations.iter().map(|&d| u64::from(d)).sum::<u64>() as f64 / f64::from(t.timescale)).fold(0.0, f64::max);
-    let mut mp4 = HybridMp4::create(out, tracks.iter().map(|t| t.config.clone()).collect()).map_err(|e| ExportError::write(&e, "writing the copy"))?;
+    let mut mp4 = HybridMp4::create_with_metadata(out, tracks.iter().map(|t| t.config.clone()).collect(), metadata)
+        .map_err(|e| ExportError::write(&e, "writing the copy"))?;
     let mut until = 0.0;
     let mut last_report = Instant::now();
     while tracks.iter().any(|t| t.next < t.samples.len()) {
@@ -258,7 +296,7 @@ pub fn copy_tracks(source_path: &Path, output_path: &Path, which: &[Extract], pr
                 continue;
             }
             let mut chunk: Vec<(Vec<u8>, u32, bool)> = Vec::with_capacity(to - from);
-            remux::for_each_sample(&source, track.samples, from, to, &mut |n, data| {
+            remux::for_each_sample(source, track.samples, from, to, &mut |n, data| {
                 cancel.checkpoint("copy")?;
                 chunk.push((data.to_vec(), track.samples.durations[n], track.sync.is_none_or(|sync| sync[n])));
                 Ok(())
@@ -1090,6 +1128,113 @@ mod tests {
     }
 
     /// Plan 100: a version that needs no rendering, and a recording's sources, are its tracks copied as they are.
+    /// Recovers `file` and reads both: what the recovered file holds must be what the partial held, as a plain file.
+    fn recovered(name: &str, file: &Vec<u8>) -> (source::SourceIndex, source::SourceIndex, Vec<u8>) {
+        let partial = temp(&format!("recover-{name}-partial"));
+        std::fs::write(&partial, file).unwrap();
+        let output = temp(&format!("recover-{name}"));
+        let mut reported = Vec::new();
+        let (_, editable) = recover(&partial, &output, &mut |f| reported.push(f), &Control::new(false)).unwrap();
+        assert_eq!(editable, source::read(file).unwrap().description.is_some(), "it says whether the copy is editable");
+        assert_eq!(reported.last(), Some(&1.0));
+        let bytes = std::fs::read(&output).unwrap();
+        std::fs::remove_file(&partial).unwrap();
+        std::fs::remove_file(&output).unwrap();
+        (source::read(file).unwrap(), source::read(&bytes).unwrap(), bytes)
+    }
+
+    fn same_samples(from: &Vec<u8>, a: &source::Samples, to: &Vec<u8>, b: &source::Samples) {
+        assert_eq!(a.durations, b.durations);
+        for n in 0..a.len() {
+            assert_eq!(crate::edit::source::tests::sample_bytes(from, a, n), crate::edit::source::tests::sample_bytes(to, b, n), "sample {n}");
+        }
+    }
+
+    #[test]
+    fn a_recording_cut_short_is_recovered_whole_editable_and_plain() {
+        for mix in [false, true] {
+            let mut file = editable_recording_with(2, false, mix);
+            // Cut inside its last fragment, as a crash leaves it: what that fragment held is left out by every reader.
+            file.truncate(file.len() - 5);
+            let (partial, plain, bytes) = recovered(if mix { "mixed" } else { "editable" }, &file);
+            assert!(partial.fragmented && !plain.fragmented, "a plain file");
+            assert_eq!(plain.description, partial.description, "still editable, described as it was");
+            assert_eq!(plain.video.times, partial.video.times);
+            assert_eq!(plain.video.sync, partial.video.sync);
+            same_samples(&file, &partial.video.samples, &bytes, &plain.video.samples);
+            let (camera, recovered_camera) = (partial.camera.as_ref().unwrap(), plain.camera.as_ref().unwrap());
+            same_samples(&file, &camera.samples, &bytes, &recovered_camera.samples);
+            assert_eq!(plain.alternate_audio.len(), partial.alternate_audio.len());
+            for n in 0..=partial.alternate_audio.len() {
+                let (a, b) = (partial.sound(n).unwrap(), plain.sound(n).unwrap());
+                // An interrupted recording's sound has no length yet: the plain file presents all it holds after the priming.
+                let held = a.samples.durations.iter().map(|&d| u64::from(d)).sum::<u64>() - u64::from(a.skip);
+                assert_eq!((a.skip, a.presented.unwrap_or(held)), (b.skip, b.presented.unwrap_or(held)), "sound {n}'s priming and length");
+                same_samples(&file, &a.samples, &bytes, &b.samples);
+            }
+            let parsed = parse(&bytes).unwrap();
+            assert_eq!(
+                parsed.tracks.iter().map(|t| t.enabled).collect::<Vec<_>>(),
+                parse(&editable_recording_with(2, true, mix)).unwrap().tracks.iter().map(|t| t.enabled).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn a_recovered_recording_keeps_a_camera_and_a_sound_it_wrote_nothing_of_empty_in_their_place() {
+        use crate::mux::mp4::{HybridMp4, Sample};
+        let audio = TrackConfig { skip: 2112, ..crate::mux::mp4::tests::audio_config() };
+        let description = crate::editable::Description {
+            sounds: vec![crate::editable::Sound::System, crate::editable::Sound::Microphone],
+            mix: false,
+            camera: Some(Layout::default()),
+        };
+        let video = crate::mux::mp4::tests::video_config();
+        let mut mp4 = HybridMp4::create_with_metadata(Vec::new(), vec![video.clone(), audio.clone(), audio, video], Some(description.to_bytes())).unwrap();
+        let screen: Vec<Vec<u8>> = (0..30).map(|n| vec![1, n as u8]).collect();
+        mp4.write_fragment(0, &screen.iter().enumerate().map(|(n, d)| Sample { data: d, duration: 3000, sync: n == 0 }).collect::<Vec<_>>()).unwrap();
+        let sound = vec![vec![2u8; 9]; 47];
+        mp4.write_fragment(1, &sound.iter().map(|d| Sample { data: d, duration: 1024, sync: true }).collect::<Vec<_>>()).unwrap();
+        let (partial, plain, bytes) = recovered("empty-camera", &mp4.output().clone());
+        assert!(plain.camera.is_none() && plain.sound(1).is_none() && plain.alternate_audio.len() == 1);
+        assert_eq!(plain.description, partial.description);
+        assert_eq!(parse(&bytes).unwrap().tracks.len(), 4, "the empty tracks keep their place");
+        assert_eq!(plain.video.times, partial.video.times);
+    }
+
+    #[test]
+    fn a_recording_already_made_plain_is_recovered_ending_where_it_ended() {
+        use crate::mux::mp4::{HybridMp4, Sample};
+        let audio = TrackConfig { skip: 2112, ..crate::mux::mp4::tests::audio_config() };
+        let mut mp4 = HybridMp4::create(Vec::new(), vec![crate::mux::mp4::tests::video_config(), audio]).unwrap();
+        let screen: Vec<Vec<u8>> = (0..30).map(|n| vec![1, n as u8]).collect();
+        mp4.write_fragment(0, &screen.iter().enumerate().map(|(n, d)| Sample { data: d, duration: 3000, sync: n == 0 }).collect::<Vec<_>>()).unwrap();
+        let sound = vec![vec![2u8; 9]; 47];
+        mp4.write_fragment(1, &sound.iter().map(|d| Sample { data: d, duration: 1024, sync: true }).collect::<Vec<_>>()).unwrap();
+        // Stopped two pictures before its last: the edit list leaves them out.
+        mp4.set_presented(0, 28 * 3000);
+        mp4.set_presented(1, 47 * 1024 - 2112);
+        let (_, file) = mp4.finish().unwrap();
+        let before = parse(&file).unwrap();
+        let (partial, plain, bytes) = recovered("already-plain", &file);
+        assert!(!partial.fragmented && !plain.fragmented);
+        let after = parse(&bytes).unwrap();
+        assert_eq!(after.tracks[0].edit, before.tracks[0].edit, "the pictures end where they ended");
+        assert_eq!(after.tracks[1].edit, before.tracks[1].edit);
+        assert_eq!(plain.video.times, partial.video.times);
+    }
+
+    #[test]
+    fn a_plain_recording_cut_short_is_recovered_plain() {
+        let mut file = crate::edit::source::tests::interrupted_plain_recording();
+        file.truncate(file.len() - 3);
+        let (partial, plain, bytes) = recovered("plain", &file);
+        assert!(partial.fragmented && !plain.fragmented);
+        assert!(plain.description.is_none() && plain.camera.is_none() && plain.alternate_audio.is_empty());
+        assert_eq!(plain.video.times, partial.video.times);
+        same_samples(&file, &partial.audio.as_ref().unwrap().samples, &bytes, &plain.audio.as_ref().unwrap().samples);
+    }
+
     #[test]
     fn tracks_are_copied_together_into_one_file_as_they_are() {
         let mixed = temp("copy-mixed-source");

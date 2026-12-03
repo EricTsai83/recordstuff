@@ -81,7 +81,7 @@ export function projectResult(result: RecordingResult, state: RecordingState, ct
   const view: RecordingResultView = {
       id: result.id,
       code: result.code,
-      outcomeState: result.outcome,
+      outcomeState: result.recoveredPath ? "recovered" : result.outcome,
       reason: failureReason(result.code, language),
       day: dayHeading(new Date(result.occurredAt), now, language, format),
       time: shortTime(new Date(result.occurredAt), language, format),
@@ -89,9 +89,13 @@ export function projectResult(result: RecordingResult, state: RecordingState, ct
         ? t("This failure is from an earlier session. Check recording permissions before trying again.", language)
         : failureGuidance(result.code, language, ctx.platform),
       persistenceWarning: result.persistenceFailed ? persistenceWarning(result.persistenceFailed, language) : "",
-      ...(result.saving ? { saving: t("Saving this change…", language) } : {}),
+      ...(result.saving ? { saving: t("Saving this change…", language) } : result.recovering ? { saving: t("Recovering the recording…", language) } : {}),
+      ...(result.recoverFailure ? { actionFailure: result.recoverFailure } : {}),
       detail: result.detail,
-      ...((result.partialPath ?? result.recordingPath) ? { file: result.partialPath ?? result.recordingPath, fileName: path.basename(result.partialPath ?? result.recordingPath!) } : {}),
+      ...((result.recoveredPath ?? result.partialPath ?? result.recordingPath) ? {
+        file: result.recoveredPath ?? result.partialPath ?? result.recordingPath,
+        fileName: path.basename(result.recoveredPath ?? result.partialPath ?? result.recordingPath!),
+      } : {}),
       acknowledged: result.acknowledged,
       actions: resultActions(state, ctx, result).map(({ action: _action, ...choice }) => choice),
   };
@@ -105,7 +109,12 @@ export function resultActions(state: RecordingState, ctx: AppContext, result: Re
     actions.push({ id, label: t(label, ctx.language), checked: false, enabled,
       action: { recordingResult: { id: result.id, action: id } } });
   };
-  if (result.outcome === "partial" && result.partialPath) add("reveal", "Show partial recording", true);
+  // A partial recording is recovered into a plain MP4 (2026-12-03), while nothing records; then the copy is shown.
+  if (result.recoveredPath) add("reveal", "Show recovered recording", true);
+  else if (result.outcome === "partial" && result.partialPath) {
+    add("recover", result.recovering ? "Recovering…" : "Recover recording", preferencesUnlocked(state) && !result.recovering);
+    add("reveal", "Show partial recording", true);
+  }
   if (isOutputFolderFailure(result.code))
     add("folder", "Change output folder", preferencesUnlocked(state) && result.outcome !== "pending");
   // A missing microphone or camera (2026-10-31): its privacy page where the system has one, and Recording settings, where

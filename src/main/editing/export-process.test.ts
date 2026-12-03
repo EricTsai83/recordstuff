@@ -41,7 +41,7 @@ describe("the export worker's versions (plan 100)", () => {
         run: async (request) => { said.push(`run ${request.source}`); return { plan, bytes: 1, reencodedFrames: 0, reencodedPackets: 0 }; },
         cancel: () => undefined,
         extract: async () => 1,
-        copyTracks: async (source, tracks, output) => { said.push(`copy ${source} ${tracks.join("+")} > ${output}`); report?.(0.5); return 9; },
+        copyTracks: async (source, tracks, output) => { said.push(`copy ${source} ${tracks.join("+")} > ${output}`); report?.(0.5); return { bytes: 9, editable: tracks.includes("whole") }; },
         setBackground: (on) => { said.push(`background ${on}`); return true; },
       },
     );
@@ -53,11 +53,17 @@ describe("the export worker's versions (plan 100)", () => {
     // Never a track the engine does not name, nor too many.
     post({ type: "tracks", id: 7, request: { source: "/a.mp4", tracks: ["everything"], output: "/x" } });
     post({ type: "tracks", id: 8, request: { source: "/a.mp4", tracks: [], output: "/x" } });
+    // `whole`, a recovered recording's every track, only alone (2026-12-03).
+    post({ type: "tracks", id: 9, request: { source: "/a.mp4", tracks: ["whole", "screen"], output: "/x" } });
+    post({ type: "tracks", id: 10, request: { source: "/d.recording.mp4", tracks: ["whole"], output: "/.d.part" } });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(said).toEqual(["background true", "copy /a.mp4 screen+sound0 > /c/content.mp4", "background false", "run /b.mp4", "background true", "run /c.mp4", "background false"]);
+    expect(said).toEqual(["background true", "copy /a.mp4 screen+sound0 > /c/content.mp4", "background false", "run /b.mp4", "background true", "run /c.mp4", "background false",
+      "copy /d.recording.mp4 whole > /.d.part"]);
     expect(sent).toContainEqual({ type: "progress", id: 4, fraction: 0.5 });
     expect(sent).toContainEqual({ type: "extracted", id: 4, bytes: 9 });
-    expect(sent.some((message) => "id" in message && (message.id === 7 || message.id === 8))).toBe(false);
+    // Only a recovery's copy says whether it is editable.
+    expect(sent).toContainEqual({ type: "extracted", id: 10, bytes: 9, editable: true });
+    expect(sent.some((message) => "id" in message && (message.id === 7 || message.id === 8 || message.id === 9))).toBe(false);
   });
 
   it("paces only what is prepared ahead, as main last said, while it runs (plan 100 step 4)", async () => {

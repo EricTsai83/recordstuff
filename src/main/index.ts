@@ -69,7 +69,7 @@ import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAcc
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
 import { startProblems } from "./settings/model/inputs";
-import { Recorder } from "./recording/recorder";
+import { Recorder, savedName } from "./recording/recorder";
 import { SessionSentinels, reportInterruptions } from "./recording/session-sentinel";
 import { SavedNotification } from "./recording/saved-notification";
 import { CaptureNotices } from "./recording/capture-notices";
@@ -99,8 +99,8 @@ import type { CountdownSeconds } from "../shared/countdown";
 import { DEFAULT_LANGUAGE, translate, type Language } from "../shared/i18n";
 import { formatFileName, windowFileName } from "../shared/file-name";
 import { EditStore, sourceIdentity } from "./editing/edit-store";
-import { ExportHost } from "./editing/export-host";
-import { Editing } from "./editing/editing";
+import { ExportFailure, ExportHost } from "./editing/export-host";
+import { Editing, RecoveryRefused } from "./editing/editing";
 import { mp4Facts } from "./library/mp4-duration";
 import { VersionCache } from "./sharing/version-cache";
 import { editableOf, inOutputFolder, Sharing, VersionFailed } from "./sharing/sharing";
@@ -504,6 +504,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // A view or an export that ended lets a version waiting for the worker go on (plan 100).
     changed: () => { settingsWindow.refresh(); sharing.resume(); },
     opening: () => sharing.yield("the edit view opened"),
+    recovering: () => sharing.yield("a recording is being recovered"),
     // D2: the Video is prepared when the edit view closes.
     closed: (file) => sharing.prepare(file),
     published: () => { void library.refresh(); },
@@ -1422,6 +1423,21 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     relaunch: () => quitCoordinator.relaunch(),
     openExternal: url => shell.openExternal(url),
     revealFile: file => shell.showItemInFolder(file),
+    // The name it would have been saved as, from its temporary one, marked editable as its description says (2026-12-03).
+    recoverPartial: async (partial) => {
+      const stem = path.basename(partial).replace(/\.recording\.mp4$/i, "");
+      try {
+        // Named as it would have been saved, marked editable as the engine said of the copy it wrote.
+        const { file, mark } = await editing.recover(partial, (attempt, marked) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined);
+        return { file, copy: { ino: mark.ino, dev: mark.dev, size: mark.size, ...(mark.mtimeMs === undefined ? {} : { mtimeMs: mark.mtimeMs }) } };
+      } catch (cause) {
+        if (cause instanceof RecoveryRefused) return { failed: cause.message };
+        if (cause instanceof ExportFailure && cause.code === "cancelled") return {};
+        log(`recovery: ${partial} could not be recovered: ${String(cause)}`);
+        return { failed: translate("The recording could not be recovered.", settings.language) };
+      }
+    },
+    trashFile: file => shell.trashItem(file),
     openScreenCaptureSettings, openNotificationSettings, openMicrophoneSettings, openOptionalFeatures,
     openCameraSettings: () => openCameraSettings(),
     openAccessibilitySettings: () => openAccessibilitySettings(),

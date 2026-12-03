@@ -20,7 +20,7 @@ interface NativeExport {
   /** Plan 087: an editable recording's track copied into a file of its own, for the edit view's preview. */
   extract(source: string, track: ExtractTrack, output: string): Promise<number>;
   /** Plan 100: tracks copied as they are into one file, with progress; `cancel` stops it. */
-  copyTracks?(source: string, tracks: CopyTrack[], output: string): Promise<number>;
+  copyTracks?(source: string, tracks: CopyTrack[], output: string): Promise<{ bytes: number; editable: boolean }>;
   /** Plan 100: Darwin's background policy for this process, on or off; false where there is none. */
   setBackground?(background: boolean): boolean;
   /** Plan 100 step 4: holds the running export at its next picture, and the ones after, until resumed. */
@@ -95,7 +95,11 @@ export class ExportWorker {
           const copy = this.engine.copyTracks;
           if (!copy) throw new Error("unsupported|this engine cannot copy tracks");
           this.exporting = id;
-          try { this.send({ type: "extracted", id, bytes: await copy.call(this.engine, request.source, request.tracks, request.output) }); }
+          try {
+            const { bytes, editable } = await copy.call(this.engine, request.source, request.tracks, request.output);
+            // Only a recovery's copy (`whole`) can be editable, and says so for its name.
+            this.send({ type: "extracted", id, bytes, ...(request.tracks.includes("whole") ? { editable } : {}) });
+          }
           finally { if (this.exporting === id) this.exporting = undefined; }
         }).catch((cause: unknown) => this.send({ type: "failed", id, ...failureOf(cause) })));
         return;

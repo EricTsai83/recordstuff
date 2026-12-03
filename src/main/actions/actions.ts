@@ -97,6 +97,9 @@ export interface ActionDeps {
   relaunch(): void;
   openExternal(url: string): Promise<void>;
   revealFile(file: string): void;
+  /** Writes a partial recording again as a plain MP4 beside it (2026-12-03): the path published, or why it could not be. */
+  recoverPartial(partial: string): Promise<{ file: string; copy?: { ino: number; dev: number; size: number; mtimeMs?: number } } | { failed?: string }>;
+  trashFile(file: string): Promise<void>;
   openScreenCaptureSettings(): Promise<void>;
   openNotificationSettings(): Promise<void>;
   /** System Settings → Privacy & Security → Microphone (plan 074). */
@@ -392,6 +395,10 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         inputPrivacy: async input => await handleAction(input === "microphone" ? "openMicrophoneSettings" : "openCameraSettings") !== false,
         inputSettings: async () => { await handleAction("openRecordingSettings"); },
         needsRelaunch: () => recorder.state.type === "needsPermission" && recorder.state.needsRelaunch,
+        recover: deps.recoverPartial,
+        trash: deps.trashFile,
+        log: deps.log,
+        language: () => settings.language,
       });
     }
     if (typeof action !== "string" && "setOnboardingInput" in action) {

@@ -16,7 +16,7 @@ class Child extends EventEmitter {
   kill(): boolean { this.killed = true; this.emit("exit", null); return true; }
   deliver(message: unknown): void { this.emit("message", message); }
   /** The id of the last request of `type` main sent. */
-  last(type: "inspect" | "export"): number {
+  last(type: "inspect" | "export" | "tracks"): number {
     const message = this.sent.filter((m) => m.type === type).at(-1);
     return message && "id" in message ? message.id : -1;
   }
@@ -188,6 +188,44 @@ describe("the export worker's supervisor", () => {
     await expect(exported).rejects.toBeInstanceOf(ExportFailure);
     await vi.advanceTimersByTimeAsync(5000);
     expect(child.killed).toBe(false);
+  });
+
+  it("copies a recording cut short whole and answers whether the copy is editable (2026-12-03)", async () => {
+    const ctx = setup();
+    const copied = ctx.host.copyWhole({ source: "/b.recording.mp4", output: "/.b.part" }, () => undefined);
+    const child = await ready(ctx);
+    expect(child.sent.find((m) => m.type === "tracks")).toMatchObject({ request: { source: "/b.recording.mp4", output: "/.b.part", tracks: ["whole"] } });
+    child.deliver({ type: "extracted", id: child.last("tracks"), bytes: 9, editable: true });
+    await expect(copied).resolves.toEqual({ bytes: 9, editable: true });
+    // A reply without the answer is refused, never taken as plain; a whole copy is never asked as single tracks.
+    const silent = ctx.host.copyWhole({ source: "/c.recording.mp4", output: "/.c.part" }, () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    child.deliver({ type: "extracted", id: child.last("tracks"), bytes: 9 });
+    await expect(silent).rejects.toMatchObject({ code: "malformed" });
+    await expect(ctx.host.copyTracks({ source: "/c.recording.mp4", tracks: ["whole"], output: "/.c.part" }, () => undefined)).rejects.toMatchObject({ code: "invalid_range" });
+  });
+
+  it("never ends the worker for a request sent after the cancel, whether the cancelled one ends in time or not", async () => {
+    for (const ends of [true, false]) {
+      const ctx = setup();
+      const version = ctx.host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined);
+      version.catch(() => undefined);
+      const child = await ready(ctx);
+      const versionId = child.last("export");
+      ctx.host.cancel();
+      // A recovery asked for right after a version gave the worker up.
+      const recovery = ctx.host.copyWhole({ source: "/b.recording.mp4", output: "/.b.part" }, () => undefined);
+      recovery.catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      if (ends) child.deliver({ type: "failed", id: versionId, code: "cancelled", detail: "the export was cancelled" });
+      await vi.advanceTimersByTimeAsync(1500);
+      // The cancelled version still running at the bound ends the worker; one that ended does not.
+      expect(child.killed, `version ${ends ? "ended" : "stuck"}`).toBe(!ends);
+      if (ends) {
+        child.deliver({ type: "extracted", id: child.last("tracks"), bytes: 9, editable: false });
+        await expect(recovery).resolves.toEqual({ bytes: 9, editable: false });
+      }
+    }
   });
 
   it("ends an idle worker when the edit view closes, but not one that exports", async () => {

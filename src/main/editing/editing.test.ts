@@ -11,7 +11,7 @@ import { ExportFailure } from "./export-host";
 
 vi.mock("electron", () => ({ utilityProcess: { fork: () => { throw new Error("not in tests"); } } }));
 
-const { Editing, OWNED_PART, editedName, copyName, publish, removeLeftovers, skippedRanges } = await import("./editing");
+const { Editing, RecoveryRefused, OWNED_PART, editedName, copyName, publish, removeLeftovers, skippedRanges } = await import("./editing");
 type Deps = ConstructorParameters<typeof Editing>[0];
 
 let dir: string;
@@ -63,6 +63,11 @@ function runner(outcome: () => Promise<void> | void = () => undefined, editable?
     copyTracks: vi.fn(async ({ source: from, tracks, output }: { source: string; tracks: string[]; output: string }) => {
       fs.writeFileSync(output, `${tracks.join("+")} of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
       return 1;
+    }),
+    // A recovery's whole copy: "whole of" what the partial held, not editable unless a test says otherwise.
+    copyWhole: vi.fn(async ({ source: from, output }: { source: string; output: string }): Promise<{ bytes: number; editable: boolean }> => {
+      fs.writeFileSync(output, `whole of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
+      return { bytes: 1, editable: false };
     }),
     cancel: () => { calls.cancel++; cancelled?.(); },
     closeIdle: () => { calls.closeIdle++; },
@@ -463,6 +468,186 @@ describe("an export", () => {
   });
 });
 
+describe("recovering a recording cut short (2026-12-03)", () => {
+  const partialIn = (): string => {
+    const partial = path.join(dir, "Movies", "2026-10-24 11-00-00.recording.mp4");
+    fs.writeFileSync(partial, "fragments");
+    return partial;
+  };
+  const named = (attempt: number): string => attempt === 1 ? "2026-10-24 11-00-00.mp4" : `2026-10-24 11-00-00-${attempt}.mp4`;
+
+  it("writes every track again beside it under the name it would have had, numbered past a taken one, leaving the partial", async () => {
+    const asked: string[] = [];
+    const ctx = setup({ recovering: () => asked.push("sharing steps aside") });
+    const partial = partialIn();
+    fs.writeFileSync(path.join(dir, "Movies", "2026-10-24 11-00-00.mp4"), "someone else's");
+    const { file: recovered, mark } = await ctx.editing.recover(partial, named, () => undefined);
+    expect(recovered).toBe(path.join(dir, "Movies", "2026-10-24 11-00-00-2.mp4"));
+    // Known by the inode written, which publishing kept.
+    expect(mark).toMatchObject({ ino: fs.statSync(recovered).ino, size: fs.statSync(recovered).size });
+    expect(fs.readFileSync(recovered, "utf8")).toBe("whole of fragments");
+    expect(ctx.worker.copyWhole).toHaveBeenCalledWith(expect.objectContaining({ source: partial }), expect.any(Function));
+    expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
+    expect(ctx.published).toEqual([recovered]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
+    expect(ctx.worker.calls.closeIdle).toBeGreaterThan(0);
+    // A version being prepared gives the worker up before the copy is asked of it.
+    expect(asked).toEqual(["sharing steps aside"]);
+  });
+
+  it("does not start while recording, previewing, saving, quitting or saving another copy, and says why", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    ctx.block("recording");
+    await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toBeInstanceOf(RecoveryRefused);
+    ctx.block(undefined);
+    let release!: () => void;
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      await new Promise<void>((resolve) => { release = resolve; });
+      return { bytes: 4, editable: false };
+    });
+    const first = ctx.editing.recover(partial, named, () => undefined);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toThrow("Another copy is being saved");
+    release();
+    await first;
+    expect(ctx.worker.copyWhole).toHaveBeenCalledTimes(1);
+  });
+
+  it("is cancelled by quit, which waits for it: the partial stays and the journal is empty", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    ctx.worker.cancel = () => { ctx.worker.calls.cancel++; fail(new ExportFailure("cancelled", "cancelled")); };
+    await ctx.editing.shutdown();
+    expect(await recovering).toBeInstanceOf(ExportFailure);
+    expect(ctx.worker.calls.close).toBe(1);
+    expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
+    expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+  });
+
+  it("waits for no edit view: one open refuses it, and one opening stops it with a reason", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toThrow("Close the edit view, then try again.");
+    ctx.editing.choose("rec", { action: "close" });
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    ctx.worker.cancel = () => { ctx.worker.calls.cancel++; fail(new ExportFailure("cancelled", "cancelled")); };
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    const stopped = await recovering;
+    expect(stopped).toBeInstanceOf(RecoveryRefused);
+    expect((stopped as Error).message).toBe("Recovery stopped because the edit view opened. Close it, then try again.");
+    expect(ctx.published).toEqual([]);
+  });
+
+  it("lets the edit view ask the worker only once the recovery it stopped has ended", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ctx.worker.inspect).not.toHaveBeenCalled();
+    fail(new ExportFailure("cancelled", "cancelled"));
+    await recovering;
+    expect(await opening).toBe(true);
+    await vi.waitFor(() => expect(ctx.worker.inspect).toHaveBeenCalled());
+  });
+
+  it("lets the edit view open after quit's bound when the recovery it stopped does not end", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let started = false;
+    ctx.worker.copyWhole.mockImplementationOnce(async () => { started = true; return await new Promise<{ bytes: number; editable: boolean }>(() => {}); });
+    void ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(started).toBe(true));
+    const began = Date.now();
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    await vi.waitFor(() => expect(ctx.worker.inspect).toHaveBeenCalled(), { timeout: 5000 });
+    expect(Date.now() - began).toBeLessThan(4000);
+  });
+
+  it("on a disk without hard links publishes nothing, removes its copy and says why, never moving onto a reserved name", async () => {
+    const ctx = setup({ files: { link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); } } });
+    const partial = partialIn();
+    const refused = await ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    expect(refused).toBeInstanceOf(RecoveryRefused);
+    expect((refused as Error).message).toContain("Recovery is not available on this disk");
+    expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+    expect(ctx.published).toEqual([]);
+  });
+
+  it("fails as an ordinary failure when the link is refused for another reason, such as permissions", async () => {
+    const ctx = setup({ files: { link: async () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); } } });
+    const partial = partialIn();
+    const failed = await ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    expect(failed).not.toBeInstanceOf(RecoveryRefused);
+    expect(failed).toMatchObject({ code: "EACCES" });
+    expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
+  });
+
+  it("names the copy editable as the engine said of the copy it wrote, reading nothing again", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "editable", { flag: "wx" });
+      return { bytes: 8, editable: true };
+    });
+    const { file } = await ctx.editing.recover(partial, (attempt, editable) => `${attempt === 1 ? "x" : `x-${attempt}`}${editable ? ".recordstuff" : ""}.mp4`, () => undefined);
+    expect(path.basename(file)).toBe("x.recordstuff.mp4");
+    expect(ctx.worker.inspect).not.toHaveBeenCalled();
+  });
+
+  it("cancelled while it publishes is cancelled, not failed", async () => {
+    let gate!: () => void;
+    const ctx = setup({ files: { exists: async (file: string) => { if (file.endsWith("11-00-00.mp4")) await new Promise<void>((resolve) => { gate = resolve; }); return fs.existsSync(file); } } });
+    const partial = partialIn();
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(gate).toBeTypeOf("function"));
+    ctx.editing.yieldToCapture();
+    gate();
+    expect(await recovering).toMatchObject({ code: "cancelled" });
+    expect(ctx.published).toEqual([]);
+  });
+
+  it("gives way to a recording that starts: nothing is published and its temporary file goes", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    ctx.worker.cancel = () => { ctx.worker.calls.cancel++; fail(new ExportFailure("cancelled", "cancelled")); };
+    ctx.editing.yieldToCapture();
+    expect(await recovering).toBeInstanceOf(ExportFailure);
+    expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+    expect(ctx.published).toEqual([]);
+  });
+});
+
 describe("the edit view's worker", () => {
   it("is released when the view closed while its plan was being made", async () => {
     let answer!: (plan: ExportPlan) => void;
@@ -575,6 +760,46 @@ describe("publication", () => {
       expect(fs.existsSync(target)).toBe(replaced);
       if (replaced) expect(fs.readFileSync(target, "utf8")).toBe("someone's file");
     }
+  });
+
+  it("on a volume without hard links never moves onto a file put in its reserved place while the journal was written", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    const target = path.join(dir, "Movies", "Talk (edited).mp4");
+    const noLinks = { ...files(), link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); } };
+    let swapped = false;
+    const published = await publish(part, "Talk", noLinks, () => undefined, async (reserved, mark) => {
+      if (mark && reserved === target && !swapped) { swapped = true; fs.rmSync(target); fs.writeFileSync(target, "someone's file"); }
+    });
+    expect(fs.readFileSync(target, "utf8")).toBe("someone's file");
+    expect(path.basename(published)).toBe("Talk (edited 2).mp4");
+    expect(fs.readFileSync(published, "utf8")).toBe("export");
+  });
+
+  it("on a volume without hard links publishes nothing when cancelled while its reserved name is checked", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    let cancelled = false;
+    const real = files();
+    const noLinks = { ...real, link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); },
+      mark: async (file: string) => { const mark = await real.mark(file); cancelled = true; return mark; } };
+    await expect(publish(part, "Talk", noLinks, () => undefined, async () => undefined, () => cancelled)).rejects.toMatchObject({ code: "ECANCELED" });
+    expect(fs.existsSync(path.join(dir, "Movies", "Talk (edited).mp4"))).toBe(false);
+    expect(fs.readFileSync(part, "utf8")).toBe("export");
+  });
+
+  it("leaves a placeholder it cannot check", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    const target = path.join(dir, "Movies", "Talk (edited).mp4");
+    let reserved = false;
+    const real = files();
+    const failing = { ...real, link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); },
+      reserve: async (file: string) => { const mark = await real.reserve(file); reserved = true; return mark; },
+      mark: async (file: string) => { if (reserved) throw Object.assign(new Error("EIO"), { code: "EIO" }); return real.mark(file); },
+      rename: async () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); } };
+    await expect(publish(part, "Talk", failing, () => undefined)).rejects.toMatchObject({ code: "EIO" });
+    expect(fs.existsSync(target)).toBe(true);
   });
 
   it("takes the next name when one appears between the check and the link", async () => {

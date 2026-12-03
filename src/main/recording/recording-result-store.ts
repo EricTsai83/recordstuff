@@ -53,6 +53,7 @@ function decode(value: unknown): RecordingResult {
       (result.outcome === "pending" && result.previouslyPartial === true) ||
       (result.acknowledgedAt !== undefined && (typeof result.acknowledgedAt !== "string" || !Number.isFinite(Date.parse(result.acknowledgedAt)))) ||
       typeof result.acknowledged !== "boolean" || !validPath(result.partialPath) || !validPath(result.recordingPath) ||
+      !validPath(result.recoveredPath) || (result.recoveredPath !== undefined && result.outcome !== "unknown") ||
       (result.outcome === "partial" && !result.partialPath) ||
       (result.outcome === "pending" && result.acknowledged)) throw new Error("invalid recording result");
   return { id: result.id, occurredAt: result.occurredAt, code: result.code, detail: result.detail,
@@ -60,7 +61,8 @@ function decode(value: unknown): RecordingResult {
     ...(result.acknowledgedAt ? { acknowledgedAt: result.acknowledgedAt } : {}),
     ...(result.partialPath ? { partialPath: result.partialPath } : {}),
     ...(result.recordingPath ? { recordingPath: result.recordingPath } : {}),
-    ...(result.previouslyPartial ? { previouslyPartial: true } : {}) };
+    ...(result.previouslyPartial ? { previouslyPartial: true } : {}),
+    ...(result.recoveredPath ? { recoveredPath: result.recoveredPath } : {}) };
 }
 
 /** Separate filename from v1 so an older app cannot overwrite history on downgrade. */

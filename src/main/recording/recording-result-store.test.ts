@@ -14,7 +14,8 @@ const stat = (file: string) => fs.promises.stat(file);
 const load = (target = file) => new RecordingResultStore(target).load();
 const io = { stat, refresh: vi.fn(), settled: () => true, platform: "darwin" as const,
   reveal: vi.fn(), folder: async () => {}, permission: async () => {}, relaunch: async () => {},
-  inputPrivacy: async () => true, inputSettings: async () => {} };
+  inputPrivacy: async () => true, inputSettings: async () => {},
+  recover: async (file: string) => ({ file }), trash: async () => {}, log: () => {}, language: () => "en" as const };
 
 it("ignores a corrupt old single-result file and creates empty current history", async () => {
   const legacy = path.join(dir, "recording-result.json"), raw = "{ broken";
@@ -624,4 +625,23 @@ it("backs up an older history format and writes empty current history once", asy
   await store.save([{ ...failure, outcome: "empty" }]);
   expect(await load()).toMatchObject([{ id: failure.id }]);
   expect(fs.readdirSync(dir)).toEqual(["recording-history.json", "recording-history.json.reset-backup"]);
+});
+
+it("keeps where a partial was recovered to, and refuses a recovered record that is not unknown (2026-12-03)", async () => {
+  const recovered = path.join(dir, "a.mp4");
+  const first = await open();
+  first.update({ ...failure, outcome: "unknown", recoveredPath: recovered, recovering: true, recoverFailure: "refused" } as never);
+  expect(await first.persist()).toBe(true);
+  // What only this process knows is never saved.
+  expect(fs.readFileSync(file, "utf8")).not.toMatch(/recovering|recoverFailure/);
+  expect((await load())[0]).toMatchObject({ outcome: "unknown", recoveredPath: recovered });
+  const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { results: Array<Record<string, unknown>> };
+  // An older version reads the record as unknown: the outcome it already knows, the path it does not ignored.
+  expect(saved.results[0]).toMatchObject({ outcome: "unknown" });
+  saved.results[0]!["outcome"] = "partial";
+  saved.results[0]!["partialPath"] = path.join(dir, "a.recording.mp4");
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const log = vi.fn();
+  expect(await new RecordingResultStore(file, log).load()).toEqual([]);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("invalid recording result"));
 });

@@ -48,6 +48,8 @@ export interface ExportRunner {
   extract(request: { source: string; track: ExtractTrack; output: string }): Promise<number>;
   /** Plan 100: tracks copied into a file of their own, for Save a copy…'s Sound only. */
   copyTracks(request: CopyTracksRequest, progress: (fraction: number) => void): Promise<number>;
+  /** A recording cut short copied whole (2026-12-03): the bytes, and whether the copy is an editable recording. */
+  copyWhole(request: { source: string; output: string }, progress: (fraction: number) => void): Promise<{ bytes: number; editable: boolean }>;
   cancel(): void;
   closeIdle(): void;
   close(): void;
@@ -75,6 +77,8 @@ export interface EditingDeps {
   files?: Partial<PublicationFiles>;
   /** A view is opening: versions prepared in the same worker step aside (plan 100). */
   opening?(): void;
+  /** A recovery is about to use the worker: a version being prepared gives it up rather than hold it (2026-12-03). */
+  recovering?(): void;
   /** The view of the recording at `file` closed: its Video is prepared for sharing (plan 100, D2). */
   closed?(file: string): void;
   /** Save a copy…'s Change… (plan 100): the folder the person picks, starting at `from`, or undefined if they cancel. */
@@ -96,9 +100,9 @@ export interface PublicationFiles {
 }
 
 /** Which file a name holds, and how large it is. */
-export interface FileMark { ino: number; dev: number; size: number }
+export interface FileMark { ino: number; dev: number; size: number; /** When its content last changed: a link or a rename keeps it. */ mtimeMs?: number }
 
-const markOf = (stat: fs.Stats): FileMark => ({ ino: stat.ino, dev: stat.dev, size: stat.size });
+const markOf = (stat: fs.Stats): FileMark => ({ ino: stat.ino, dev: stat.dev, size: stat.size, mtimeMs: stat.mtimeMs });
 
 const defaultFiles: PublicationFiles = {
   link: (from, to) => fs.promises.link(from, to),
@@ -118,10 +122,13 @@ const defaultFiles: PublicationFiles = {
 
 /** Removes `file` only while it is still the empty placeholder `mark` names: never a file someone put there since. */
 async function removePlaceholder(file: string, mark: FileMark, files: PublicationFiles, log: (message: string) => void): Promise<void> {
-  const now = await files.mark(file).catch((cause: unknown) => {
+  let now: FileMark | undefined;
+  try {
+    now = await files.mark(file);
+  } catch (cause) {
     log(`editing: could not check the placeholder ${file}; left for the next launch: ${String(cause)}`);
-    return mark;
-  });
+    return;
+  }
   if (!now) return;
   if (now.ino !== mark.ino || now.dev !== mark.dev || now.size !== 0) {
     log(`editing: ${file} is no longer the placeholder this export reserved; left alone`);
@@ -132,6 +139,12 @@ async function removePlaceholder(file: string, mark: FileMark, files: Publicatio
 
 /** An export's temporary file: hidden, in the recording's folder, named so only RecordStuff's own are ever removed. */
 export const OWNED_PART = /^\..*\.recordstuff-export-[0-9a-f]{12}\.part$/;
+
+/** What a volume without hard links answers a link with. */
+const NO_LINKS = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+
+/** A recovery that cannot start now: a recording, a Live preview, a save, quit, or another copy being saved. */
+export class RecoveryRefused extends Error {}
 
 export function partName(title: string): string {
   return `.${title}.recordstuff-export-${randomBytes(6).toString("hex")}.part`;
@@ -190,6 +203,11 @@ export async function publish(
   /** Whether the export was cancelled meanwhile: nothing is published then. */
   cancelled: () => boolean = () => false,
   language?: Language,
+  /**
+   * Publish only by a hard link, which never replaces anything: a volume without them refuses (`ENOLINKS`) instead of
+   * the reserved-name move, whose last instant could replace a file (a recovery, 2026-12-03).
+   */
+  linksOnly = false,
 ): Promise<string> {
   const dir = path.dirname(part);
   const nameFor = typeof named === "string" ? (attempt: number): string => editedName(named, attempt, language) : named;
@@ -206,6 +224,11 @@ export async function publish(
       const code = (cause as NodeJS.ErrnoException).code;
       if (code === "EEXIST") continue;
       if (code === "ENOENT") throw cause;
+      // Only a volume that has no hard links is refused as such; any other error (permissions, I/O) fails as it is.
+      if (linksOnly) {
+        if (code && NO_LINKS.has(code)) throw Object.assign(new Error(`no hard link for ${target} (${code})`), { code: "ENOLINKS" });
+        throw cause;
+      }
       // No hard links on this volume (exFAT, some network shares): reserve the name, then move onto it.
       // Node has no rename that refuses to replace; the placeholder narrows the name's exposure to the instant between
       // the two calls, and only a file this export made is ever removed again.
@@ -220,6 +243,14 @@ export async function publish(
       }
       try {
         await reserving(target, mark);
+        if (cancelled()) stop();
+        // Still the empty file reserved, as the journal wait may have been long: one put there meanwhile is never
+        // replaced, and the next name is tried (council review, 2026-12-03).
+        const now = await files.mark(target);
+        if (!now || now.ino !== mark.ino || now.dev !== mark.dev || now.size !== 0) {
+          log(`editing: ${target} changed after it was reserved; it is left as it is`);
+          continue;
+        }
         if (cancelled()) stop();
         await files.rename(part, target);
         return target;
@@ -350,13 +381,18 @@ function extractTrack(track: PreviewTrack, description: EditableDescription): Ex
 }
 
 /** An export from Export to its end: `started` once the worker has it; until then a cancel only stops it starting. */
-interface ExportRun { part: string; promise: Promise<void>; cancelled: boolean; started: boolean }
+interface ExportRun { part: string; promise: Promise<void>; cancelled: boolean; started: boolean; /** Why a recovery stopped, shown on its row. */ stopped?: string }
 
 export class Editing {
   private open: Open | undefined;
   /** Increases with each open, so an answer for an earlier one is dropped. */
   private generation = 0;
   private exportRun: ExportRun | undefined;
+  /**
+   * A recovery (2026-12-03): beside an export, never with one, as both need the worker; it holds nothing of the edit
+   * view, which opens, saves and closes while it runs.
+   */
+  private recoveryRun: ExportRun | undefined;
   private saving: Promise<void> = Promise.resolve();
   private readonly files: PublicationFiles;
 
@@ -364,9 +400,9 @@ export class Editing {
     this.files = { ...defaultFiles, ...deps.files };
   }
 
-  /** Whether an export runs. */
+  /** Whether an export, or a recovery, runs. */
   get exporting(): boolean {
-    return this.exportRun !== undefined;
+    return this.exportRun !== undefined || this.recoveryRun !== undefined;
   }
 
   /** The edit view, while a recording is being edited. */
@@ -403,8 +439,8 @@ export class Editing {
       revision: open.record?.revision ?? 0,
       notes,
       outputSeconds: (plan?.outputDuration ?? 0) / timescale,
-      exportable: open.state === "ready" && !block && !this.exportRun && this.exportableEdit(open),
-      ...(block ? { blocked: block } : {}),
+      exportable: open.state === "ready" && !block && !this.exportRun && !this.recoveryRun && this.exportableEdit(open),
+      ...(block ? { blocked: block } : this.recoveryRun ? { blocked: translate("Save as… is unavailable while a recording is being recovered.", this.deps.language()) } : {}),
       export: open.export,
       ...(open.state === "ready" && open.record ? { copy: this.copyView(open) } : {}),
       ...(open.saveFailure ? { saveFailure: open.saveFailure } : {}),
@@ -511,7 +547,7 @@ export class Editing {
     try {
       await this.copyPreviewTracks(open, generation);
     } finally {
-      if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
+      if (!this.open && !this.exporting) this.deps.runner.closeIdle();
     }
   }
 
@@ -604,6 +640,8 @@ export class Editing {
     if (this.exportRun && this.open?.id !== id) return false;
     if (this.open?.id === id) return true;
     this.deps.opening?.();
+    // The view the person opened wins over a recovery, which would hold the worker it needs.
+    this.cancelRecovery("the edit view opened", translate("Recovery stopped because the edit view opened. Close it, then try again.", this.deps.language()));
     const generation = ++this.generation;
     this.open = { id, path: file.path, name: file.name, state: "loading", export: { phase: "idle" } };
     this.deps.changed();
@@ -631,6 +669,15 @@ export class Editing {
       return true;
     }
     const removed = loaded.kind === "ok" ? loaded.record.removed : [];
+    // A recovery this view stopped ends first, as long as quit would wait for it: its cancel may end the worker, and the
+    // view asks a fresh one; its clean-up on a volume that stops answering is not waited for longer.
+    const stopping = this.recoveryRun?.promise;
+    if (stopping) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([stopping, new Promise<void>((resolve) => { timer = setTimeout(resolve, SHUTDOWN_BOUND_MS); })]);
+      clearTimeout(timer);
+    }
+    if (!current()) return this.abandoned();
     try {
       const plan = await this.deps.runner.inspect({ source: file.path, removed: removed.map(([from, to]) => ({ from, to })) });
       open = current();
@@ -658,7 +705,7 @@ export class Editing {
 
   /** An answer for a view closed meanwhile: the worker it kept busy goes, unless something else uses it. */
   private abandoned(): false {
-    if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
+    if (!this.open && !this.exporting) this.deps.runner.closeIdle();
     return false;
   }
 
@@ -764,7 +811,7 @@ export class Editing {
 
   private async startExport(id: string, form: CopyForm): Promise<boolean> {
     const open = this.open;
-    if (!open || open.id !== id || open.state !== "ready" || !open.record || this.exportRun) return false;
+    if (!open || open.id !== id || open.state !== "ready" || !open.record || this.exportRun || this.recoveryRun) return false;
     if (this.deps.blocked() || !this.exportableEdit(open) || !this.copyForms(open).includes(form)) return false;
     const title = open.name.replace(/\.[^.]+$/, "");
     // Save a copy… (plan 100): into the folder chosen, the recording's own by default.
@@ -854,21 +901,7 @@ export class Editing {
         settledPaths = [...reserved];
         for (const file of parts) if (!(await this.files.exists(file))) settledPaths.push(file);
       } catch (cause) {
-        for (const file of parts) {
-          let gone = true;
-          await this.files.unlink(file).catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-            gone = false;
-            this.deps.log(`editing: could not remove ${file} now; it stays in the journal for the next launch: ${String(error)}`);
-          });
-          if (gone) settledPaths.push(file);
-        }
-        // A placeholder was removed by publish, or holds someone else's file now: the journal forgets it either way
-        // only when it is not an empty file this export left.
-        for (const target of reserved) {
-          const mark = await this.files.mark(target).catch(() => ({ size: 0 }) as FileMark);
-          if (mark?.size !== 0) settledPaths.push(target);
-        }
+        settledPaths = await this.leftBehind(parts, reserved);
         const failure = cause instanceof ExportFailure ? cause : undefined;
         this.deps.log(`editing: the export of ${open.path} ${failure?.code === "cancelled" ? "was cancelled" : `failed: ${String(cause)}`}`);
         const stopped = failure?.code === "cancelled" || run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED";
@@ -881,6 +914,92 @@ export class Editing {
       this.deps.changed();
     })();
     return true;
+  }
+
+  /**
+   * After a failed or cancelled export: its temporary files are removed, and the paths the journal can forget returned. A
+   * placeholder was removed by publish, or holds someone else's file now: the journal forgets it either way only when it
+   * is not an empty file this export left.
+   */
+  private async leftBehind(parts: string[], reserved: string[]): Promise<string[]> {
+    const settled: string[] = [];
+    for (const file of parts) {
+      let gone = true;
+      await this.files.unlink(file).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        gone = false;
+        this.deps.log(`editing: could not remove ${file} now; it stays in the journal for the next launch: ${String(error)}`);
+      });
+      if (gone) settled.push(file);
+    }
+    for (const target of reserved) {
+      const mark = await this.files.mark(target).catch(() => ({ size: 0 }) as FileMark);
+      if (mark?.size !== 0) settled.push(target);
+    }
+    return settled;
+  }
+
+  /**
+   * A recording cut short (a crash, a failure, the app ending), kept as its fragmented temporary file, written again as a
+   * plain MP4 beside it under the name it would have been saved as, every track and its description kept, so an
+   * editable recording stays editable (the maintainer's decision, 2026-12-03). It runs as an export does: one at a time,
+   * journalled, published without replacing anything, and cancelled by a recording, a Live preview or quit. The path
+   * published; throws `RecoveryRefused` when it cannot start now, an `ExportFailure` when the worker failed.
+   */
+  async recover(partial: string, named: (attempt: number, editable: boolean) => string, progress: (fraction: number) => void): Promise<{ file: string; mark: FileMark }> {
+    const block = this.blockReason();
+    if (block) throw new RecoveryRefused(block);
+    if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
+    // The worker does one thing at a time: an edit view open would wait for the copy, so neither waits for the other.
+    if (this.open) throw new RecoveryRefused(translate("Close the edit view, then try again.", this.deps.language()));
+    const part = path.join(path.dirname(partial), partName(path.basename(partial, ".recording.mp4")));
+    const run: ExportRun = { part, cancelled: false, started: false, promise: Promise.resolve() };
+    this.recoveryRun = run;
+    const reserved: string[] = [];
+    let settled: string[] = [];
+    let published: string | undefined;
+    let staged: FileMark | undefined;
+    let failure: unknown;
+    const done = (async () => {
+      try {
+        await this.journal((entries) => [...entries, part]);
+        if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it began");
+        run.started = true;
+        this.deps.recovering?.();
+        this.deps.log(`editing: recovering ${partial} into ${part}`);
+        // The engine says whether the copy it wrote is editable: its name takes the marker without reading it again.
+        const { bytes, editable } = await this.deps.runner.copyWhole({ source: partial, output: part }, progress);
+        if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it was published");
+        // The copy as written, known again by its inode wherever it is published (a link or a rename keeps it).
+        staged = await this.files.mark(part);
+        if (!staged) throw new ExportFailure("output_write_failed", "the copy was gone before it was published");
+        published = await publish(part, (attempt) => named(attempt, editable), this.files, this.deps.log, async (target, mark) => {
+          if (!reserved.includes(target)) reserved.push(target);
+          const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
+          await this.journal((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);
+        }, () => run.cancelled, this.deps.language(), true);
+        this.deps.log(`editing: recovered ${partial} as ${published} (${bytes} bytes)`);
+        settled = [...reserved];
+        if (!(await this.files.exists(part))) settled.push(part);
+      } catch (cause) {
+        // Cancelled while publishing is a cancel too; one the edit view caused says so.
+        failure = run.stopped ? new RecoveryRefused(run.stopped)
+          : (cause as NodeJS.ErrnoException).code === "ENOLINKS"
+            ? new RecoveryRefused(translate("Recovery is not available on this disk, which cannot take the copy without risk to other files. The partial recording is kept as it is.", this.deps.language()))
+          : run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED" ? new ExportFailure("cancelled", String(cause)) : cause;
+        this.deps.log(`editing: the recovery of ${partial} ${run.cancelled ? "was cancelled" : `failed: ${String(cause)}`}`);
+        settled = await this.leftBehind([part], reserved);
+      }
+      await this.journal((entries) => entries.filter((entry) => !settled.includes(entryPath(entry)))).catch((cause: unknown) => this.deps.log(`editing: the export journal could not be written: ${String(cause)}`));
+      if (this.recoveryRun === run) this.recoveryRun = undefined;
+      if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
+      this.deps.changed();
+    })();
+    run.promise = done;
+    await done;
+    if (published === undefined || !staged) throw failure instanceof Error ? failure : new Error(String(failure));
+    this.deps.published(published);
+    return { file: published, mark: staged };
   }
 
   private lastExport: string | undefined;
@@ -908,16 +1027,27 @@ export class Editing {
     this.deps.changed();
   }
 
-  /** A recording or a Live preview is starting: it wins, and a running export is cancelled. */
-  yieldToCapture(): void {
-    this.cancelRunning("a recording or Live preview started");
+  private cancelRecovery(why: string, shown?: string): void {
+    const run = this.recoveryRun;
+    if (!run || run.cancelled) return;
+    run.cancelled = true;
+    if (shown) run.stopped = shown;
+    this.deps.log(`editing: cancelling the recovery (${why})`);
+    if (run.started) this.deps.runner.cancel();
   }
 
-  /** Quit: cancels a running export and waits for it to end (the worker's cancel bound), then ends the worker. */
+  /** A recording or a Live preview is starting: it wins, and a running export or recovery is cancelled. */
+  yieldToCapture(): void {
+    this.cancelRunning("a recording or Live preview started");
+    this.cancelRecovery("a recording or Live preview started");
+  }
+
+  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the worker. */
   async shutdown(): Promise<void> {
-    const run = this.exportRun;
+    const run = this.exportRun ?? this.recoveryRun;
     if (run) {
       this.cancelRunning("quitting");
+      this.cancelRecovery("quitting");
       // The worker ends within its own bound; a publication held up by a slow volume is not waited for longer than
       // this: its temporary file stays journalled, and the next launch removes it.
       let timer: ReturnType<typeof setTimeout> | undefined;

@@ -66,10 +66,11 @@ const EXTRACT_TRACKS: readonly ExtractTrack[] = ["camera", "sound1", "sound2"];
 
 /**
  * A track copied as it is into a file of its own (plan 100): the screen, the camera, the sound players play (`sound0`)
- * or a disabled sound track by its place.
+ * or a disabled sound track by its place. `whole`, alone, is every track in its place with the recording's description:
+ * a recording cut short, recovered as a plain file, editable as it was.
  */
-export type CopyTrack = "screen" | "camera" | "sound0" | "sound1" | "sound2";
-const COPY_TRACKS: readonly CopyTrack[] = ["screen", "camera", "sound0", "sound1", "sound2"];
+export type CopyTrack = "screen" | "camera" | "sound0" | "sound1" | "sound2" | "whole";
+const COPY_TRACKS: readonly CopyTrack[] = ["screen", "camera", "sound0", "sound1", "sound2", "whole"];
 
 /** Tracks copied into one file (plan 100); `output` must not exist. */
 export interface CopyTracksRequest {
@@ -124,7 +125,7 @@ export type ExportHostMessage =
   | { type: "exported"; id: number; result: ExportResult }
   | { type: "failed"; id: number; code: ExportFailureCode; detail: string }
   | { type: "copied"; id: number; bytes: number }
-  | { type: "extracted"; id: number; bytes: number };
+  | { type: "extracted"; id: number; bytes: number; /** A recovery's copy only: whether it is an editable recording. */ editable?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -157,7 +158,8 @@ export function isExportHostMessage(value: unknown): value is ExportHostMessage 
         && isCount(result["reencodedFrames"]) && isCount(result["reencodedPackets"]);
     }
     case "failed": return isCount(value["id"]) && isExportFailureCode(value["code"]) && typeof value["detail"] === "string";
-    case "copied": case "extracted": return isCount(value["id"]) && isTime(value["bytes"]);
+    case "copied": return isCount(value["id"]) && isTime(value["bytes"]);
+    case "extracted": return isCount(value["id"]) && isTime(value["bytes"]) && (value["editable"] === undefined || typeof value["editable"] === "boolean");
     default: return false;
   }
 }
@@ -182,6 +184,7 @@ export function isExportMainMessage(value: unknown): value is ExportMainMessage 
     case "tracks": return isCount(value["id"]) && isRecord(request) && typeof request["source"] === "string" && typeof request["output"] === "string"
       && Array.isArray(request["tracks"]) && request["tracks"].length > 0 && request["tracks"].length <= 5
       && request["tracks"].every((track) => (COPY_TRACKS as readonly unknown[]).includes(track))
+      && (!request["tracks"].includes("whole") || request["tracks"].length === 1)
       && (request["background"] === undefined || request["background"] === true);
     default: return false;
   }
