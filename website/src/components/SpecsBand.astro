@@ -36,36 +36,33 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     padding-block: var(--section-y);
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 2.5rem;
   }
   .section-title {
-    margin-bottom: calc(var(--section-head-gap) - 2rem);
+    margin-bottom: -0.5rem;
     font-size: clamp(1.6rem, 3vw, 2.2rem);
     line-height: 1.15;
   }
+  /* The values sit on the features' own four columns, in one quiet panel, so
+     the section reads as one block: what it does above, what it makes below. */
   .cells {
     list-style: none;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    overflow: hidden;
+    column-gap: 2rem;
+    padding: 1.1rem 0;
+    border-block: 1px solid var(--border);
   }
   .cell {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.4rem;
-    padding: 1.15rem 1rem;
-    border-right: 1px solid var(--border-strong);
+    gap: 0.35rem;
     min-width: 0;
-  }
-  .cell:last-child {
-    border-right: 0;
   }
   .cell-icon {
     flex-shrink: 0;
-    color: var(--fg);
+    color: var(--fg-dim);
   }
   .cell-label {
     display: inline-flex;
@@ -85,8 +82,7 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     display: flex;
     flex-wrap: wrap;
     gap: 0.6rem 1.75rem;
-    padding-top: 1.5rem;
-    border-top: 1px dashed var(--border-strong);
+    margin-top: -1rem;
     font-size: 0.85rem;
     color: var(--fg-muted);
   }
@@ -98,12 +94,7 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   @media (max-width: 900px) {
     .cells {
       grid-template-columns: 1fr 1fr;
-    }
-    .cell:nth-child(2n) {
-      border-right: 0;
-    }
-    .cell:nth-child(-n + 2) {
-      border-bottom: 1px solid var(--border-strong);
+      row-gap: 1.1rem;
     }
   }
   @media (max-width: 640px) {

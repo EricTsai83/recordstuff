@@ -139,9 +139,23 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 <style>
   .help-topics { margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
-  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding: 0; margin: 0; list-style: none; }
+  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }
-  .help-topics a { display: inline-flex; padding: 0.4rem 0; }
+  /* Topics as chips rather than a row of underlines: one tap target each, read as navigation, not prose. */
+  .help-topics a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.25rem;
+    padding: 0 0.9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--fg);
+    font-size: 0.88rem;
+    text-decoration: none;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {
     overflow-x: auto;
     margin: 1rem 0 1.5rem;

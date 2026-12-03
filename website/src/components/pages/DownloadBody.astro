@@ -85,7 +85,7 @@ const windows = release.windows;
 </TextPage>
 
 <style>
-  .download-help { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; font-size: 0.9rem; }
+  .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
   .verification { border-block: 1px solid var(--border); }
   .verification summary { cursor: pointer; padding: 1rem 0; font-size: 1.1rem; font-weight: 500; }
@@ -104,6 +104,20 @@ const windows = release.windows;
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
+  }
+  /* The download itself is the page's focus: one panel holding the button, its
+     file details, the help links and the fine print, set apart from the
+     verification and older-versions sections below. */
+  .platform-section[data-only] {
+    gap: 1.25rem;
+    padding: 1.75rem 1.75rem 1.6rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: radial-gradient(130% 140% at 0% 0%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012) 55%);
+  }
+  .platform-section[data-only] .platform-fine {
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--border);
   }
   .platform-header {
     display: flex;
@@ -144,5 +158,7 @@ const windows = release.windows;
   @media (max-width: 640px) {
     .platforms { gap: 2.75rem; }
     .platform-section { gap: 1.25rem; }
+    .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
+    .download-action .btn { width: 100%; }
   }
 </style>

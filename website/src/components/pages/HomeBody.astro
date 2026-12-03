@@ -2,6 +2,7 @@
 import Section from "../Section.astro";
 import SpecsBand from "../SpecsBand.astro";
 import InstallFlow from "../InstallFlow.astro";
+import ClosingCall from "../ClosingCall.astro";
 ---
 
 <slot />
@@ -9,19 +10,18 @@ import InstallFlow from "../InstallFlow.astro";
 <Section id="get" title="Ready in five steps">
   <InstallFlow />
 </Section>
+<ClosingCall />
 
 <style>
-  /* Match the installation diagram's visible content: its first icon starts
-     36px inside the desktop art band, and 14px inside the mobile band. */
-  :global(.specs) {
-    --section-head-gap: calc(2rem + 36px);
+  /* The installation diagram's art band opens with 36px of air above its icons
+     (14px when it stacks on a phone); take that out of the heading's gap, so
+     both home sections sit the same distance under their titles. */
+  :global(#get) {
+    --section-head-gap: calc(2rem - 20px);
   }
   @media (max-width: 900px) {
-    :global(.specs) {
-      --section-head-gap: calc(2rem + 14px);
+    :global(#get) {
+      --section-head-gap: calc(2rem - 4px);
     }
-  }
-  :global(#get) {
-    padding-bottom: calc(var(--section-y) * 1.6);
   }
 </style>

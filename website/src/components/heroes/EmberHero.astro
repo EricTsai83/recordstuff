@@ -19,6 +19,7 @@ const chapters = [
   <div class="container hero-inner">
     <div class="hero-heading">
     <h1 class="hero-title display">{hero.title.split(". ").map((phrase, index, phrases) => <><span>{phrase}{index < phrases.length - 1 ? "." : ""}</span>{index < phrases.length - 1 ? " " : ""}</>)}</h1>
+    <p class="hero-lede">{hero.lede}</p>
     </div>
     <div class="hero-actions">
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
@@ -86,7 +87,7 @@ const chapters = [
    */
   .hero {
     position: relative;
-    padding: var(--section-y) 0 calc(var(--section-y) * 0.65);
+    padding: calc(var(--section-y) * 1.1) 0 calc(var(--section-y) * 0.35);
   }
   .hero-inner {
     position: relative;
@@ -96,9 +97,16 @@ const chapters = [
     text-align: center;
     gap: 2rem;
   }
-  .hero-heading { display: grid; justify-items: center; gap: 1rem; }
+  .hero-heading { display: grid; justify-items: center; gap: 1.35rem; }
+  .hero-lede {
+    max-width: 38rem;
+    color: var(--fg-muted);
+    font-size: clamp(1rem, 1.6vw, 1.15rem);
+    line-height: 1.55;
+    text-wrap: balance;
+  }
   .hero-title {
-    font-size: clamp(2.4rem, 5.6vw, 4.6rem);
+    font-size: clamp(2.5rem, 6.4vw, 5.2rem);
     max-width: 24ch;
     text-wrap: balance;
   }

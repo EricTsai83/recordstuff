@@ -1,0 +1,45 @@
+---
+/**
+ * The page's last word: what it costs and where to get it. It links to
+ * /download rather than to a file, so the platform is chosen there (with the
+ * Windows boundary beside it), not guessed a second time here.
+ */
+---
+
+<section class="closing container" aria-labelledby="closing-title" data-reveal>
+  <div class="closing-panel">
+    <svg class="closing-mark" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle cx="16" cy="16" r="12.5" fill="none" stroke="var(--fg)" stroke-width="2.4" /><circle cx="16" cy="16" r="6" fill="var(--rec)" /></svg>
+    <h2 id="closing-title" class="closing-title display">Free. Open source. No account.</h2>
+    <p class="closing-copy">MIT licensed. Recordings, settings and logs stay on your computer.</p>
+    <a class="btn btn-primary btn-lg" href="/download">Download RecordStuff</a>
+  </div>
+</section>
+
+<style>
+  .closing {
+    padding-block: var(--section-y) calc(var(--section-y) * 1.4);
+  }
+  .closing-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.1rem;
+    padding: clamp(2.5rem, 6vw, 4.5rem) 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.01) 60%);
+    text-align: center;
+  }
+  .closing-mark { margin-bottom: 0.4rem; }
+  .closing-title {
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .closing-copy {
+    max-width: 36ch;
+    color: var(--fg-muted);
+    text-wrap: balance;
+  }
+  .closing .btn { margin-top: 0.6rem; }
+</style>

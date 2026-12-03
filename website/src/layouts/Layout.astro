@@ -101,8 +101,10 @@ const favicon =
             <span class="nav-brand-name">{SITE_NAME}</span>
           </a>
           <div class="nav-right">
-            {nav.map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
+            {nav.filter((item) => item.href !== "/download").map((item) => <a class="nav-link" href={item.href} aria-current={currentPath === item.href ? "page" : undefined}>{item.label}</a>)}
             <a class="nav-link" href={links.repository} target="_blank" rel="noopener noreferrer" aria-label={`${SITE_NAME} on GitHub`}>GitHub</a>
+            <!-- The one call to action in the bar: the download page, where the platform is chosen. -->
+            <a class="nav-cta" href="/download" aria-current={currentPath === "/download" ? "page" : undefined}>Download</a>
           </div>
           <details class="mobile-nav">
             <summary><span class="menu-label">Menu</span><span class="close-label">Close</span></summary>
@@ -260,6 +262,19 @@ const favicon =
   .nav-link[aria-current="page"] {
     color: var(--fg);
   }
+  .nav-cta {
+    display: inline-flex;
+    align-items: center;
+    height: 2rem;
+    padding: 0 0.9rem;
+    border-radius: 999px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: background 0.2s ease;
+  }
+  .nav-cta:hover { background: #fff; }
   .footer {
     border-top: 1px solid var(--border);
     padding: 1rem 0;
