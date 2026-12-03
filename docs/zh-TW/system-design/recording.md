@@ -8,6 +8,8 @@ RecordStuff 只有一條錄影路徑：plan 076 的原生引擎。每次嘗試�
 
 ## 狀態與操作
 
+狀態分兩層。`RecordingState`（[state.ts](../../../src/shared/state.ts)）是 tray、快捷鍵與設定頁讀取的狀態；它由 Recorder 擁有，並從 session 更細的階段推得（見[Session 階段](#session-階段)）。
+
 ```mermaid
 stateDiagram-v2
     [*] --> idle
@@ -17,9 +19,9 @@ stateDiagram-v2
     starting --> countdown: prepared（開啟倒數）
     starting --> recording: prepared、record、started（關閉倒數）
     countdown --> recording: record、started
-    countdown --> idle: cancelled（toggle／選單／退出／睡眠）
-    starting --> idle: cancelled（1 秒後的 toggle／選單／退出／睡眠）
-    recording --> stopping: stop / 退出
+    countdown --> idle: cancelled（toggle／選單／退出／睡眠／視窗不可用）
+    starting --> idle: cancelled（1 秒後的 toggle／選單／退出／睡眠／視窗不可用）
+    recording --> stopping: stop（toggle／退出／睡眠／錄的視窗關閉／磁碟空間不足）
     stopping --> idle: stopped（存檔在背景繼續）
     starting --> idle: failed
     countdown --> idle: failed
@@ -27,7 +29,42 @@ stateDiagram-v2
     stopping --> idle: failed
 ```
 
-`needsPermission` 帶 `needsRelaunch`；`idle` 可帶 `outputDirUnavailable`。`countdown` 帶 `remaining`，為整數秒且至少為 1；`record` 等待 `started` 期間維持 1。最新權限狀態不是 granted 時，session 結束（stopped 或 failed）會進入 needsPermission 而不是 idle（見[螢幕權限](desktop.md#螢幕權限)）；`recording` 帶 ISO `startedAt`。錯誤是 `failed` 事件，沒有持久的 `failed` 狀態；取消既不是失敗也不是狀態。缺權限時點圖示只發 `permissionRequested`；stopping 期間與 starting 的第一秒內點擊無作用，並寫入 log。倒數期間，以及 start 已持續一秒後，點擊或按快捷鍵會取消（見[倒數](#倒數)）。Recorder 內部的階段比狀態更細：`opening`（資料夾與檔案）、`preparing`（等待 `prepared`）、`previewing`（即時預覽已準備好的 session，不寫入地保留著，狀態維持 idle；plan 075 的 D20，見[相機](#相機)）、`countdown`、`arming`（已送 `record`，等待 `started`）、`recording` 與 `stopping`。
+`needsPermission` 帶 `needsRelaunch`；`idle` 可帶 `outputDirUnavailable`。`countdown` 帶 `remaining`，為整數秒且至少為 1；`record` 等待 `started` 期間維持 1。最新權限狀態不是 granted 時，session 結束（stopped、failed 或取消）會進入 needsPermission 而不是 idle（見[螢幕權限](desktop.md#螢幕權限)）；idle 時權限被收回會立刻進入 needsPermission，session 進行中被收回則等到它結束。`recording` 帶 ISO `startedAt`。錯誤是 `failed` 事件，沒有持久的 `failed` 狀態；取消既不是失敗也不是狀態。缺權限時點圖示只發 `permissionRequested`；stopping 期間與 starting 的第一秒內點擊無作用，並寫入 log。倒數期間，以及 start 已持續一秒後，點擊或按快捷鍵會取消（見[倒數](#倒數)）。
+
+### Session 階段
+
+每次嘗試是一個 session，Recorder 同時最多只有一個。它的階段為 `opening`（資料夾與檔案）、`preparing`（等待 `prepared`）、`previewing`（即時預覽已準備好的 session，不寫入地保留著；plan 075 的 D20，見[相機](#相機)）、`countdown`、`arming`（已送 `record`，等待 `started`）、`recording` 與 `stopping`。收到 `stopped` 後 session 即釋放，由 finalizer 在背景存檔（見[終止責任與正常退出](#終止責任與正常退出)），因此存檔期間下一個 session 就可以開始。
+
+```mermaid
+stateDiagram-v2
+    state "沒有 session" as none
+    [*] --> none
+    none --> opening: 開始，或錄影工作室開啟即時預覽
+    opening --> preparing: 資料夾可寫、暫存檔已保留
+    preparing --> previewing: prepared（即時預覽）
+    preparing --> countdown: prepared（開啟倒數）
+    preparing --> arming: prepared、送出 record（關閉倒數）
+    previewing --> countdown: 開始接手預覽（開啟倒數）
+    previewing --> arming: 開始接手預覽、送出 record（關閉倒數）
+    countdown --> arming: 滿 N 秒且倒數浮層已關、送出 record
+    arming --> recording: started
+    recording --> stopping: stop
+    stopping --> none: stopped（存檔在背景繼續）
+```
+
+每個階段也都可能以取消或失敗結束，圖中省略；兩者都會釋放 session，並如上所述落定狀態。送出 `record` 之前還沒有擷取到任何內容，所以這時結束一律是取消或開始失敗，不留檔；送出 `record` 之後結束，則是會存檔的停止，或保留部分檔案的失敗。
+
+| 階段 | 對外狀態 | 以取消結束（不留檔、不記失敗、不通知） | 以失敗結束 |
+| --- | --- | --- | --- |
+| opening | starting；即時預覽時為 idle | 選單的取消錄影、超過 1 秒寬限後的 toggle、退出；睡眠會標記此次嘗試（`cancelOnPrepared`），之後任何結束都算作這次取消 | output_open_failed、disk_full、開啟資料夾的期限 |
+| preparing | 同 opening | 同 opening；視窗不可用 | 所有開始錯誤都是 capture_start_failed（權限、螢幕、麥克風、相機、host 失聯），以及擷取請求期限 |
+| previewing | idle | 離開或隱藏錄影工作室、變更其設定、權限被收回、睡眠、退出、對另一個來源按開始；預覽本身的失敗也以這種方式結束，由錄影工作室說明原因 | 無 |
+| countdown | countdown | toggle、選單的取消錄影、退出、睡眠、視窗不可用 | capture_start_failed（螢幕被移除、host 失聯） |
+| arming | 關閉倒數時為 starting，倒數後為 countdown（1） | 只有視窗不可用；toggle、選單的取消錄影、退出或睡眠會變成 stop-on-start，擷取一開始就停止並存檔 | capture_start_failed（期限內沒有 `started`、`record` 被拒） |
+| recording | recording | 無：toggle、過時選單的取消錄影、退出、睡眠、錄的視窗關閉與磁碟空間不足都會停止並存檔 | capture_failed、output_write_failed、disk_full、螢幕被移除、host 失聯；保留部分檔案 |
+| stopping | stopping | 無：按下一律忽略 | stop_timeout，或在 `stopped` 之前到達的失敗 |
+
+設計在這些階段間維持五條規則：取消不留檔、不回報任何東西，而且只會結束尚未擷取的嘗試；狀態為 idle 時，仍在執行的擷取都已被要求停止（過時 session 遲到的 `prepared` 或 `started` 會再被停止一次）；送出 `record` 後的取消，最後一定是擷取已停止、結果為存檔或失敗，不會讓擷取繼續跑；睡眠或退出一定會結束進行中的 session；背景存檔不論下一個 session 怎麼樣，最後都會存成。以 TLA+ 模型描述這些階段與 host 的回覆（任意順序、也包括過時 session 的回覆）檢查後，找不到違反這些規則的路徑（2026-12-04，兩個 session，8,450 個狀態）；模型沒有放進 repository，因為沒有任何檢查會拿它對照程式碼。
 
 ## 開始流程
 

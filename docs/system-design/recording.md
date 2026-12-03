@@ -8,6 +8,8 @@ RecordStuff records through one path, the native engine of plan 076. For each at
 
 ## State and user actions
 
+The state has two layers. `RecordingState` ([state.ts](../../src/shared/state.ts)) is what the tray, the shortcut and Settings read; the Recorder owns it and derives it from its session's phase ([session phases](#session-phases)), which is finer.
+
 ```mermaid
 stateDiagram-v2
     [*] --> idle
@@ -17,9 +19,9 @@ stateDiagram-v2
     starting --> countdown: prepared (countdown on)
     starting --> recording: prepared, record, started (Off)
     countdown --> recording: record, started
-    countdown --> idle: cancelled (toggle / menu / quit / sleep)
-    starting --> idle: cancelled (toggle after 1 s / menu / quit / sleep)
-    recording --> stopping: stop / quit
+    countdown --> idle: cancelled (toggle / menu / quit / sleep / window unavailable)
+    starting --> idle: cancelled (toggle after 1 s / menu / quit / sleep / window unavailable)
+    recording --> stopping: stop (toggle / quit / sleep / recorded window closed / low disk space)
     stopping --> idle: stopped (the save continues in the background)
     starting --> idle: failed
     countdown --> idle: failed
@@ -27,7 +29,42 @@ stateDiagram-v2
     stopping --> idle: failed
 ```
 
-NeedsPermission carries needsRelaunch. Idle may carry outputDirUnavailable. Countdown carries `remaining`, whole seconds, at least 1 and kept at 1 while `record` waits for `started`. A session's end (stopped or failed) settles into needsPermission instead of idle when the latest permission status is not granted ([screen permission](desktop.md#screen-permission)). Recording carries an ISO startedAt. Failure is an event, not a persistent failed state; a cancel is neither a failure nor a state. Clicking without permission emits permissionRequested; clicks during stopping, and during the first second of starting, are ignored and logged. During the countdown, and once a start has lasted a second, a click or the shortcut cancels (see [countdown](#countdown)). The Recorder's internal phases are finer than the state: `opening` (folder and file), `preparing` (until `prepared`), `previewing` (a Live preview's prepared session held without writing while the state stays idle, plan 075's D20; see [camera](#camera)), `countdown`, `arming` (`record` sent, waiting for `started`), `recording` and `stopping`.
+NeedsPermission carries needsRelaunch. Idle may carry outputDirUnavailable. Countdown carries `remaining`, whole seconds, at least 1 and kept at 1 while `record` waits for `started`. A session's end (stopped, failed or cancelled) settles into needsPermission instead of idle when the latest permission status is not granted ([screen permission](desktop.md#screen-permission)); a permission withdrawn while idle moves there at once, and one withdrawn during a session waits for its end. Recording carries an ISO startedAt. Failure is an event, not a persistent failed state; a cancel is neither a failure nor a state. Clicking without permission emits permissionRequested; clicks during stopping, and during the first second of starting, are ignored and logged. During the countdown, and once a start has lasted a second, a click or the shortcut cancels (see [countdown](#countdown)).
+
+### Session phases
+
+Each attempt is one session, and the Recorder holds at most one. Its phase is `opening` (folder and file), `preparing` (until `prepared`), `previewing` (a Live preview's prepared session held without writing, plan 075's D20; see [camera](#camera)), `countdown`, `arming` (`record` sent, waiting for `started`), `recording` and `stopping`. Once `stopped` arrives the session is released and its finalizer saves the file in the background ([terminal ownership](#terminal-ownership-and-normal-exit)), so the next session may start while it saves.
+
+```mermaid
+stateDiagram-v2
+    state "no session" as none
+    [*] --> none
+    none --> opening: Start, or the Studio opens a Live preview
+    opening --> preparing: folder writable, temporary file reserved
+    preparing --> previewing: prepared (Live preview)
+    preparing --> countdown: prepared (countdown on)
+    preparing --> arming: prepared, record sent (Off)
+    previewing --> countdown: Start takes the preview (countdown on)
+    previewing --> arming: Start takes the preview, record sent (Off)
+    countdown --> arming: N seconds passed and the overlay gone, record sent
+    arming --> recording: started
+    recording --> stopping: stop
+    stopping --> none: stopped (the save continues in the background)
+```
+
+Every phase can also end in a cancel or a failure, which the chart leaves out; both release the session and settle the state as above. Before `record` nothing has been captured, so an end there is a cancel or a start failure, and no file is kept; once `record` is sent, an end is a stop that saves, or a failure that keeps the partial.
+
+| Phase | The state reads | Ends as a cancel (no file, failure entry or notification) | Ends as a failure |
+| --- | --- | --- | --- |
+| opening | starting; idle for a Live preview | Cancel recording, a toggle after the 1 s grace, quit; sleep marks the attempt (`cancelOnPrepared`) so whatever ends it next is that cancel | output_open_failed, disk_full, the opening deadline |
+| preparing | as opening | as opening; the window unavailable | capture_start_failed for every start error (permission, display, microphone, camera, a lost host), the capture-request deadline |
+| previewing | idle | the Studio left or hidden, its settings changed, permission withdrawn, sleep, quit, Start for another source; the preview's own failures end it this way too, and the Studio says why | none |
+| countdown | countdown | a toggle, Cancel recording, quit, sleep, the window unavailable | capture_start_failed (display removed, host lost) |
+| arming | starting with the countdown Off, countdown (1) after it | only the window unavailable; a toggle, Cancel recording, quit or sleep becomes stop-on-start, so capture stops and saves as soon as it starts | capture_start_failed (no `started` before the deadline, `record` refused) |
+| recording | recording | none: a toggle, a stale menu's Cancel recording, quit, sleep, the recorded window closing and low disk space each stop and save | capture_failed, output_write_failed, disk_full, display removed, a lost host; the partial is kept |
+| stopping | stopping | none: presses are ignored | stop_timeout, or a failure that arrives before `stopped` |
+
+The design keeps five rules across these phases. A cancel keeps no file, reports nothing, and only ever ends an attempt before capture. While the state is idle, any capture still running has been told to stop (a stale session's late `prepared` or `started` is stopped again). A cancel after `record` ends in a stopped capture and a saved or failed outcome, never a running one. Sleep or quit always ends the session in progress. A save in the background ends saved whatever the next session does. A TLA+ model of these phases and the host's replies, arriving in any order and from stale sessions, found no path that breaks them (2026-12-04, two sessions, 8,450 states); the model is not kept in the repository, since nothing checks it against the code.
 
 ## Start
 
