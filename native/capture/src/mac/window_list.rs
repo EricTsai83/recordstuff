@@ -19,10 +19,14 @@ pub fn list() -> Vec<ListedWindow> {
     pick(candidates(), app)
 }
 
-/// Whether window `id` still exists, on screen or not (minimized, hidden or on another Space): the source a person chose
-/// is followed while it does (2026-12-03, the maintainer's decision), as the recording's own watch follows it.
+/// Whether window `id` is still open: the source a person chose is followed while it is (2026-12-03, the maintainer's
+/// decision on issue #53). A window on screen or on another Space is; a minimized one or one whose app is hidden is, as
+/// long as the window server keeps it. Some apps only order a window out when it is closed and keep it a while (TextEdit,
+/// 2026-12-03): one neither on screen nor among its app's Accessibility windows is closed, which only RecordStuff
+/// allowed to use Accessibility can tell; without it, such a window counts as open until its app lets it go.
 pub fn exists(id: u64) -> bool {
-    u32::try_from(id).is_ok_and(super::window_watch::window_exists)
+    let Ok(id) = u32::try_from(id) else { return false };
+    super::window_watch::window_exists(id) && (super::window_watch::window_on_screen(id) || super::raise::among_app_windows(id) != Some(false))
 }
 
 fn candidates() -> Vec<Candidate> {

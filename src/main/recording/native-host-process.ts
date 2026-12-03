@@ -82,7 +82,7 @@ interface NativeCapture {
    * made its app's main window and raised through Accessibility (2026-12-02), true when it was found and raised.
    */
   raiseWindow?(windowId: number): Promise<boolean>;
-  /** Whether the window still exists, on screen or not (2026-12-03); asked while main follows a chosen window. */
+  /** Whether the window is still open, on screen or not (2026-12-03); asked while main follows a chosen window. */
   windowExists?(windowId: number): boolean;
   /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
   windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
@@ -556,7 +556,8 @@ export class NativeHost {
 
   /**
    * Follows a chosen window between recordings (2026-12-03, the maintainer's decision): asks once a second whether it
-   * still exists, as a recording's own watch does (mac/window_watch.rs), and tells main once after two misses in a row,
+   * is still open (the engine's `windowExists`: on macOS, closed also when its app only ordered it out, told by
+   * Accessibility, mac/window_list.rs), and tells main once after two misses in a row,
    * since one could be a list asked mid-change. A newer request replaces the window followed; main ends the process to
    * stop. An engine that cannot tell never answers, so the window stays chosen.
    */

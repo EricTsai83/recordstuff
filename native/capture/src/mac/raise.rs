@@ -61,22 +61,7 @@ pub fn raise(window_id: u64) -> Result<bool, CaptureError> {
     let gone = || CaptureError::new(WINDOW_UNAVAILABLE, format!("window {window_id} is not available (closed?)"));
     let number = u32::try_from(window_id).map_err(|_| gone())?;
     let pid = owner(number).ok_or_else(gone)?;
-    let Some(app) = NonNull::new(unsafe { AXUIElementCreateApplication(pid) }).map(|raw| unsafe { CFRetained::from_raw(raw) }) else {
-        return Ok(false);
-    };
-    unsafe { AXUIElementSetMessagingTimeout(&app, TIMEOUT_SECONDS) };
-    let Some(windows) = copy(&app, "AXWindows").and_then(|value| value.downcast::<CFArray>().ok()) else {
-        return Ok(false);
-    };
-    let windows = unsafe { windows.cast_unchecked::<CFType>() };
-    let Some(window) = windows.iter().find(|window| {
-        // A timeout set on an element covers that element only (review pass 1): each window gets its own before it is
-        // asked anything, so an app that stops answering after listing them holds this no longer than the app did.
-        unsafe { AXUIElementSetMessagingTimeout(window, TIMEOUT_SECONDS) };
-        let mut found = 0u32;
-        let status = unsafe { _AXUIElementGetWindow(window, &mut found) };
-        status == AX_SUCCESS && found == number
-    }) else {
+    let Some((app, Some(window))) = app_window(pid, number) else {
         return Ok(false);
     };
     let yes: &CFType = CFBoolean::new(true);
@@ -85,6 +70,37 @@ pub fn raise(window_id: u64) -> Result<bool, CaptureError> {
         AXUIElementSetAttributeValue(&window, &CFString::from_static_str("AXMain"), yes);
         Ok(AXUIElementPerformAction(&window, &CFString::from_static_str("AXRaise")) == AX_SUCCESS)
     }
+}
+
+/// Whether window `number` is among its app's Accessibility windows (2026-12-03, the desktop round of issue #53): a
+/// minimized window and one whose app is hidden are, though neither is on screen; a window its app only ordered out when
+/// it was closed is not, though the window server keeps it until the app lets it go (TextEdit: from under a minute to
+/// several, 2026-12-03, macOS 26). None when RecordStuff may not use Accessibility, the window has no owner, or its app
+/// does not answer in time: nothing is known then.
+pub fn among_app_windows(number: u32) -> Option<bool> {
+    if !allowed() {
+        return None;
+    }
+    let (_, window) = app_window(owner(number)?, number)?;
+    Some(window.is_some())
+}
+
+/// The app's Accessibility element and its window numbered `number`, if it is among the app's; none when the app does
+/// not answer in time.
+fn app_window(pid: i32, number: u32) -> Option<(CFRetained<CFType>, Option<CFRetained<CFType>>)> {
+    let app = NonNull::new(unsafe { AXUIElementCreateApplication(pid) }).map(|raw| unsafe { CFRetained::from_raw(raw) })?;
+    unsafe { AXUIElementSetMessagingTimeout(&app, TIMEOUT_SECONDS) };
+    let windows = copy(&app, "AXWindows").and_then(|value| value.downcast::<CFArray>().ok())?;
+    let windows = unsafe { windows.cast_unchecked::<CFType>() };
+    let window = windows.iter().find(|window| {
+        // A timeout set on an element covers that element only (review pass 1): each window gets its own before it is
+        // asked anything, so an app that stops answering after listing them holds this no longer than the app did.
+        unsafe { AXUIElementSetMessagingTimeout(window, TIMEOUT_SECONDS) };
+        let mut found = 0u32;
+        let status = unsafe { _AXUIElementGetWindow(window, &mut found) };
+        status == AX_SUCCESS && found == number
+    });
+    Some((app, window))
 }
 
 /// The process that owns the window, from the window server.
