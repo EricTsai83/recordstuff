@@ -95,8 +95,9 @@ const windows = release.windows;
   .verification summary { position: relative; cursor: pointer; padding: 1rem 1.6rem 1rem 0; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.01em; list-style: none; }
   .verification summary::-webkit-details-marker { display: none; }
   /* A line chevron like the nav's, not the browser's filled triangle. */
-  .verification summary::before { content: ""; position: absolute; right: 0.3rem; top: 1.95rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.2s ease; }
-  .verification[open] summary::before { transform: rotate(45deg); }
+  .verification summary::before { content: ""; position: absolute; right: 0.3rem; top: 1.75rem; width: 0.45rem; height: 0.45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.2s ease; }
+  /* Down while closed (it opens in place), up once open. */
+  .verification[open] summary::before { transform: translateY(0.2rem) rotate(225deg); }
   .verification summary span { display: block; font-size: 0.85rem; font-weight: 400; margin-top: 0.35rem; }
   .verification-content { padding: 1rem 0 1.5rem; }
   .head-meta {
@@ -140,7 +141,7 @@ const windows = release.windows;
   @media (max-width: 640px) { section:has(> .platform-header #older-title) { margin-top: -2.75rem; } }
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
-  section:has(> .platform-header #older-title) { gap: 0.4rem; padding-bottom: 1rem; }
+  section:has(> .platform-header #older-title) { gap: 0.4rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
   section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
   section:has(> .platform-header #older-title) .platform-name { font-size: 1.35rem; }
   .platform-name {

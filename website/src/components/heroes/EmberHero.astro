@@ -11,7 +11,7 @@ import { release } from "../../lib/release";
 const windows = release.windows;
 const chapters = [
   { title: "Record", copy: "Click the menu bar icon and start recording.", panel: "record-demo" },
-  { title: "Trim", copy: "Remove a section, then save an edited copy.", panel: "edit-demo" },
+  { title: "Trim", copy: "Select a section, choose Remove, then Save a copy.", panel: "edit-demo" },
 ];
 ---
 
@@ -130,7 +130,7 @@ const chapters = [
   /* The other platform is a real choice, not metadata: underlined at rest like the download page's secondary links. */
   /* The Windows boundary, read before the Windows button (which it describes), in the site's one warning colour. */
   .hero-warn { margin-bottom: -0.3rem; font-size: 0.85rem; }
-  .hero-warn a { color: var(--warn); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--warn) 45%, transparent); text-underline-offset: 3px; }
+  .hero-warn a { color: var(--warn); text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--warn) 55%, transparent); text-underline-offset: 3px; }
   .hero-warn a:hover { text-decoration-color: var(--warn); }
   /* Each item keeps its trailing dot and stays whole, so two links never run together across a line break. */
   .hero-meta > span, .hero-meta a { white-space: nowrap; }
@@ -151,7 +151,8 @@ const chapters = [
   .chapter { min-height: 44px; padding: 0.55rem 0.7rem 0.6rem; border-radius: 10px; background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px var(--border); transition: background 150ms ease, color 150ms ease; }
   .chapter:hover { background: rgba(255, 255, 255, 0.05); }
   .chapter:not([aria-current]) .chapter-title { color: color-mix(in srgb, var(--fg) 82%, var(--bg)); }
-  .chapter[aria-current] { background: rgba(255, 255, 255, 0.065); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .chapter[aria-current] { background: rgba(255, 255, 255, 0.095); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .chapter:not([aria-current]) .chapter-track { background: rgba(245, 245, 244, 0.08); }
   .chapter-track { background: rgba(245, 245, 244, 0.14); }
   .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
   /* A finished chapter's bar dims once the other plays, so only the current one is bright. */
@@ -164,7 +165,7 @@ const chapters = [
      height goes to the walkthrough; one rule at every height, so nothing jumps as the window grows. */
   @media (min-width: 641px) {
     .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .chapter-caption { display: block; margin: -4px 0 8px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
+    .chapter-caption { display: grid; margin: -4px 0 8px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
     .chapter { min-height: 40px; padding-block: 0.45rem; }
     .hero-actions { gap: 0.55rem; }
     .hero-actions .btn-lg { padding-block: 0.62rem; }
@@ -172,11 +173,13 @@ const chapters = [
   }
   @container (max-width: 430px) {
     .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .chapter-caption { display: block; margin: -4px 0 10px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
+    .chapter-caption { display: grid; margin: -4px 0 10px; font-size: 0.78rem; color: var(--fg-muted); text-align: center; }
   }
-  .chapter-caption span { display: none; }
+  /* Both sentences share one grid cell, so the frame under them stays put when one wraps to more lines. */
+  .chapter-caption { grid-template-areas: "caption"; }
+  .chapter-caption span { grid-area: caption; visibility: hidden; }
   .workflow[data-stage="0"] .chapter-caption [data-caption="0"],
-  .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { display: inline; }
+  .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { visibility: visible; }
   .chapter-track { position: relative; height: 2px; margin-bottom: 8px; overflow: hidden; border-radius: 2px; background: var(--border-strong); }
   .chapter-fill { position: absolute; inset: 0; background: var(--fg); transform: scaleX(0); transform-origin: left; }
   .chapter-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
@@ -198,7 +201,8 @@ const chapters = [
   @media (max-width: 640px) {
     /* Visually hidden, not removed: it stays part of each chapter button's name; the caption below shows it. */
     .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .chapter-caption { display: block; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); text-align: center; }
+    .chapter-caption { display: grid; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); text-align: center; }
+    .chapter { padding-block: 0.4rem; }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
     .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.07); }
   }
@@ -245,6 +249,7 @@ const chapters = [
     .hero-lede { font-size: 0.98rem; max-width: 30ch; }
     .workflow { margin-top: 0.4rem; }
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
-    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); font-size: 0.75rem; text-align: center; }
+    /* Above the frame's shadow, in the muted text colour, so it keeps its contrast. */
+    .scene-note { position: relative; z-index: 1; display: block; margin-top: 0.5rem; padding: 0; background: none; color: var(--fg-muted); font-size: 0.75rem; text-align: center; }
   }
 </style>
