@@ -1219,6 +1219,27 @@ test("S147 Turn on preview over the stage while Live preview is off: one button,
   const why = page.locator(".studio-stage").getByText("Preview needs screen recording permission");
   await expect(why, "S147 why, over the stage").toBeVisible();
   await expect(page.locator(".studio-stage-unavailable").getByRole("button"), "S147 nothing there to press").toHaveCount(0);
+  // Inside the picture however small it is: an ultrawide display in a narrow window zoomed in (review S1).
+  await host.evaluate(h => {
+    h.state.cameraContext = { ...h.state.cameraContext!,
+      displays: [{ id: "1", label: "Display", logicalWidth: 3440, logicalHeight: 1440, scaleFactor: 1, internal: false, primary: true, x: 0, y: 0 }] };
+    h.push(h.settingsView(h.state.cameraState!, h.state.cameraContext));
+  });
+  await host.evaluate(h => h.setZoom(1.5));
+  await host.evaluate(h => h.setSize(380, 360));
+  const inside = () => page.evaluate(() => {
+    const note = document.querySelector(".studio-stage-unavailable-note")!.getBoundingClientRect();
+    const picture = document.querySelector(".studio-stage .camera-preview-stage")!.getBoundingClientRect();
+    return note.top >= picture.top - 0.5 && note.bottom <= picture.bottom + 0.5 && note.left >= picture.left - 0.5 && note.right <= picture.right + 0.5;
+  });
+  await expect.poll(inside, { message: "S147 the reason inside a small picture" }).toBe(true);
+  await host.evaluate(h => h.setZoom(1));
+  // Allowed but not yet relaunched: it says so (review S2).
+  await host.evaluate(h => {
+    h.state.cameraState = { type: "needsPermission", needsRelaunch: true };
+    h.push(h.settingsView(h.state.cameraState!, h.state.cameraContext!));
+  });
+  await expect(page.locator(".studio-stage").getByText("Relaunch RecordStuff to preview"), "S147 relaunch, once allowed").toBeVisible();
   await host.evaluate(h => h.setSize(560, 680));
 });
 

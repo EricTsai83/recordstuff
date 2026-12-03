@@ -604,6 +604,7 @@ export const ZH_TW = {
   "Live preview could not start: {reason}": "即時預覽無法開始：{reason}",
   // Over the Studio's stage while Live preview cannot be turned on between recordings (2026-12-03).
   "Preview needs screen recording permission": "需要螢幕錄製權限才能預覽",
+  "Relaunch RecordStuff to preview": "重新啟動 RecordStuff 才能預覽",
   "Preview needs Windows's media components": "Windows 缺少媒體元件，無法預覽",
   // The preview's rate and view (plan 092, D1, D3).
   "Preview rate": "預覽速率",

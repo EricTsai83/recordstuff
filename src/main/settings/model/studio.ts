@@ -256,7 +256,9 @@ function studioLiveGroup(state: RecordingState, ctx: AppContext): Group | undefi
   // Why it cannot be turned on between recordings, said over the stage (2026-12-03, the maintainer's request: the
   // stage looked ready and the switch only faintly greyed, so it seemed it could be pressed).
   const unavailable = between && !enabled
-    ? state.type === "needsPermission" ? t("Preview needs screen recording permission", language)
+    ? state.type === "needsPermission"
+      // Allowed in System Settings, but macOS gives it only to a relaunched RecordStuff (review S2).
+      ? t(state.needsRelaunch ? "Relaunch RecordStuff to preview" : "Preview needs screen recording permission", language)
       : ctx.mediaComponentsMissing ? t("Preview needs Windows's media components", language) : undefined
     : undefined;
   return { ...group("studioLive", t("Live preview", language), enabled, choices), control: "switch",

@@ -453,7 +453,8 @@ describe("the Recording Studio's controls (plan 075, D19)", () => {
       expect(settingsAction(state, context, "studioControls", "start")).toBeUndefined();
       // Live preview cannot be turned on, and the stage says why (2026-12-03).
       const mac = { ...context, camera: { enabled: false, available: true } };
-      expect(group(state, mac, "studioLive")).toMatchObject({ enabled: false, note: "Preview needs screen recording permission", noteKind: "explanation" });
+      expect(group(state, mac, "studioLive")).toMatchObject({ enabled: false, noteKind: "explanation",
+        note: needsRelaunch ? "Relaunch RecordStuff to preview" : "Preview needs screen recording permission" });
     }
   });
   it("say over the stage why Live preview cannot start without Windows's media components, and nothing once it can", () => {

@@ -781,6 +781,9 @@ export function Studio() {
           <Failures groups={[preview]} />
         </section>
       )}
+      {/* Without a stage (its display gone) the reason Live preview's switch points to is said to assistive technology
+          here (review S3). */}
+      {!preview?.cameraPreview && live?.note && <p id="setting-studioLive-note" className="sr-only">{live.note}</p>}
       <Sources phase={controls?.phase} />
       <LiveRow type={type} />
     </div>

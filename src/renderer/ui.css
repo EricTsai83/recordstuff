@@ -1377,6 +1377,18 @@
     height: --spacing(4);
     flex: none;
   }
+  /* A small picture (a narrow window zoomed in, an ultrawide display: review S1) keeps the reason inside it: smaller
+     words closer to the edges, the lock left out, as Turn on preview does below. */
+  @container (max-width: 240px) {
+    .studio-stage-unavailable-note {
+      padding: 0 --spacing(1);
+      font-size: var(--text-2xs);
+      line-height: 1.25;
+    }
+    .studio-stage-unavailable-note svg {
+      display: none;
+    }
+  }
   /* A narrow portrait picture keeps the button inside it: closer to its words, its icon left out. */
   @container (max-width: 200px) {
     .studio-stage-start > button {
