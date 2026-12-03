@@ -11,7 +11,7 @@ import { release } from "../../lib/release";
 const windows = release.windows;
 const chapters = [
   { title: "Record", copy: "Click the menu bar icon and start recording.", panel: "record-demo" },
-  { title: "Trim", copy: "Select a section, choose Remove, then Save a copy.", panel: "edit-demo" },
+  { title: "Trim", copy: "Select a section, choose Remove, then save an edited copy.", panel: "edit-demo" },
 ];
 ---
 
@@ -251,5 +251,10 @@ const chapters = [
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
     /* Above the frame's shadow, in the muted text colour, so it keeps its contrast. */
     .scene-note { position: relative; z-index: 1; display: block; margin-top: 0.5rem; padding: 0; background: none; color: var(--fg-muted); font-size: 0.75rem; text-align: center; }
+  }
+  /* The narrowest phones: the headline on two lines and less space above it, so the walkthrough comes into view sooner. */
+  @media (max-width: 360px) {
+    .hero { padding-top: 2rem; }
+    .hero-title { font-size: 2.15rem; max-width: none; }
   }
 </style>

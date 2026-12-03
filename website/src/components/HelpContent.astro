@@ -62,8 +62,10 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     </ul>
     <H id="settings">Settings</H>
     <p>RecordStuff records one whole screen or one window with system audio, and your microphone if you turn it on, to an H.264/AAC MP4. To change how, open RecordStuff <span class="nowrap">(<span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>,</kbd></span>):</span></p>
+    <!-- On a phone the Recording rows run long; this jumps past them to General (Shortcut, Language, Appearance…). -->
+    <p class="settings-jump"><a href="#settings-general">Jump to General settings ↓</a></p>
     {settingsTabs.map((tab) => (
-      <div class="table-scroll" role="region" aria-label={`${tab} settings`} tabindex="0">
+      <div class="table-scroll" id={`settings-${tab.toLowerCase()}`} role="region" aria-label={`${tab} settings`} tabindex="0">
         <table class="settings-table" role="table">
           <caption>{tab}</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting</th><th role="columnheader">Options</th><th role="columnheader">Default</th></tr></thead>
@@ -93,7 +95,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     <p>Cut out what you don't need. The recording itself is never changed.</p>
     <ul>
       <li><strong>Cut:</strong> in RecordStuff's Recordings, open a recording's menu and choose <em>Edit…</em>. Remove parts at the start, the end or anywhere between.</li>
-      <li><strong>Export:</strong> <em>Export</em> saves what is kept as a new file beside it, such as <code>Talk (edited).mp4</code>. The edit is remembered, so it reopens where you left it.</li>
+      <li><strong>Save a copy:</strong> <em>Save as…</em> saves what is kept as a new video in the recording's folder, or one you choose, such as <code>Talk (edited).mp4</code>. The edit is remembered, so it reopens where you left it.</li>
       <li><strong>Editable recordings:</strong> turn on <em>Editable recordings</em> in Recording settings, or choose <em>Start editable recording</em> from the menu bar menu for one recording. The camera and each sound stay apart, so in Edit… you can still move the camera and set the volumes. Files are about twice as large, and other apps play only the screen with system audio until you export.</li>
     </ul>
 
@@ -141,6 +143,9 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
 
 <style>
   .back-to-topics { font-size: 0.9rem; }
+  .settings-jump { display: none; font-size: 0.9rem; }
+  @media (max-width: 480px) { .settings-jump { display: block; } }
+  .table-scroll { scroll-margin-top: calc(var(--nav-h) + 16px); }
   .help-topics { scroll-margin-top: calc(var(--nav-h) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
   :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0; list-style: none; }
@@ -212,8 +217,8 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     .settings-table td[data-label]::before { content: attr(data-label) ": "; color: var(--fg-dim); font-size: 0.85em; }
     .settings-table tbody th + td, .settings-table td + td { margin-top: 0.2rem; }
   }
-  .settings-table thead th:nth-child(1) { width: 28%; }
-  .settings-table thead th:nth-child(2) { width: 50%; }
+  .settings-table thead th:nth-child(1) { width: 27%; }
+  .settings-table thead th:nth-child(2) { width: 47%; }
   /* Each group heading is the brightest thing in its table, with more space above it than between rows. */
   .table-scroll caption {
     text-align: left;
