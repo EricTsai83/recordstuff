@@ -378,18 +378,20 @@ kbd {
 .skip-link {
   position: absolute;
   left: 16px;
-  top: -48px;
+  top: 0;
   z-index: 10000;
   background: var(--fg);
   color: var(--bg);
   padding: 0.5rem 0.9rem;
   border-radius: 999px;
   font-weight: 500;
-  transition: top 0.2s ease;
+  /* Hidden by its own height plus a margin, so it stays hidden at any text size. */
+  transform: translateY(calc(-100% - 12px));
+  transition: transform 0.2s ease;
 }
 
 .skip-link:focus {
-  top: 12px;
+  transform: translateY(12px);
 }
 
 @media (max-width: 640px) {

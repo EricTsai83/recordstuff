@@ -53,7 +53,7 @@ const chapters = [
         ))}
       </div>
       <!-- Phones hide each chapter's sentence; this one line shows the active chapter's instead (the buttons already carry the text for assistive technology). -->
-      <p class="chapter-caption" aria-hidden="true">{chapters.map((chapter, index) => <span data-caption={index}>{chapter.copy}</span>)}</p>
+      <p class="chapter-caption" aria-hidden="true">{chapters.map((chapter, index) => <span data-caption={index}>{chapter.copy}<span class="scene-note-os"> Shown on macOS.</span></span>)}</p>
       <span class="visually-hidden" data-stage-status>Playing · Record</span>
       <div class="workflow-stage">
         <div id="record-demo" role="region" data-chapter-panel aria-label="Recording demonstration" class="workflow-panel" data-active>
@@ -177,9 +177,10 @@ const chapters = [
   }
   /* Both sentences share one grid cell, so the frame under them stays put when one wraps to more lines. */
   .chapter-caption { grid-template-areas: "caption"; }
-  .chapter-caption span { grid-area: caption; visibility: hidden; }
+  .chapter-caption > span { grid-area: caption; align-self: center; visibility: hidden; }
   .workflow[data-stage="0"] .chapter-caption [data-caption="0"],
   .workflow[data-stage="1"] .chapter-caption [data-caption="1"] { visibility: visible; }
+  .chapter-caption .scene-note-os { visibility: inherit; }
   .chapter-track { position: relative; height: 2px; margin-bottom: 8px; overflow: hidden; border-radius: 2px; background: var(--border-strong); }
   .chapter-fill { position: absolute; inset: 0; background: var(--fg); transform: scaleX(0); transform-origin: left; }
   .chapter-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
@@ -234,7 +235,7 @@ const chapters = [
      are in the first view at any height; a Windows visitor's warning line is counted in. */
   @media (min-width: 641px) {
     .hero { --hero-extra: 0px; --hero-above: calc(237px + 25.5vh); padding-top: clamp(1.1rem, calc((100vh - 680px) * 0.16), 5rem); }
-    :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 34px; }
+    :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 44px; }
     .hero-inner { gap: clamp(0.8rem, calc((100vh - 600px) * 0.035), 1.2rem); }
     .hero-heading { gap: clamp(0.6rem, calc((100vh - 600px) * 0.025), 0.9rem); }
     .hero-title { font-size: clamp(2.6rem, min(6.4vw, calc(100vh * 0.12 - 38px)), 5.2rem); }
