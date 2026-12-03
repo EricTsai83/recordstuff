@@ -54,6 +54,7 @@ interface ResultActions {
   /** Moves a file to the Trash. */
   trash(file: string): Promise<void>;
   log(message: string): void;
+  language(): Language;
 }
 interface PendingAction {
   kind: "acknowledge" | "remove";
@@ -112,7 +113,7 @@ export class RecordingResults {
     if (value === undefined) {
       value = JSON.stringify([result.id, result.occurredAt, result.code, result.detail, result.outcome,
         result.acknowledged, result.acknowledgedAt, result.partialPath, result.outcome === "partial" ? null : result.recordingPath,
-        result.outcome === "partial" ? false : Boolean(result.previouslyPartial)]);
+        result.outcome === "partial" ? false : Boolean(result.previouslyPartial), result.recoveredPath ?? null]);
       this.fingerprints.set(result, value);
     }
     return value;
@@ -477,7 +478,16 @@ export class RecordingResults {
     };
     try {
       mark(true);
-      const before = await effects.stat(partial).catch(() => undefined);
+      // Bounded, as every check of a partial is: a volume that does not answer leaves the row as it was, to try again.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const before = await Promise.race([
+        effects.stat(partial).catch(() => undefined),
+        new Promise<"timeout">(resolve => { timer = setTimeout(() => resolve("timeout"), STAT_BOUND_MS); }),
+      ]).finally(() => clearTimeout(timer));
+      if (before === "timeout") {
+        mark(false, t("The partial recording's volume did not answer. Try again.", effects.language()));
+        return true;
+      }
       if (!before?.isFile() || before.size <= 0) {
         mark(false);
         const row = current();
@@ -496,8 +506,12 @@ export class RecordingResults {
       const { partialPath: _partial, recordingPath: _recording, previouslyPartial: _previously, recovering: _recovering, recoverFailure: _failed, ...rest } = row;
       this.update({ ...rest, outcome: "unknown", recoveredPath: outcome.file, recordingPath: partial });
       effects.refresh();
-      if (!(await this.persist())) {
-        this.logAction("recover", id, `kept the partial: the history could not be saved (${this.issue ?? "io"})`);
+      // Durable only when the saved history holds this very row with its copy: a save that trimmed it, or failed, keeps
+      // the partial (council review, 2026-12-03).
+      const persisted = await this.persist();
+      const kept = current();
+      if (!persisted || !kept || kept.recoveredPath !== outcome.file || this.savedRows.get(id) !== this.fingerprint(kept)) {
+        this.logAction("recover", id, `kept the partial: the history did not save the copy (${persisted ? "row not saved" : this.issue ?? "io"})`);
         effects.refresh();
         return true;
       }

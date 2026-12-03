@@ -398,6 +398,7 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         recover: deps.recoverPartial,
         trash: deps.trashFile,
         log: deps.log,
+        language: () => settings.language,
       });
     }
     if (typeof action !== "string" && "setOnboardingInput" in action) {

@@ -505,26 +505,6 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(ctx.worker.copyTracks).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the edit view free: it opens, saves and closes while a recovery runs, and its Save as… says why it waits", async () => {
-    const ctx = setup();
-    const partial = partialIn();
-    let release!: () => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
-      fs.writeFileSync(output, "part", { flag: "wx" });
-      await new Promise<void>((resolve) => { release = resolve; });
-      return 4;
-    });
-    const recovering = ctx.editing.recover(partial, named, () => undefined);
-    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
-    await editedOnce(ctx);
-    expect(ctx.editing.view()).toMatchObject({ exportable: false, blocked: "Save as… is unavailable while a recording is being recovered." });
-    expect(await ctx.editing.choose("rec", { action: "export" })).toBe(false);
-    ctx.editing.choose("rec", { action: "close" });
-    expect(ctx.editing.view()).toBeUndefined();
-    release();
-    await recovering;
-  });
-
   it("is cancelled by quit, which waits for it: the partial stays and the journal is empty", async () => {
     const ctx = setup();
     const partial = partialIn();
@@ -542,6 +522,39 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
     expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
     expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+  });
+
+  it("waits for no edit view: one open refuses it, and one opening stops it with a reason", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toThrow("Close the edit view, then try again.");
+    ctx.editing.choose("rec", { action: "close" });
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    ctx.worker.cancel = () => { ctx.worker.calls.cancel++; fail(new ExportFailure("cancelled", "cancelled")); };
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    const stopped = await recovering;
+    expect(stopped).toBeInstanceOf(RecoveryRefused);
+    expect((stopped as Error).message).toBe("Recovery stopped because the edit view opened. Close it, then try again.");
+    expect(ctx.published).toEqual([]);
+  });
+
+  it("cancelled while it publishes is cancelled, not failed", async () => {
+    let gate!: () => void;
+    const ctx = setup({ files: { exists: async (file: string) => { if (file.endsWith("11-00-00.mp4")) await new Promise<void>((resolve) => { gate = resolve; }); return fs.existsSync(file); } } });
+    const partial = partialIn();
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(gate).toBeTypeOf("function"));
+    ctx.editing.yieldToCapture();
+    gate();
+    expect(await recovering).toMatchObject({ code: "cancelled" });
+    expect(ctx.published).toEqual([]);
   });
 
   it("gives way to a recording that starts: nothing is published and its temporary file goes", async () => {
@@ -674,6 +687,20 @@ describe("publication", () => {
       expect(fs.existsSync(target)).toBe(replaced);
       if (replaced) expect(fs.readFileSync(target, "utf8")).toBe("someone's file");
     }
+  });
+
+  it("on a volume without hard links never moves onto a file put in its reserved place while the journal was written", async () => {
+    const part = path.join(dir, "Movies", ".Talk.recordstuff-export-0123456789ab.part");
+    fs.writeFileSync(part, "export");
+    const target = path.join(dir, "Movies", "Talk (edited).mp4");
+    const noLinks = { ...files(), link: async () => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); } };
+    let swapped = false;
+    const published = await publish(part, "Talk", noLinks, () => undefined, async (reserved, mark) => {
+      if (mark && reserved === target && !swapped) { swapped = true; fs.rmSync(target); fs.writeFileSync(target, "someone's file"); }
+    });
+    expect(fs.readFileSync(target, "utf8")).toBe("someone's file");
+    expect(path.basename(published)).toBe("Talk (edited 2).mp4");
+    expect(fs.readFileSync(published, "utf8")).toBe("export");
   });
 
   it("takes the next name when one appears between the check and the link", async () => {

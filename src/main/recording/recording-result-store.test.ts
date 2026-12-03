@@ -15,7 +15,7 @@ const load = (target = file) => new RecordingResultStore(target).load();
 const io = { stat, refresh: vi.fn(), settled: () => true, platform: "darwin" as const,
   reveal: vi.fn(), folder: async () => {}, permission: async () => {}, relaunch: async () => {},
   inputPrivacy: async () => true, inputSettings: async () => {},
-  recover: async (file: string) => ({ file }), trash: async () => {}, log: () => {} };
+  recover: async (file: string) => ({ file }), trash: async () => {}, log: () => {}, language: () => "en" as const };
 
 it("ignores a corrupt old single-result file and creates empty current history", async () => {
   const legacy = path.join(dir, "recording-result.json"), raw = "{ broken";

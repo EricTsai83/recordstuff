@@ -11,7 +11,7 @@ function effects() {
     permission: vi.fn(async () => {}), relaunch: vi.fn(async () => {}),
     inputPrivacy: vi.fn(async (_input: "microphone" | "camera") => true), inputSettings: vi.fn(async () => {}),
     recover: vi.fn(async (file: string): Promise<{ file: string } | { failed?: string }> => ({ file: file.replace(/\.recording\.mp4$|\.mp4$/, " recovered.mp4") })),
-    trash: vi.fn(async (_file: string) => {}), log: vi.fn() };
+    trash: vi.fn(async (_file: string) => {}), log: vi.fn(), language: () => "en" as const };
 }
 it("notifies immediately only on pending and discards a stale asynchronous confirmation", async () => {
   const store = new RecordingResults(), io = effects();
@@ -432,6 +432,31 @@ describe("recovering a partial recording (2026-12-03)", () => {
     expect(await store.act("a", "recover", io)).toBe(true);
     expect(store.current?.recoverFailure).toBeUndefined();
     expect(io.trash).not.toHaveBeenCalled();
+  });
+  it("keeps the partial when the saved history does not hold the copy, as when the row was trimmed meanwhile", async () => {
+    const store = new RecordingResults({ load: async () => [], save: async () => {} }, () => {}, () => {}, []), io = effects();
+    identified(io);
+    store.update(cut);
+    expect(await store.acknowledge("a")).toBe(true);
+    io.recover.mockImplementationOnce(async () => { expect(await store.remove("a")).toBe(true); return { file: "/Movies/a.mp4" }; });
+    expect(await store.act("a", "recover", io)).toBe(true);
+    expect(io.trash).not.toHaveBeenCalled();
+  });
+  it("leaves the row to try again when the partial's volume does not answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new RecordingResults(), io = effects();
+      store.update(cut);
+      io.stat.mockImplementationOnce(() => new Promise(() => {}));
+      const acting = store.act("a", "recover", io);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await acting).toBe(true);
+      expect(store.current).toMatchObject({ outcome: "partial", recoverFailure: "The partial recording's volume did not answer. Try again." });
+      expect(store.current?.recovering).toBeUndefined();
+      expect(io.recover).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("is refused while a recording is settling, and makes a partial gone meanwhile unknown", async () => {
     const store = new RecordingResults(), io = effects();

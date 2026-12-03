@@ -224,6 +224,13 @@ export async function publish(
       try {
         await reserving(target, mark);
         if (cancelled()) stop();
+        // Still the empty file reserved, as the journal wait may have been long: one put there meanwhile is never
+        // replaced, and the next name is tried (council review, 2026-12-03).
+        const now = await files.mark(target);
+        if (!now || now.ino !== mark.ino || now.dev !== mark.dev || now.size !== 0) {
+          log(`editing: ${target} changed after it was reserved; it is left as it is`);
+          continue;
+        }
         await files.rename(part, target);
         return target;
       } catch (move) {
@@ -353,7 +360,7 @@ function extractTrack(track: PreviewTrack, description: EditableDescription): Ex
 }
 
 /** An export from Export to its end: `started` once the worker has it; until then a cancel only stops it starting. */
-interface ExportRun { part: string; promise: Promise<void>; cancelled: boolean; started: boolean }
+interface ExportRun { part: string; promise: Promise<void>; cancelled: boolean; started: boolean; /** Why a recovery stopped, shown on its row. */ stopped?: string }
 
 export class Editing {
   private open: Open | undefined;
@@ -612,6 +619,8 @@ export class Editing {
     if (this.exportRun && this.open?.id !== id) return false;
     if (this.open?.id === id) return true;
     this.deps.opening?.();
+    // The view the person opened wins over a recovery, which would hold the worker it needs.
+    this.cancelRecovery("the edit view opened", translate("Recovery stopped because the edit view opened. Close it, then try again.", this.deps.language()));
     const generation = ++this.generation;
     this.open = { id, path: file.path, name: file.name, state: "loading", export: { phase: "idle" } };
     this.deps.changed();
@@ -911,6 +920,8 @@ export class Editing {
     const block = this.blockReason();
     if (block) throw new RecoveryRefused(block);
     if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
+    // The worker does one thing at a time: an edit view open would wait for the copy, so neither waits for the other.
+    if (this.open) throw new RecoveryRefused(translate("Close the edit view, then try again.", this.deps.language()));
     const part = path.join(path.dirname(partial), partName(path.basename(partial, ".recording.mp4")));
     const run: ExportRun = { part, cancelled: false, started: false, promise: Promise.resolve() };
     this.recoveryRun = run;
@@ -935,7 +946,9 @@ export class Editing {
         settled = [...reserved];
         if (!(await this.files.exists(part))) settled.push(part);
       } catch (cause) {
-        failure = cause;
+        // Cancelled while publishing is a cancel too; one the edit view caused says so.
+        failure = run.stopped ? new RecoveryRefused(run.stopped)
+          : run.cancelled || (cause as NodeJS.ErrnoException).code === "ECANCELED" ? new ExportFailure("cancelled", String(cause)) : cause;
         this.deps.log(`editing: the recovery of ${partial} ${run.cancelled ? "was cancelled" : `failed: ${String(cause)}`}`);
         settled = await this.leftBehind([part], reserved);
       }
@@ -976,10 +989,11 @@ export class Editing {
     this.deps.changed();
   }
 
-  private cancelRecovery(why: string): void {
+  private cancelRecovery(why: string, shown?: string): void {
     const run = this.recoveryRun;
     if (!run || run.cancelled) return;
     run.cancelled = true;
+    if (shown) run.stopped = shown;
     this.deps.log(`editing: cancelling the recovery (${why})`);
     if (run.started) this.deps.runner.cancel();
   }
