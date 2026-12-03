@@ -25,8 +25,6 @@ import { renderCell } from "../lib/text";
 
 const H = "h2";
 const settingsTabs = [...new Set(settings.map((row) => row.tab))];
-/** Chinese in the English copy (繁體中文) is marked as such, as FeatureGrid does. */
-const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 ---
 
 <PlatformSwitch macIds={["open-anyway", "install", "use", "camera", "edit", "update", "remove"]} windowsIds={["windows", "windows-update", "windows-remove"]} />
