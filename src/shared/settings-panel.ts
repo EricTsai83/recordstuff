@@ -28,11 +28,6 @@ export interface SettingsChoice {
   thumbnail?: string;
   /** A window choice's app, shown under its title and searched with it (plan 103, D4). */
   detail?: string;
-  /**
-   * Checked by the remembered app and title alone, not chosen this run (plan 103, D5): choosing it still makes it the one
-   * recorded, which matters when several windows share that title.
-   */
-  confirmable?: boolean;
 }
 export interface DisplayFrame {
   x: number;

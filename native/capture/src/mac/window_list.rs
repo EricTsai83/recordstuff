@@ -19,6 +19,12 @@ pub fn list() -> Vec<ListedWindow> {
     pick(candidates(), app)
 }
 
+/// Whether window `id` still exists, on screen or not (minimized, hidden or on another Space): the source a person chose
+/// is followed while it does (2026-12-03, the maintainer's decision), as the recording's own watch follows it.
+pub fn exists(id: u64) -> bool {
+    u32::try_from(id).is_ok_and(super::window_watch::window_exists)
+}
+
 fn candidates() -> Vec<Candidate> {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {

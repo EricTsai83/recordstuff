@@ -281,7 +281,7 @@ function WindowGrid({ group, id }: { group: SettingsGroup; id: string }) {
                 className="studio-window-choice" disabled={!group.enabled || !choice.enabled}
                 aria-label={choice.detail ? `${choice.label} — ${choice.detail}` : choice.label}
                 // A card checked by the remembered title alone is chosen by a click all the same (review pass 2).
-                onClick={() => { if (!checked || choice.confirmable) void model.choose(group.id, choice.id, `${id}-${choice.id}`); }}>
+                onClick={() => { if (!checked) void model.choose(group.id, choice.id, `${id}-${choice.id}`); }}>
                 <span className="studio-window-thumb" aria-hidden="true">
                   {choice.thumbnail ? <img src={choice.thumbnail} alt="" draggable={false} /> : <AppWindow />}
                 </span>

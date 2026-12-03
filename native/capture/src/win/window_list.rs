@@ -14,7 +14,7 @@ use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersio
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -22,6 +22,13 @@ use crate::core::window_list::{Candidate, Frame, ListedWindow, pick};
 
 /// The shell's own top-level windows: the desktop and the taskbars.
 const SHELL_CLASSES: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+/// Whether window `id` still exists, minimized or not: the source a person chose is followed while it does (2026-12-03,
+/// the maintainer's decision).
+pub fn exists(id: u64) -> bool {
+    let hwnd = HWND(id as usize as *mut std::ffi::c_void);
+    unsafe { IsWindow(Some(hwnd)) }.as_bool()
+}
 
 pub fn list() -> Vec<ListedWindow> {
     let mut found: Vec<HWND> = Vec::new();

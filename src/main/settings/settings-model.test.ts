@@ -549,16 +549,14 @@ describe("the Recording Studio's choices (plan 097)", () => {
     ]);
     expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "13:502")).toEqual({ chooseWindow: { id: 13, pid: 502 } });
     expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "search")).toBe("searchWindows");
-    // A window as the source: the frontmost one with its app and title is checked, the Window picker reads it and the Screen picker Off.
-    const remembered: AppContext = { ...context, windows: { list, searching: false }, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
+    // A window as the source: the one chosen this run is checked by its id, even with another window of the same title,
+    // the Window picker reads it and the Screen picker Off.
+    const remembered: AppContext = { ...context, windows: { list, searching: false, chosen: { id: 12, pid: 501 } }, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
     const chosen = group(idle, remembered, "studioWindow");
-    expect(chosen?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["11:501"]);
-    // The window chosen this run wins over the first with the same title (review pass 1).
-    const second = group(idle, { ...remembered, windows: { list, searching: false, chosen: { id: 12, pid: 501 } } }, "studioWindow");
-    expect(second?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["12:501"]);
-    // Checked by the title alone, a card can be chosen to make it the one recorded (review pass 2); the one chosen this run cannot.
-    expect(chosen?.choices.find((choice) => choice.checked)).toMatchObject({ confirmable: true });
-    expect(second?.choices.find((choice) => choice.checked)).not.toHaveProperty("confirmable");
+    expect(chosen?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["12:501"]);
+    // Not listed now (minimized, or the grid not refreshed): no card is checked.
+    const unlisted = group(idle, { ...remembered, windows: { list, searching: false, chosen: { id: 99, pid: 501 } } }, "studioWindow");
+    expect(unlisted?.choices.some((choice) => choice.checked)).toBe(false);
     expect(chosen?.picker).toMatchObject({ name: "Google Chrome — Spec" });
     expect(chosen?.picker).not.toHaveProperty("off");
     const screen = group(idle, remembered, "studioScreen");
@@ -774,7 +772,7 @@ describe("the camera's preview (plan 075, step 7)", () => {
       workArea: { x: 0, y: 38, width: 1512, height: 900 } };
     const base: AppContext = { ...on(), platform: "darwin", displays: [display], systemUi: { menuBar: true, dock: true, desktop: false } };
     const window: AppContext = { ...base, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
-      windows: { searching: false, list: [{ id: 5, pid: 50, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes", frame: { x: 100, y: 100, width: 500, height: 800 } }] } };
+      windows: { searching: false, chosen: { id: 5, pid: 50 }, list: [{ id: 5, pid: 50, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes", frame: { x: 100, y: 100, width: 500, height: 800 } }] } };
     const stage = (ctx: AppContext) => group(idle, ctx, "cameraPreview")?.cameraPreview?.display;
     // A display's stage is cut by the switches, as before.
     expect(stage(base)?.height).toBeLessThan(1964);

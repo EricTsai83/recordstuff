@@ -340,8 +340,8 @@ export class NativeCaptureHost implements RecorderHost {
    * `microphones` on each change) and reads the input level meter's device (`meter`) until `close`. `onExit` hears it
    * end on its own, or fail to start within the listing's bound.
    */
-  openMonitor(onMessage: (message: HostMessage) => void, onExit: (detail: string) => void): MonitorProcess {
-    const child = this.spawn("capture host (monitor)");
+  openMonitor(onMessage: (message: HostMessage) => void, onExit: (detail: string) => void, label = "monitor"): MonitorProcess {
+    const child = this.spawn(`capture host (${label})`);
     let ready = false, closed = false;
     const queued: MainMessage[] = [];
     const end = (detail: string): void => {
@@ -376,6 +376,24 @@ export class NativeCaptureHost implements RecorderHost {
         child.kill();
       },
     };
+  }
+
+  /**
+   * Follows window `windowId` between recordings (2026-12-03, the maintainer's decision) from a process of its own that
+   * asks once a second whether it still exists: `onGone` hears once that it closed or its app quit, `onExit` that the
+   * process ended otherwise (it is not followed any more). `close` ends it, saying nothing.
+   */
+  watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { close(): void } {
+    let monitor: MonitorProcess | undefined;
+    let over = false;
+    monitor = this.openMonitor((message) => {
+      if (over || message.type !== "windowGone" || message.windowId !== windowId) return;
+      over = true;
+      monitor?.close();
+      onGone();
+    }, (detail) => { if (!over) { over = true; onExit(detail); } }, "window watch");
+    monitor.post({ type: "watchWindow", windowId });
+    return { close: () => { over = true; monitor?.close(); } };
   }
 
   /** Ends a listing in flight: a session is starting, and no input is listed while one runs (plan 074). */

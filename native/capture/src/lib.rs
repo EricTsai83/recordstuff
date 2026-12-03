@@ -595,6 +595,22 @@ impl NativeCapture {
         AsyncTask::new(WindowsTask)
     }
 
+    /// Whether window `windowId` still exists, on screen or not (2026-12-03): the capture host asks it once a second while
+    /// main follows a chosen window between recordings. Cheap enough for the JavaScript thread (one window-server query on
+    /// macOS, `IsWindow` on Windows); false for a value that is no window id.
+    #[napi]
+    pub fn window_exists(&self, window_id: i64) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            u64::try_from(window_id).is_ok_and(platform::window_list::exists)
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = window_id;
+            false
+        }
+    }
+
     /// Brings a window to the front (plan 103, D6 and D10). On Windows it is restored when minimized and raised; true
     /// when it also became the foreground window. On macOS it is made its app's main window and raised above the app's
     /// others through Accessibility (2026-12-02, the maintainer's choice), which main asks for only while **Bring the

@@ -33,6 +33,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     showLastRecording: vi.fn(async () => {}),
     hideSettings: vi.fn(),
     displayPreferenceChanged: vi.fn(),
+    forgetWindow: vi.fn(() => false),
     applyAppearance: vi.fn(),
     quit: vi.fn(),
     quitWithoutWaiting: vi.fn(),
@@ -169,7 +170,7 @@ describe("createActionHandler", () => {
     const setDisplay = vi.fn(async () => {});
     const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
     const { act } = harness({ recordDisplay: (next: () => Promise<boolean>) => { save = next; },
-      settings: { language: "en", display: { kind: "primary" }, source: { kind: "primary" }, setDisplay },
+      settings: { language: "en", display: { kind: "primary" }, setDisplay },
       savePreference: writes } as unknown as Partial<ActionDeps>);
     expect(await act({ recordDisplay: { kind: "display", id: "2", label: "BenQ" } })).toBe(true);
     expect(setDisplay).not.toHaveBeenCalled();
@@ -178,6 +179,21 @@ describe("createActionHandler", () => {
     // A save refused (a session began) or failed answers false, so nothing starts.
     writes.mockImplementationOnce(async () => undefined);
     expect(await save!()).toBe(false);
+  });
+
+  it("ends a chosen window as the source once a display is chosen, even the display already kept (issue #53)", async () => {
+    const forgetWindow = vi.fn(() => true);
+    const displayPreferenceChanged = vi.fn();
+    const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
+    const { act } = harness({ forgetWindow, displayPreferenceChanged, savePreference: writes,
+      settings: { language: "en", display: { kind: "primary" }, setDisplay: vi.fn(async () => {}) } } as unknown as Partial<ActionDeps>);
+    await act({ setDisplay: { kind: "primary" } });
+    expect(forgetWindow).toHaveBeenCalledWith("a display was chosen");
+    expect(displayPreferenceChanged).toHaveBeenCalledOnce();
+    // A save that did not apply keeps the window.
+    writes.mockImplementationOnce(async () => undefined);
+    await act({ setDisplay: { kind: "primary" } });
+    expect(forgetWindow).toHaveBeenCalledOnce();
   });
 
   it("refuses every action but quit while a quit runs", async () => {

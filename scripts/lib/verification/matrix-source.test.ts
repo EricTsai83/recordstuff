@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matrixSourceSettings, matrixSourceSize, type MatrixDisplay } from "./matrix-source.mts";
 import { parseSettings, SETTINGS_VERSION } from "../../../src/main/settings/settings";
-import { displayPreferenceOf } from "../../../src/shared/display";
 
 const primary: MatrixDisplay = { id: "3", bounds: { x: 0, y: 0, width: 1920, height: 1080 },
   workArea: { x: 0, y: 0, width: 1920, height: 1050 }, scaleFactor: 1 };
@@ -24,7 +23,7 @@ describe("matrix's independent recording source", () => {
     ].map(v => JSON.stringify(v)).concat("malformed", "null", "[]");
     for (const text of cases) {
       const parsed = parseSettings(text, "darwin")?.settings;
-      const expected = parsed ? { display: displayPreferenceOf(parsed.source), hideMenuBar: parsed.hideMenuBar,
+      const expected = parsed ? { display: parsed.source, hideMenuBar: parsed.hideMenuBar,
         hideDock: parsed.hideDock, hideDesktop: parsed.hideDesktop } : {};
       expect(matrixSourceSettings(text)).toEqual(expected);
     }

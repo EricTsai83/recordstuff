@@ -466,6 +466,33 @@ describe("NativeCaptureHost", () => {
     expect(ctx.children.at(-1)!.killed).toBe(true);
   });
 
+  it("follows a chosen window in a process of its own: asked once ready, gone told once, closing says nothing (issue #53)", () => {
+    const ctx = setup();
+    const gone = vi.fn(), ends: string[] = [];
+    ctx.host.watchWindow(7, gone, (detail) => ends.push(detail));
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    expect(child.sent).toEqual([{ type: "watchWindow", windowId: 7 }]);
+    child.deliver({ type: "windowGone", windowId: 8 });
+    expect(gone).not.toHaveBeenCalled();
+    child.deliver({ type: "windowGone", windowId: 7 });
+    child.deliver({ type: "windowGone", windowId: 7 });
+    expect(gone).toHaveBeenCalledOnce();
+    expect(child.killed).toBe(true);
+    child.emit("exit", 0);
+    expect(ends).toEqual([]);
+    // Ended otherwise: told; closed by main: nothing.
+    ctx.host.watchWindow(9, gone, (detail) => ends.push(detail));
+    ctx.children.at(-1)!.emit("exit", 1);
+    expect(ends).toEqual(["it exited with 1"]);
+    const closed = ctx.host.watchWindow(11, gone, (detail) => ends.push(detail));
+    closed.close();
+    expect(ctx.children.at(-1)!.killed).toBe(true);
+    ctx.children.at(-1)!.emit("exit", 0);
+    expect(ends).toEqual(["it exited with 1"]);
+    expect(gone).toHaveBeenCalledOnce();
+  });
+
   it("lists the cameras the same way, one listing at a time (plan 075)", async () => {
     const ctx = setup();
     const listed = ctx.host.listCameras();

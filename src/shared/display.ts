@@ -8,11 +8,11 @@ export const DEFAULT_DISPLAY_PREFERENCE: DisplayPreference = { kind: "primary" }
  */
 export interface WindowApp { id: string; name: string }
 /**
- * What a recording shows, as settings keep it (plan 103): a display, or a window remembered by its app and title. The
- * window this run chose, by its id, lives only in main's source resolver (source-resolver.ts).
+ * What a recording shows, as the surfaces name it: a display, or the window chosen this run by its app and its title as
+ * last seen. Settings keep only the display; the window lives in main's source resolver (source-resolver.ts) until it
+ * closes (2026-12-03, issue #53).
  */
 export type RecordingSource = DisplayPreference | { kind: "window"; app: WindowApp; title: string };
-export const DEFAULT_RECORDING_SOURCE: RecordingSource = DEFAULT_DISPLAY_PREFERENCE;
 /** Bounds a hand-edited file: longer than any app's id, path or window title in practice. */
 export const MAX_SOURCE_TEXT = 1024;
 function isSourceText(value: unknown, empty: boolean): value is string {
@@ -57,10 +57,6 @@ export interface WindowInfo {
   frame: { x: number; y: number; width: number; height: number };
   /** 0 is frontmost. */
   order: number;
-}
-/** The display a display-based choice (the picker, the camera's position, the preview) reads: a window's is the primary until it is resolved. */
-export function displayPreferenceOf(source: RecordingSource): DisplayPreference {
-  return source.kind === "window" ? DEFAULT_DISPLAY_PREFERENCE : source;
 }
 export interface DisplayInfo {
   id: string;

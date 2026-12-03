@@ -760,7 +760,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     ownPids: new Set([process.pid, ...app.getAppMetrics().map((metric) => metric.pid)]),
     ...(process.platform === "win32" ? { toDip: (rect: Electron.Rectangle) => screen.screenToDipRect(null, rect) } : {}),
   });
-  const sources = new SourceResolver({ source: () => settings.source, saveSource: (source) => settings.setSource(source), listWindows, allowed: pickingAllowed, log });
+  // The chosen window, followed while it exists and kept for this run only; the display otherwise (issue #53).
+  const sources = new SourceResolver({
+    display: () => settings.display, listWindows, allowed: pickingAllowed,
+    watch: (id, gone, ended) => host.watchWindow(id, gone, ended),
+    changed: () => refreshUi(), log,
+  });
   const picker = new WindowPicker({
     listWindows,
     allowed: pickingAllowed,
@@ -774,7 +779,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       log,
     }, views, events),
     words: () => pickerWords(settings.language),
-    choose: (window) => sources.choose(window),
+    choose: async (window) => { sources.choose(window); refreshUi(); },
     log,
   });
   // The Studio's window grid (plan 103, step 4, D4): the windows and their thumbnails, never while a session runs.
@@ -806,19 +811,19 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
    * finds it on screen, still only while the Studio is open and nothing else began meanwhile. False when none can begin.
    */
   const startPreview = (): boolean => {
-    if (settings.source.kind !== "window") return recorder.startPreview();
+    if (sources.source.kind !== "window") return recorder.startPreview();
     if (recorder.state.type !== "idle" || recorder.preview || !pickingAllowed()) return false;
     // A source chosen while the window is found makes this result stale (review pass 1 of step 4b-2): the preview starts
     // again for the source settings keep now, never for the one asked about.
-    const asked = JSON.stringify(settings.source);
+    const asked = JSON.stringify(sources.chosenWindow ?? null);
     void sources.resolve().then((resolved) => {
-      if (JSON.stringify(settings.source) !== asked) {
+      if (JSON.stringify(sources.chosenWindow ?? null) !== asked) {
         log("studio: the source changed while the window was found; preparing the Live preview again");
         if (studioOpen && !recorder.preview && recorder.state.type === "idle") startPreview();
         return;
       }
       if (resolved.kind === "display") { if (studioOpen && !recorder.preview) recorder.startPreview(); return; }
-      if (resolved.kind !== "window") { log(`studio: Live preview not started: the remembered window is ${resolved.reason === "ambiguous" ? "one of several" : "not on screen"}`); return; }
+      if (resolved.kind !== "window") { log("studio: Live preview not started: the chosen window is not on screen"); return; }
       if (!studioOpen || recorder.preview || recorder.state.type !== "idle") { log("studio: Live preview not started: the Studio closed or something began meanwhile"); return; }
       recorder.startPreview(sessionWindow(resolved.window));
     }, (cause: unknown) => log(`studio: Live preview not started: ${stackOf(cause)}`));
@@ -826,7 +831,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   };
   // Every start from idle (plan 103, step 4): the display at once, a remembered window found, or picking.
   const starts = new SourceStart({
-    windowSource: () => settings.source.kind === "window",
+    windowSource: () => sources.chosenWindow !== undefined,
     resolve: () => sources.resolve(),
     pick: () => picker.pick(),
     cancelPick: () => picker.shortcutPressed(),
@@ -854,7 +859,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const pictureHidden = (): boolean => pictureHiddenFor !== undefined && pictureHiddenFor === recorder.previewSessionId && !recorder.preview;
   /** What the Live preview was prepared with: a change to any of it prepares the preview again (D20). */
   // The window chosen this run too (review pass 2 of plan 103 step 4b-2): two windows may share the app and title settings keep.
-  const previewInputs = (): string => JSON.stringify([settings.source, sources.chosenWindow ?? null, settings.appAudioOnly, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
+  const previewInputs = (): string => JSON.stringify([settings.display, sources.chosenWindow ?? null, settings.appAudioOnly, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
     settings.systemAudio, settings.microphone, settings.microphoneDevice ?? null, settings.camera, settings.cameraDevice ?? null,
     // A capture process records an editable file or not from its start: Start must not take a preview of the other kind.
     editable.next()]);
@@ -891,7 +896,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, source: settings.source, systemUi: settings.systemUi, appAudioOnly: settings.appAudioOnly,
+    displays: displays(), display: settings.display, source: sources.source, systemUi: settings.systemUi, appAudioOnly: settings.appAudioOnly,
     windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
       app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
     ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),
@@ -1366,7 +1371,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     chooseWindow: async (id, pid) => {
       const window = gallery.find(id, pid);
       if (!window) return false;
-      await sources.choose(window);
+      sources.choose(window);
+      refreshUi();
       log(`studio: window chosen: ${window.app.name || window.app.id} ${JSON.stringify(window.title)}`);
       return true;
     },
@@ -1397,6 +1403,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     searchMicrophones: () => devices.search(),
     showLastRecording: () => showRecording(), hideSettings,
     displayPreferenceChanged: () => { displayMedia.failure = undefined; },
+    forgetWindow: (reason) => sources.forget(reason),
     applyAppearance: () => { nativeTheme.themeSource = settings.appearance; },
     quit: () => quitCoordinator.quit(),
     quitWithoutWaiting: () => {

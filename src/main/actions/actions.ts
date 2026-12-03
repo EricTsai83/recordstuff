@@ -53,7 +53,7 @@ export interface ActionDeps {
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "source" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "appAudioOnly" | "setAppAudioOnly" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
@@ -87,6 +87,8 @@ export interface ActionDeps {
   hideSettings(): void;
   /** The display preference changed: the last screen's failure no longer describes the next one. */
   displayPreferenceChanged(): void;
+  /** Ends the chosen window as the source (source-resolver.ts `forget`); true when one was chosen. */
+  forgetWindow(reason: string): boolean;
   /** Applies the saved appearance to the native theme. */
   applyAppearance(): void;
   quit(): void;
@@ -134,15 +136,16 @@ export type ActionHandler = (action: AppAction) => Promise<boolean | void>;
 export function createActionHandler(deps: ActionDeps): ActionHandler {
   const { settings, recorder, library, tray, log } = deps;
 
-  /** Chooses a display as the source; `then` runs once it is saved. */
+  /** Chooses a display as the source, ending a chosen window's (issue #53); `then` runs once it is saved. */
   async function saveDisplay(display: DisplayPreference, then?: () => void): Promise<void> {
-    const before = JSON.stringify(settings.source);
+    const before = JSON.stringify(settings.display);
     await deps.savePreference("display", {
       locked: true,
       write: () => settings.setDisplay(display),
       applied: () => {
+        const forgotten = deps.forgetWindow("a display was chosen");
         // What the last recording on another screen ran into is no longer what the next one will.
-        if (JSON.stringify(settings.source) !== before) deps.displayPreferenceChanged();
+        if (forgotten || JSON.stringify(settings.display) !== before) deps.displayPreferenceChanged();
         log(`settings: display ${JSON.stringify(settings.display)}`);
         then?.();
       },

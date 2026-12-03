@@ -5,7 +5,7 @@
  */
 import { failureReason } from "../../recording/recording-result";
 import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
-import { titleMatches, windowName } from "../../../shared/display";
+import { windowName } from "../../../shared/display";
 import type { RecordingState } from "../../../shared/state";
 import type { AppAction, AppContext } from "../../app/ui-model";
 import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioGroup } from "./audio";
@@ -115,22 +115,20 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
 /**
  * The window's picker (plan 103, D4): the windows on screen as a grid of thumbnails, covered ones included and minimized
  * ones not (D18), with a search the page runs and Search again; choosing one makes it the source, and Record only this
- * app's sound (D14) sits under it. The window settings remember is the one checked: the frontmost with its app and title.
+ * app's sound (D14) sits under it. The chosen window is the one checked.
  */
 function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
   const language = ctx.language;
   const source = ctx.source ?? ctx.display;
   const chosen = source.kind === "window" ? source : undefined;
   const gallery = ctx.windows;
-  // The window chosen this run while it is listed (two windows may share a title); else the frontmost with the remembered
-  // app and title, the one a start would record (D5).
+  // The chosen window while it is listed, by its id (issue #53): two windows may share a title.
   const picked = gallery?.chosen;
-  const exact = chosen ? gallery?.list.find((entry) => picked !== undefined && entry.id === picked.id && entry.pid === picked.pid) : undefined;
-  const checked = exact ?? (chosen ? gallery?.list.find((entry) => entry.appId === chosen.app.id && titleMatches(entry.title, chosen.title)) : undefined);
+  const checked = chosen && picked ? gallery?.list.find((entry) => entry.id === picked.id && entry.pid === picked.pid) : undefined;
   const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
     id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,
     ...(entry.thumbnail ? { thumbnail: entry.thumbnail } : {}),
-    enabled: true, checked: entry === checked, ...(entry === checked && !exact ? { confirmable: true } : {}),
+    enabled: true, checked: entry === checked,
     action: { chooseWindow: { id: entry.id, pid: entry.pid } },
   }));
   const systemAudio = ctx.systemAudio ?? true;
