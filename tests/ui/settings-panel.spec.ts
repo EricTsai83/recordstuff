@@ -1605,11 +1605,19 @@ test("S153 the Studio at any width: the toolbar's controls never laid over one a
       liveOverlap: overlaps(live),
       liveOutside: liveParts.filter((box) => box.left < studio.left - 0.5 || box.right > studio.right + 0.5).length,
       // A source's name is never cut short; what it is set to may be, said whole in its name and its tooltip.
-      namesCut: [...document.querySelectorAll(".studio-sources-grid .studio-source-label")].filter(cut).length };
+      namesCut: [...document.querySelectorAll(".studio-sources-grid .studio-source-label")].filter(cut).length,
+      // On more than one line, their counts at most one apart, and none alone on a line while another holds more
+      // (2026-12-03).
+      sourcesEven: (() => {
+        const lines = [...sources.reduce((count, box) => count.set(Math.round(box.top), (count.get(Math.round(box.top)) ?? 0) + 1), new Map<number, number>()).values()];
+        const most = Math.max(...lines), least = Math.min(...lines);
+        return most - least <= 1 && (least > 1 || most === 1);
+      })() };
   });
-  const fits = { outside: 0, overlaps: 0, recordAcross: false, viewNamed: true, sources: 6, sourcesOverlap: 0, sourcesOutside: 0, sourcesUnderStage: true, liveOverlap: 0, liveOutside: 0, namesCut: 0 };
+  const fits = { outside: 0, overlaps: 0, recordAcross: false, viewNamed: true, sources: 6, sourcesOverlap: 0, sourcesOutside: 0, sourcesUnderStage: true, sourcesEven: true, liveOverlap: 0, liveOutside: 0, namesCut: 0 };
   const sweep = async (label: string): Promise<void> => {
-    for (const width of [380, 440, 520, 549, 620, 760, 1000, 1240]) {
+    // 425 and 879: where a line once fit by a fraction of a pixel too little and wrapped (2026-12-03, review S1).
+    for (const width of [380, 425, 440, 520, 549, 620, 760, 879, 1000, 1240]) {
       await host.evaluate((h, width) => h.setSize(width, 720), width);
       await expect.poll(layout, { message: `S153 ${label} at ${width} px` }).toMatchObject(fits);
       expect((await layout()).controls, `S153 ${label} at ${width} px: every toolbar control laid out`).toBeGreaterThanOrEqual(5);
