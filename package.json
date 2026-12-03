@@ -1,7 +1,7 @@
 {
   "name": "recordstuff",
   "version": "3.3.0",
-  "description": "One menu bar button that records the main display with system audio.",
+  "description": "A menu bar screen recorder: a display or a window, with system audio, microphone and camera, and recordings you can cut and share.",
   "main": "./out/main/index.js",
   "author": "Eric Tsai",
   "license": "MIT",

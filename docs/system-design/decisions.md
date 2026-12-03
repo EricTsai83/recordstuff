@@ -77,7 +77,7 @@ These are adopted decisions, not a future-work checklist. Current code and measu
 
 Builds use electron-vite, electron-builder and Cargo. Follow stable dependency releases and rerun relevant checks and media verification when upgrading; an old measurement is not proof about a new engine.
 
-The native capture engine is a Rust crate (`native/capture/`) built by Cargo with the app. There is no speculative Effect, schema framework, monorepo, React, or full PlatformRecorder layer. A UI renderer stays outside the media byte path, which now never enters Electron's processes. A new capture capability belongs in the engine behind the recorder's existing contract. Recording libraries, editing, shortcuts, automatic updating, Windows hardware verification and support for platforms beyond macOS and Windows x64 are not prerequisites for the current downloadable build.
+The native capture engine is a Rust crate (`native/capture/`) built by Cargo with the app. There is no speculative Effect, schema framework, monorepo, or full PlatformRecorder layer. The renderer's pages are React (since the React rebuild, 3e0f58e3), and no UI framework runs in main or in the media path: a UI renderer stays outside the media byte path, which now never enters Electron's processes. A new capture capability belongs in the engine behind the recorder's existing contract. Recording libraries, editing, shortcuts, automatic updating, Windows hardware verification and support for platforms beyond macOS and Windows x64 are not prerequisites for the current downloadable build.
 
 Third-party comparisons and native-engine candidates from historical planning are not current dependencies or commitments. Reevaluate their APIs and suitability if an actual need arises.
 

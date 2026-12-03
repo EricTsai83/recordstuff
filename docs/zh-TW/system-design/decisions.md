@@ -77,7 +77,7 @@
 
 現有建置採 electron-vite、打包採 electron-builder，原生模組由 Cargo 建置。依賴維持穩定版本路線；升级需重新跑相關檢查及媒體驗證，不能只因套件更新就沿用舊平台結論。
 
-原生擷取引擎是一個 Rust crate（`native/capture/`），隨 App 由 Cargo 建置。沒有為未來先引入 Effect、schema framework、monorepo、React 或完整 PlatformRecorder。當確實需要新視窗，可新增 UI renderer 但媒體仍不經 UI，而媒體現在已完全不進入 Electron 的程序；新的擷取能力放進引擎，維持 Recorder 既有的契約。沒有排程的錄影庫、編輯、快捷鍵、自動更新、Windows 實機驗證，以及 macOS 與 Windows x64 以外的平台支援，不是目前下載版的必要前置。
+原生擷取引擎是一個 Rust crate（`native/capture/`），隨 App 由 Cargo 建置。沒有為未來先引入 Effect、schema framework、monorepo 或完整 PlatformRecorder。renderer 的頁面使用 React（自 React 改寫 3e0f58e3 起），main 與媒體路徑不使用任何 UI 框架。當確實需要新視窗，可新增 UI renderer 但媒體仍不經 UI，而媒體現在已完全不進入 Electron 的程序；新的擷取能力放進引擎，維持 Recorder 既有的契約。沒有排程的錄影庫、編輯、快捷鍵、自動更新、Windows 實機驗證，以及 macOS 與 Windows x64 以外的平台支援，不是目前下載版的必要前置。
 
 歷史原生引擎候選與第三方比較未當成現有實作或未來承諾；需要採用時重新調查相應 API 與依賴。
 
