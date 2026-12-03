@@ -93,6 +93,7 @@ pre {
 }
 
 kbd {
+  margin-inline: 1px;
   font-size: 0.85em;
   padding: 0.1em 0.45em;
   border: 1px solid var(--border-strong);

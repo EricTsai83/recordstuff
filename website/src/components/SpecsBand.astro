@@ -77,11 +77,12 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     color: var(--fg);
     white-space: nowrap;
   }
+  /* The checks sit on the same four columns as the features and specs. */
   .checks {
     list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem 1.75rem;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.6rem 2rem;
     margin-top: -1rem;
     font-size: 0.85rem;
     color: var(--fg-muted);
@@ -91,11 +92,16 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
     align-items: center;
     gap: 0.5rem;
   }
+  /* The second check is the longer one: it may run across the next column too. */
+  .checks li + li { grid-column: span 2; }
+  @media (max-width: 520px) {
+    .checks li + li { grid-column: auto; }
+  }
   @media (max-width: 900px) {
-    .cells {
+    .cells, .checks {
       grid-template-columns: 1fr 1fr;
-      row-gap: 1.1rem;
     }
+    .cells { row-gap: 1.1rem; }
   }
   @media (max-width: 640px) {
     .cell-value {
@@ -105,8 +111,9 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   /* On a phone each value is one row: icon and label on the left, under the
      feature icons and titles above, and the value on the right. */
   @media (max-width: 520px) {
-    .specs { gap: 1.6rem; }
-    .cells { grid-template-columns: 1fr; row-gap: 0.7rem; }
+    .specs { gap: 1.6rem; padding-top: var(--section-y); }
+    .cells, .checks { grid-template-columns: 1fr; }
+    .cells { row-gap: 0.7rem; }
     /* The checks share the features' and specs' icon slot, so all three groups have one left edge. */
     .checks { margin-top: -0.4rem; }
     .checks li { gap: 0; }

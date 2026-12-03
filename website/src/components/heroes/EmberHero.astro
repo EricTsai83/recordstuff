@@ -25,8 +25,8 @@ const chapters = [
     <div class="hero-actions">
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
       {windows && <a class="btn btn-primary btn-lg" href={windows.url} data-download-os="windows" hidden><WindowsMark size={16} /><span>{hero.windowsCta}</span></a>}
-      <p class="hero-meta dim" data-download-os="mac">v{release.version} · Apple silicon{windows && <> · <a href="/download#windows-title">Windows</a></>}</p>
-      {windows && <p class="hero-meta dim" data-download-os="windows" hidden>v{release.version} · {windows.architectureLabel} · <a href="/download#windows-title">{hero.windowsNote}</a> · <a href="/download#macos-title">macOS</a></p>}
+      <p class="hero-meta dim" data-download-os="mac"><span>v{release.version} ·</span> <span>Apple silicon{windows && " ·"}</span>{windows && <> <a href="/download#windows-title">Windows</a></>}</p>
+      {windows && <p class="hero-meta dim" data-download-os="windows" hidden><span>v{release.version} · {windows.architectureLabel} ·</span> <span><a href="/download#windows-title">{hero.windowsNote}</a> ·</span> <a href="/download#macos-title">macOS</a></p>}
     </div>
     <!-- Inline so it runs while the page is parsed, before the hero paints: a Windows visitor never sees the macOS
          button first. Without scripting, on any other system or for a release without the installer, macOS stays.
@@ -125,6 +125,8 @@ const chapters = [
   }
   .hero-meta { font-size: 0.8rem; max-width: 42ch; text-wrap: balance; }
   /* The other platform is a real choice, not metadata: underlined at rest like the download page's secondary links. */
+  /* Each item keeps its trailing dot and stays whole, so two links never run together across a line break. */
+  .hero-meta > span, .hero-meta a { white-space: nowrap; }
   .hero-meta a { color: var(--fg-muted); text-decoration: underline; text-decoration-color: rgba(161, 161, 170, 0.4); text-underline-offset: 3px; transition: color 0.2s ease, text-decoration-color 0.2s ease; }
   .hero-meta a:hover { color: var(--fg); text-decoration-color: var(--fg); }
   /* .btn sets display, which would otherwise outrank the hidden attribute. */
@@ -133,8 +135,10 @@ const chapters = [
   }
   .workflow { position: relative; width: 100%; max-width: 820px; margin-top: 1.5rem; text-align: left; }
   .workflow-chapters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-  .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-dim); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
+  .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-muted); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
+  /* Both chapters read as choices; the current one is marked by a brighter track, even while paused. */
+  .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.32); }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
   .chapter-caption { display: none; }
   .chapter-caption span { display: none; }
@@ -194,6 +198,6 @@ const chapters = [
     .hero-lede { font-size: 0.98rem; max-width: 30ch; }
     .workflow { margin-top: 0.4rem; }
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
-    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); }
+    .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); font-size: 0.75rem; }
   }
 </style>
