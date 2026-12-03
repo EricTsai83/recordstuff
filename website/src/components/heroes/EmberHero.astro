@@ -146,9 +146,10 @@ const chapters = [
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
   /* Both chapters read as choices; the current one is marked by a brighter track, even while paused. */
   /* Each chapter is a quiet tab, the current one a step brighter, so both read as choices before any click. */
-  .chapter { min-height: 44px; padding: 0.55rem 0.7rem 0.6rem; border-radius: 10px; background: rgba(255, 255, 255, 0.025); transition: background 150ms ease, color 150ms ease; }
+  .chapter { min-height: 44px; padding: 0.55rem 0.7rem 0.6rem; border-radius: 10px; background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px var(--border); transition: background 150ms ease, color 150ms ease; }
   .chapter:hover { background: rgba(255, 255, 255, 0.05); }
-  .chapter[aria-current] { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--border); }
+  .chapter:not([aria-current]) .chapter-title { color: color-mix(in srgb, var(--fg) 82%, var(--bg)); }
+  .chapter[aria-current] { background: rgba(255, 255, 255, 0.065); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .chapter-track { background: rgba(245, 245, 244, 0.14); }
   .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
   /* A finished chapter's bar dims once the other plays, so only the current one is bright. */
@@ -216,7 +217,7 @@ const chapters = [
     .workflow, .hero-scene { max-width: clamp(340px, calc((100vh - var(--hero-extra) - var(--hero-above)) * 1.575), 900px); }
     .workflow { margin-top: 0.25rem; }
   }
-  .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: var(--fg-muted); font-size: 10px; pointer-events: none; }
+  .scene-note { position: absolute; left: 10px; bottom: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(10, 10, 11, 0.55); color: rgba(245, 245, 244, 0.72); font-size: 11.5px; pointer-events: none; }
 
   /* Phones: calmer hero spacing so the walkthrough starts sooner; the caption moves under the frame, off the art. */
   @media (max-width: 640px) {

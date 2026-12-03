@@ -142,25 +142,26 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
   .back-to-topics { font-size: 0.9rem; }
   .help-topics { scroll-margin-top: calc(var(--nav-h) + 16px); margin-top: 0.5rem; margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
   .help-topics .topics-label { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--fg-muted); }
-  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; list-style: none; }
+  :where(.help-topics) ul { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0; list-style: none; }
   .help-topics li { margin: 0; }
   /* Topics as chips rather than a row of underlines: one tap target each, read as navigation, not prose. */
   .help-topics a {
     display: inline-flex;
     align-items: center;
     min-height: 2.25rem;
-    padding: 0 0.9rem;
+    padding: 0 0.62rem;
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.03);
     color: var(--fg);
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     text-decoration: none;
     transition: background 0.2s ease, border-color 0.2s ease;
   }
-  @media (max-width: 520px) {
-    :where(.help-topics) ul { gap: 0.4rem; }
-    .help-topics a { min-height: 2.5rem; padding: 0 0.75rem; }
+  /* On a phone the chips sit on an even grid (3 + 3 + 2, or rows of two), so none is left alone on a line. */
+  @media (max-width: 640px) {
+    :where(.help-topics) ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.4rem; }
+    .help-topics a { min-height: 2.5rem; padding: 0 0.6rem; justify-content: center; width: 100%; }
   }
   .help-topics a:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
   .table-scroll {

@@ -139,6 +139,10 @@ const windows = release.windows;
   section:has(> .platform-header #older-title) { margin-top: -3.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
   @media (max-width: 640px) { section:has(> .platform-header #older-title) { margin-top: -2.75rem; } }
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
+  /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
+  section:has(> .platform-header #older-title) { gap: 0.4rem; padding-bottom: 1rem; }
+  section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
+  section:has(> .platform-header #older-title) .platform-name { font-size: 1.35rem; }
   .platform-name {
     font-weight: 500;
     font-size: 1.35rem;
