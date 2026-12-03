@@ -133,7 +133,7 @@ const favicon =
       </footer>
     </div>
     <script>
-      const nav = document.querySelector(".nav");
+      const nav = document.querySelector<HTMLElement>(".nav");
       const onScroll = () => nav?.classList.toggle("is-scrolled", window.scrollY > 12);
       // Jump links clear the header at its rendered height, which grows when it wraps with enlarged text.
       if (nav && "ResizeObserver" in window) {
