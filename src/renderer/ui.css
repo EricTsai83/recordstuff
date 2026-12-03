@@ -1368,8 +1368,11 @@
     padding: --spacing(1.5) --spacing(2);
     color: var(--studio-live-ink-on);
     text-shadow: var(--studio-glass-ink-shadow);
+    min-width: 0;
     font-size: var(--text-sm);
     text-align: center;
+    /* A narrow portrait picture breaks a long word rather than cut it off (review round 2). */
+    overflow-wrap: anywhere;
     cursor: default;
   }
   .studio-stage-unavailable-note svg {
