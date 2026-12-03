@@ -105,7 +105,12 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   /* On a phone each value is one row: icon and label on the left, under the
      feature icons and titles above, and the value on the right. */
   @media (max-width: 520px) {
+    .specs { gap: 1.6rem; }
     .cells { grid-template-columns: 1fr; row-gap: 0.7rem; }
+    /* The checks share the features' and specs' icon slot, so all three groups have one left edge. */
+    .checks { margin-top: -0.4rem; }
+    .checks li { gap: 0; }
+    .checks svg { width: 1.6rem; margin-right: 0.75rem; flex: none; }
     .cell { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
     .cell-label { gap: 0; font-size: 0.8rem; }
     /* Same slot as the feature icons above: a 22 px icon at the start of a 1.6rem column, then 0.75rem. */

@@ -87,6 +87,8 @@ const windows = release.windows;
 </TextPage>
 
 <style>
+  /* The switch belongs to the panel under it: a shorter gap than on Help, where topics follow. */
+  :global(.platform-switch) { margin-bottom: 1.5rem; }
   .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
   .verification { border-block: 1px solid var(--border); }
@@ -144,11 +146,11 @@ const windows = release.windows;
   .platform-note,
   .platform-fine {
     font-size: 0.9rem;
-    line-height: 1.8;
+    line-height: 1.65;
   }
   .platform-fine { max-width: 720px; text-wrap: pretty; }
   .download-action { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
-  .download-details { font-size: 0.85rem; line-height: 1.8; }
+  .download-details { font-size: 0.85rem; line-height: 1.55; }
   .download-warn { order: 3; flex-basis: 100%; margin-top: -0.5rem; color: var(--warn); font-size: 0.85rem; }
   /* On a phone the warning comes straight after the full-width button, before the file details. */
   @media (max-width: 640px) {

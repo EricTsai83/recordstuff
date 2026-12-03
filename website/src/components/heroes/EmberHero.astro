@@ -158,7 +158,8 @@ const chapters = [
   /* A 44 px touch target around the small visible button. */
   .workflow-toggle::after { content: ""; position: absolute; inset: -8px; }
   @media (max-width: 640px) {
-    .chapter-copy { display: none; }
+    /* Visually hidden, not removed: it stays part of each chapter button's name; the caption below shows it. */
+    .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .chapter-caption { display: block; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
     .workflow[data-stage="1"] .workflow-toggle { bottom: 8px; }
@@ -192,6 +193,7 @@ const chapters = [
     .hero-heading { gap: 1.1rem; }
     .hero-lede { font-size: 0.98rem; max-width: 30ch; }
     .workflow { margin-top: 0.4rem; }
+    .hero-actions .btn-lg { padding-inline: 1.1rem; }
     .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); }
   }
 </style>
