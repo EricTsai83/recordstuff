@@ -505,6 +505,45 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(ctx.worker.copyTracks).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the edit view free: it opens, saves and closes while a recovery runs, and its Save as… says why it waits", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let release!: () => void;
+    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      await new Promise<void>((resolve) => { release = resolve; });
+      return 4;
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await editedOnce(ctx);
+    expect(ctx.editing.view()).toMatchObject({ exportable: false, blocked: "Save as… is unavailable while a recording is being recovered." });
+    expect(await ctx.editing.choose("rec", { action: "export" })).toBe(false);
+    ctx.editing.choose("rec", { action: "close" });
+    expect(ctx.editing.view()).toBeUndefined();
+    release();
+    await recovering;
+  });
+
+  it("is cancelled by quit, which waits for it: the partial stays and the journal is empty", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let fail!: (cause: unknown) => void;
+    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "part", { flag: "wx" });
+      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+    });
+    const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    ctx.worker.cancel = () => { ctx.worker.calls.cancel++; fail(new ExportFailure("cancelled", "cancelled")); };
+    await ctx.editing.shutdown();
+    expect(await recovering).toBeInstanceOf(ExportFailure);
+    expect(ctx.worker.calls.close).toBe(1);
+    expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
+    expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
+  });
+
   it("gives way to a recording that starts: nothing is published and its temporary file goes", async () => {
     const ctx = setup();
     const partial = partialIn();

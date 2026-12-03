@@ -153,10 +153,13 @@ function FailureRow({ result }: { result: RecordingResultView }) {
         <p className="result-saving" hidden={!saving}>
           {saving}
         </p>
-        <p className="result-error" hidden={!model.resultErrors.has(result.id)}>
+        <p
+          className="result-error"
+          hidden={!model.resultErrors.has(result.id) && !result.actionFailure}
+        >
           {model.resultErrors.has(result.id)
             ? model.text("Could not complete this action. Try again.")
-            : ""}
+            : (result.actionFailure ?? "")}
         </p>
         <Collapsible
           className="result-technical"

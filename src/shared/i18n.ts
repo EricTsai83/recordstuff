@@ -88,6 +88,8 @@ export const ZH_TW = {
   "Recovered as {name}. The partial recording was moved to the Trash.": "已復原為 {name}。部分錄影已移到垃圾桶。",
   "Recovered as {name}. The partial recording could not be moved to the Trash.": "已復原為 {name}。部分錄影無法移到垃圾桶。",
   "Another copy is being saved. Try again when it finishes.": "另一份檔案正在儲存，完成後再試一次。",
+  "Save as… is unavailable while a recording is being recovered.": "正在復原錄影，無法另存新檔。",
+  "The recording could not be recovered.": "無法復原這段錄影。",
   "Got it": "知道了",
   "Technical details": "技術詳細資料",
   "Check recording permissions and audio devices before recording again.": "再次錄影前，請檢查錄影權限與音訊裝置。",

@@ -298,7 +298,7 @@ function installPanelHandlers(): void {
         && await recordingResults.act(action.recordingResult.id, action.recordingResult.action, {
           stat: async () => ({ isFile: () => true, size: 1 }), refresh: pushCurrent, settled: () => true,
           platform: "darwin", reveal: () => {}, folder: async () => {}, permission: async () => {}, relaunch: async () => {},
-          recover: async (file) => file.replace(/\.recording\.mp4$/, ".mp4"), trash: async () => {}, log: () => {},
+          recover: async (file) => ({ file: file.replace(/\.recording\.mp4$/, ".mp4") }), trash: async () => {}, log: () => {},
           inputPrivacy: async () => true, inputSettings: async () => {},
         });
       return { applied, view: resultView() };

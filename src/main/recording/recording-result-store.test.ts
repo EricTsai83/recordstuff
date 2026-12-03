@@ -15,7 +15,7 @@ const load = (target = file) => new RecordingResultStore(target).load();
 const io = { stat, refresh: vi.fn(), settled: () => true, platform: "darwin" as const,
   reveal: vi.fn(), folder: async () => {}, permission: async () => {}, relaunch: async () => {},
   inputPrivacy: async () => true, inputSettings: async () => {},
-  recover: async (file: string) => file, trash: async () => {}, log: () => {} };
+  recover: async (file: string) => ({ file }), trash: async () => {}, log: () => {} };
 
 it("ignores a corrupt old single-result file and creates empty current history", async () => {
   const legacy = path.join(dir, "recording-result.json"), raw = "{ broken";
@@ -630,8 +630,10 @@ it("backs up an older history format and writes empty current history once", asy
 it("keeps where a partial was recovered to, and refuses a recovered record that is not unknown (2026-12-03)", async () => {
   const recovered = path.join(dir, "a.mp4");
   const first = await open();
-  first.update({ ...failure, outcome: "unknown", recoveredPath: recovered });
+  first.update({ ...failure, outcome: "unknown", recoveredPath: recovered, recovering: true, recoverFailure: "refused" } as never);
   expect(await first.persist()).toBe(true);
+  // What only this process knows is never saved.
+  expect(fs.readFileSync(file, "utf8")).not.toMatch(/recovering|recoverFailure/);
   expect((await load())[0]).toMatchObject({ outcome: "unknown", recoveredPath: recovered });
   const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { results: Array<Record<string, unknown>> };
   // An older version reads the record as unknown: the outcome it already knows, the path it does not ignored.

@@ -198,6 +198,8 @@ export interface RecordingResultView {
   persistenceWarning?: string;
   /** Localized: an acknowledgement or removal waits for a durable save. */
   saving?: string;
+  /** Localized: why the last action on this row did not do what it offered, such as a recovery refused (2026-12-03). */
+  actionFailure?: string;
   detail: string;
   /** The full path, shown with the technical details. */
   file?: string;

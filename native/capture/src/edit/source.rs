@@ -430,11 +430,16 @@ pub fn read_whole(source: &dyn ReadAt) -> Result<(Vec<WholeTrack>, Option<String
                     timescale: t.timescale,
                     skip: 0,
                 };
+                // A file already made plain (finished, then not published) ends its pictures at the stop by its edit
+                // list: the recovered one ends there too, never showing what came after (council review, 2026-12-03).
+                let presented = t.edit.and_then(|(segment, _)| {
+                    (segment > 0).then(|| (u128::from(segment) * u128::from(t.timescale) / u128::from(movie_timescale.max(1))) as u64)
+                });
                 if t.samples.is_empty() {
                     WholeTrack { config, samples: t.samples, sync: Some(Vec::new()), presented: None }
                 } else {
                     let video = video_track(t)?;
-                    WholeTrack { config, samples: video.samples, sync: Some(video.sync), presented: None }
+                    WholeTrack { config, samples: video.samples, sync: Some(video.sync), presented }
                 }
             }
             Description::Aac { .. } => {

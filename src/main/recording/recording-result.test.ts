@@ -10,7 +10,7 @@ function effects() {
     settled: () => true, platform: "darwin" as NodeJS.Platform, reveal: vi.fn(), folder: vi.fn(async () => {}),
     permission: vi.fn(async () => {}), relaunch: vi.fn(async () => {}),
     inputPrivacy: vi.fn(async (_input: "microphone" | "camera") => true), inputSettings: vi.fn(async () => {}),
-    recover: vi.fn(async (file: string) => file.replace(/\.recording\.mp4$|\.mp4$/, " recovered.mp4")),
+    recover: vi.fn(async (file: string): Promise<{ file: string } | { failed?: string }> => ({ file: file.replace(/\.recording\.mp4$|\.mp4$/, " recovered.mp4") })),
     trash: vi.fn(async (_file: string) => {}), log: vi.fn() };
 }
 it("notifies immediately only on pending and discards a stale asynchronous confirmation", async () => {
@@ -361,49 +361,86 @@ describe("rows a launch sentinel keeps (an unreadable history)", () => {
 
 describe("recovering a partial recording (2026-12-03)", () => {
   const cut = { ...partial, partialPath: "/Movies/a.recording.mp4" };
-  it("says it is recovering, then where it went, and moves the partial to the Trash", async () => {
+  /** The partial's identity: the same file unless `replaced` says it was swapped for another under its name. */
+  const identified = (io: ReturnType<typeof effects>, replaced = () => false) =>
+    io.stat.mockImplementation(async () => ({ isFile: () => true, size: 1, ino: replaced() ? 2 : 1, dev: 1 }) as never);
+  it("claims the row at once, says it is recovering, then where it went, and moves the partial to the Trash", async () => {
     const store = new RecordingResults(), io = effects();
+    identified(io);
     store.update(cut);
-    let finish!: (file: string) => void;
-    io.recover.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
+    let finish!: (outcome: { file: string }) => void;
+    io.recover.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const acting = store.act("a", "recover", io);
-    await vi.waitFor(() => expect(store.current?.recovering).toBe(true));
+    // A second request before the first's checks finish finds the row busy.
     expect(await store.act("a", "recover", io)).toBe(false);
-    finish("/Movies/a.mp4");
+    await vi.waitFor(() => expect(io.recover).toHaveBeenCalledOnce());
+    expect(store.current?.recovering).toBe(true);
+    finish({ file: "/Movies/a.mp4" });
     expect(await acting).toBe(true);
     expect(io.recover).toHaveBeenCalledExactlyOnceWith("/Movies/a.recording.mp4");
     expect(io.trash).toHaveBeenCalledExactlyOnceWith("/Movies/a.recording.mp4");
     expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a.mp4" });
     expect(store.current?.partialPath).toBeUndefined();
+    expect(store.current?.recordingPath).toBeUndefined();
     expect(store.current?.recovering).toBeUndefined();
     expect(failureOutcome(store.current!, "en")).toBe("Recovered as a.mp4. The partial recording was moved to the Trash.");
     expect(await store.act("a", "reveal", io)).toBe(true);
     expect(io.reveal).toHaveBeenCalledWith("/Movies/a.mp4");
   });
-  it("keeps the partial named when the Trash refuses it, and says so", async () => {
-    const store = new RecordingResults(), io = effects();
+  it("saves where the copy went before anything goes to the Trash, and keeps the partial when that save fails", async () => {
+    const saves: Array<Array<{ recoveredPath?: string; recordingPath?: string }>> = [];
+    let failing = false;
+    const store = new RecordingResults({ load: async () => [], save: async (rows) => { if (failing) throw new Error("ENOSPC"); saves.push(rows.map((r) => ({ ...r }))); } }, () => {}, () => {}, []);
+    const io = effects();
+    identified(io);
     store.update(cut);
-    io.trash.mockRejectedValueOnce(new Error("no Trash on this volume"));
+    io.trash.mockImplementationOnce(async () => { expect(saves.at(-1)?.[0]).toMatchObject({ recoveredPath: "/Movies/a recovered.mp4", recordingPath: "/Movies/a.recording.mp4" }); });
     expect(await store.act("a", "recover", io)).toBe(true);
-    expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a recovered.mp4", recordingPath: "/Movies/a.recording.mp4" });
-    expect(failureOutcome(store.current!, "en")).toBe("Recovered as a recovered.mp4. The partial recording could not be moved to the Trash.");
+    expect(io.trash).toHaveBeenCalledOnce();
+    expect(saves.at(-1)?.[0]?.recordingPath).toBeUndefined();
+    const other = new RecordingResults({ load: async () => [], save: async () => { if (failing) throw new Error("ENOSPC"); } }, () => {}, () => {}, []), io2 = effects();
+    identified(io2);
+    other.update(cut);
+    failing = true;
+    expect(await other.act("a", "recover", io2)).toBe(true);
+    expect(io2.trash).not.toHaveBeenCalled();
+    expect(other.current).toMatchObject({ recoveredPath: "/Movies/a recovered.mp4", recordingPath: "/Movies/a.recording.mp4" });
   });
-  it("leaves the row as it was when the recovery fails, and the partial where it is", async () => {
+  it("leaves a partial replaced under its name meanwhile, and one the Trash refuses, and says so", async () => {
+    for (const how of ["replaced", "refused"] as const) {
+      const store = new RecordingResults(), io = effects();
+      let swapped = false;
+      identified(io, () => swapped);
+      store.update(cut);
+      io.recover.mockImplementationOnce(async () => { swapped = how === "replaced"; return { file: "/Movies/a.mp4" }; });
+      if (how === "refused") io.trash.mockRejectedValueOnce(new Error("no Trash on this volume"));
+      expect(await store.act("a", "recover", io)).toBe(true);
+      if (how === "replaced") expect(io.trash).not.toHaveBeenCalled();
+      expect(store.current).toMatchObject({ outcome: "unknown", recoveredPath: "/Movies/a.mp4", recordingPath: "/Movies/a.recording.mp4" });
+      expect(failureOutcome(store.current!, "en")).toBe("Recovered as a.mp4. The partial recording could not be moved to the Trash.");
+    }
+  });
+  it("keeps the row partial with the reason when the recovery is refused or fails, and without one when it is cancelled", async () => {
     const store = new RecordingResults(), io = effects();
+    identified(io);
     store.update(cut);
-    io.recover.mockRejectedValueOnce(new Error("refused"));
-    expect(await store.act("a", "recover", io)).toBe(false);
-    expect(store.current).toMatchObject({ outcome: "partial", partialPath: "/Movies/a.recording.mp4" });
+    io.recover.mockResolvedValueOnce({ failed: "Another copy is being saved. Try again when it finishes." });
+    expect(await store.act("a", "recover", io)).toBe(true);
+    expect(store.current).toMatchObject({ outcome: "partial", partialPath: "/Movies/a.recording.mp4", recoverFailure: "Another copy is being saved. Try again when it finishes." });
     expect(store.current?.recovering).toBeUndefined();
+    io.recover.mockResolvedValueOnce({});
+    expect(await store.act("a", "recover", io)).toBe(true);
+    expect(store.current?.recoverFailure).toBeUndefined();
     expect(io.trash).not.toHaveBeenCalled();
   });
-  it("is refused for a partial gone meanwhile, which then reads as unknown, and while a recording is settling", async () => {
+  it("is refused while a recording is settling, and makes a partial gone meanwhile unknown", async () => {
     const store = new RecordingResults(), io = effects();
     store.update(cut);
     expect(await store.act("a", "recover", { ...io, settled: () => false })).toBe(false);
     io.stat.mockRejectedValueOnce(new Error("missing"));
     expect(await store.act("a", "recover", io)).toBe(false);
     expect(store.current?.outcome).toBe("unknown");
+    expect(store.current?.recovering).toBeUndefined();
     expect(io.recover).not.toHaveBeenCalled();
   });
 });

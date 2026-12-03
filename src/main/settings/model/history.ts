@@ -90,6 +90,7 @@ export function projectResult(result: RecordingResult, state: RecordingState, ct
         : failureGuidance(result.code, language, ctx.platform),
       persistenceWarning: result.persistenceFailed ? persistenceWarning(result.persistenceFailed, language) : "",
       ...(result.saving ? { saving: t("Saving this change…", language) } : result.recovering ? { saving: t("Recovering the recording…", language) } : {}),
+      ...(result.recoverFailure ? { actionFailure: result.recoverFailure } : {}),
       detail: result.detail,
       ...((result.recoveredPath ?? result.partialPath ?? result.recordingPath) ? {
         file: result.recoveredPath ?? result.partialPath ?? result.recordingPath,

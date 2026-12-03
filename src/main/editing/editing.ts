@@ -360,6 +360,11 @@ export class Editing {
   /** Increases with each open, so an answer for an earlier one is dropped. */
   private generation = 0;
   private exportRun: ExportRun | undefined;
+  /**
+   * A recovery (2026-12-03): beside an export, never with one, as both need the worker; it holds nothing of the edit
+   * view, which opens, saves and closes while it runs.
+   */
+  private recoveryRun: ExportRun | undefined;
   private saving: Promise<void> = Promise.resolve();
   private readonly files: PublicationFiles;
 
@@ -367,9 +372,9 @@ export class Editing {
     this.files = { ...defaultFiles, ...deps.files };
   }
 
-  /** Whether an export runs. */
+  /** Whether an export, or a recovery, runs. */
   get exporting(): boolean {
-    return this.exportRun !== undefined;
+    return this.exportRun !== undefined || this.recoveryRun !== undefined;
   }
 
   /** The edit view, while a recording is being edited. */
@@ -406,8 +411,8 @@ export class Editing {
       revision: open.record?.revision ?? 0,
       notes,
       outputSeconds: (plan?.outputDuration ?? 0) / timescale,
-      exportable: open.state === "ready" && !block && !this.exportRun && this.exportableEdit(open),
-      ...(block ? { blocked: block } : {}),
+      exportable: open.state === "ready" && !block && !this.exportRun && !this.recoveryRun && this.exportableEdit(open),
+      ...(block ? { blocked: block } : this.recoveryRun ? { blocked: translate("Save as… is unavailable while a recording is being recovered.", this.deps.language()) } : {}),
       export: open.export,
       ...(open.state === "ready" && open.record ? { copy: this.copyView(open) } : {}),
       ...(open.saveFailure ? { saveFailure: open.saveFailure } : {}),
@@ -514,7 +519,7 @@ export class Editing {
     try {
       await this.copyPreviewTracks(open, generation);
     } finally {
-      if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
+      if (!this.open && !this.exporting) this.deps.runner.closeIdle();
     }
   }
 
@@ -661,7 +666,7 @@ export class Editing {
 
   /** An answer for a view closed meanwhile: the worker it kept busy goes, unless something else uses it. */
   private abandoned(): false {
-    if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
+    if (!this.open && !this.exporting) this.deps.runner.closeIdle();
     return false;
   }
 
@@ -767,7 +772,7 @@ export class Editing {
 
   private async startExport(id: string, form: CopyForm): Promise<boolean> {
     const open = this.open;
-    if (!open || open.id !== id || open.state !== "ready" || !open.record || this.exportRun) return false;
+    if (!open || open.id !== id || open.state !== "ready" || !open.record || this.exportRun || this.recoveryRun) return false;
     if (this.deps.blocked() || !this.exportableEdit(open) || !this.copyForms(open).includes(form)) return false;
     const title = open.name.replace(/\.[^.]+$/, "");
     // Save a copy… (plan 100): into the folder chosen, the recording's own by default.
@@ -905,10 +910,10 @@ export class Editing {
   async recover(partial: string, named: (attempt: number) => string, progress: (fraction: number) => void): Promise<string> {
     const block = this.blockReason();
     if (block) throw new RecoveryRefused(block);
-    if (this.exportRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
+    if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
     const part = path.join(path.dirname(partial), partName(path.basename(partial, ".recording.mp4")));
     const run: ExportRun = { part, cancelled: false, started: false, promise: Promise.resolve() };
-    this.exportRun = run;
+    this.recoveryRun = run;
     const reserved: string[] = [];
     let settled: string[] = [];
     let published: string | undefined;
@@ -935,8 +940,8 @@ export class Editing {
         settled = await this.leftBehind([part], reserved);
       }
       await this.journal((entries) => entries.filter((entry) => !settled.includes(entryPath(entry)))).catch((cause: unknown) => this.deps.log(`editing: the export journal could not be written: ${String(cause)}`));
-      if (this.exportRun === run) this.exportRun = undefined;
-      if (!this.open) this.deps.runner.closeIdle();
+      if (this.recoveryRun === run) this.recoveryRun = undefined;
+      if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
       this.deps.changed();
     })();
     run.promise = done;
@@ -971,16 +976,26 @@ export class Editing {
     this.deps.changed();
   }
 
-  /** A recording or a Live preview is starting: it wins, and a running export is cancelled. */
-  yieldToCapture(): void {
-    this.cancelRunning("a recording or Live preview started");
+  private cancelRecovery(why: string): void {
+    const run = this.recoveryRun;
+    if (!run || run.cancelled) return;
+    run.cancelled = true;
+    this.deps.log(`editing: cancelling the recovery (${why})`);
+    if (run.started) this.deps.runner.cancel();
   }
 
-  /** Quit: cancels a running export and waits for it to end (the worker's cancel bound), then ends the worker. */
+  /** A recording or a Live preview is starting: it wins, and a running export or recovery is cancelled. */
+  yieldToCapture(): void {
+    this.cancelRunning("a recording or Live preview started");
+    this.cancelRecovery("a recording or Live preview started");
+  }
+
+  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the worker. */
   async shutdown(): Promise<void> {
-    const run = this.exportRun;
+    const run = this.exportRun ?? this.recoveryRun;
     if (run) {
       this.cancelRunning("quitting");
+      this.cancelRecovery("quitting");
       // The worker ends within its own bound; a publication held up by a slow volume is not waited for longer than
       // this: its temporary file stays journalled, and the next launch removes it.
       let timer: ReturnType<typeof setTimeout> | undefined;

@@ -99,8 +99,8 @@ import type { CountdownSeconds } from "../shared/countdown";
 import { DEFAULT_LANGUAGE, translate, type Language } from "../shared/i18n";
 import { formatFileName, windowFileName } from "../shared/file-name";
 import { EditStore, sourceIdentity } from "./editing/edit-store";
-import { ExportHost } from "./editing/export-host";
-import { Editing } from "./editing/editing";
+import { ExportFailure, ExportHost } from "./editing/export-host";
+import { Editing, RecoveryRefused } from "./editing/editing";
 import { mp4Facts } from "./library/mp4-duration";
 import { VersionCache } from "./sharing/version-cache";
 import { editableOf, inOutputFolder, Sharing, VersionFailed } from "./sharing/sharing";
@@ -1426,7 +1426,14 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recoverPartial: async (partial) => {
       const stem = path.basename(partial).replace(/\.recording\.mp4$/i, "");
       const { editable: marked } = await mp4Facts(partial);
-      return editing.recover(partial, (attempt) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined);
+      try {
+        return { file: await editing.recover(partial, (attempt) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined) };
+      } catch (cause) {
+        if (cause instanceof RecoveryRefused) return { failed: cause.message };
+        if (cause instanceof ExportFailure && cause.code === "cancelled") return {};
+        log(`recovery: ${partial} could not be recovered: ${String(cause)}`);
+        return { failed: translate("The recording could not be recovered.", settings.language) };
+      }
     },
     trashFile: file => shell.trashItem(file),
     openScreenCaptureSettings, openNotificationSettings, openMicrophoneSettings, openOptionalFeatures,

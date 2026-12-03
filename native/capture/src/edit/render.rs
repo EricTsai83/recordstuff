@@ -1199,6 +1199,28 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_already_made_plain_is_recovered_ending_where_it_ended() {
+        use crate::mux::mp4::{HybridMp4, Sample};
+        let audio = TrackConfig { skip: 2112, ..crate::mux::mp4::tests::audio_config() };
+        let mut mp4 = HybridMp4::create(Vec::new(), vec![crate::mux::mp4::tests::video_config(), audio]).unwrap();
+        let screen: Vec<Vec<u8>> = (0..30).map(|n| vec![1, n as u8]).collect();
+        mp4.write_fragment(0, &screen.iter().enumerate().map(|(n, d)| Sample { data: d, duration: 3000, sync: n == 0 }).collect::<Vec<_>>()).unwrap();
+        let sound = vec![vec![2u8; 9]; 47];
+        mp4.write_fragment(1, &sound.iter().map(|d| Sample { data: d, duration: 1024, sync: true }).collect::<Vec<_>>()).unwrap();
+        // Stopped two pictures before its last: the edit list leaves them out.
+        mp4.set_presented(0, 28 * 3000);
+        mp4.set_presented(1, 47 * 1024 - 2112);
+        let (_, file) = mp4.finish().unwrap();
+        let before = parse(&file).unwrap();
+        let (partial, plain, bytes) = recovered("already-plain", &file);
+        assert!(!partial.fragmented && !plain.fragmented);
+        let after = parse(&bytes).unwrap();
+        assert_eq!(after.tracks[0].edit, before.tracks[0].edit, "the pictures end where they ended");
+        assert_eq!(after.tracks[1].edit, before.tracks[1].edit);
+        assert_eq!(plain.video.times, partial.video.times);
+    }
+
+    #[test]
     fn a_plain_recording_cut_short_is_recovered_plain() {
         let mut file = crate::edit::source::tests::interrupted_plain_recording();
         file.truncate(file.len() - 3);

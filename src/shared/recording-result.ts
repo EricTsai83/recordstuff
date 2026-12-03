@@ -49,4 +49,6 @@ export interface RecordingResult extends RecordingFailure {
   restored?: boolean;
   /** Runtime only: its partial recording is being recovered. */
   recovering?: true;
+  /** Runtime only: why its partial recording could not be recovered, in the app's language, until the next attempt. */
+  recoverFailure?: string;
 }
