@@ -682,6 +682,19 @@ function LiveRow({ type }: { type: SettingsGroup | undefined }) {
 }
 
 /**
+ * Over the stage while Live preview cannot be turned on between recordings (2026-12-03, the maintainer's request): the
+ * picture dimmed and, where Turn on preview would be, why, with a lock: words, not a button, so nothing there looks
+ * as if it could be pressed. What fixes it is the status card's (Open System Settings).
+ */
+function StageUnavailable({ note }: { note: string }) {
+  return (
+    <div className="studio-stage-start studio-stage-unavailable">
+      <p id="setting-studioLive-note" className="studio-stage-unavailable-note"><Lock aria-hidden="true" />{note}</p>
+    </div>
+  );
+}
+
+/**
  * Over the stage while Live preview is off (2026-10-25, at the maintainer's request): a glass button in the middle of the
  * picture that turns Live preview on as the switch in the toolbar does. Always in sight since 2026-10-31 (the
  * maintainer's request: shown only on hover, the bare gradient read as a picture that had not loaded); its words say
@@ -757,16 +770,20 @@ export function Studio() {
         <section className="studio-stage" aria-label={preview.label}
           style={{ ["--preview-ratio" as string]: preview.cameraPreview.display.width / preview.cameraPreview.display.height }}>
           <CameraPreview group={preview} preview={preview.cameraPreview} disabled={!preview.enabled} statusOutside shown={live ? shown : undefined}
-            overlay={live && shown.off && live.enabled && model.committed(live) !== "on" ? <StageStart live={live} /> : undefined}
+            overlay={live && shown.off && model.committed(live) !== "on"
+              ? live.enabled ? <StageStart live={live} /> : live.note ? <StageUnavailable note={live.note} /> : undefined : undefined}
             describedBy={preview.info ? "setting-cameraPreview-info" : undefined} />
           {/* Over the stage, not under it, so the picture keeps its size while a Live preview starts (2026-10-24). The
               camera's own state is its picker's to say (plan 097, D2). */}
-          {live?.note && <p id="setting-studioLive-note" className="studio-stage-note" role="status">{live.note}</p>}
+          {live?.note && live.enabled && <p id="setting-studioLive-note" className="studio-stage-note" role="status">{live.note}</p>}
           {/* How to move the bubble, for assistive technology only: on screen the bubble shows it can be dragged. */}
           {preview.info && <p id="setting-cameraPreview-info" className="sr-only">{preview.info}</p>}
           <Failures groups={[preview]} />
         </section>
       )}
+      {/* Without a stage (its display gone) the reason Live preview's switch points to is said to assistive technology
+          here (review S3). */}
+      {!preview?.cameraPreview && live?.note && <p id="setting-studioLive-note" className="sr-only">{live.note}</p>}
       <Sources phase={controls?.phase} />
       <LiveRow type={type} />
     </div>

@@ -451,7 +451,16 @@ describe("the Recording Studio's controls (plan 075, D19)", () => {
       const state = { type: "needsPermission" as const, needsRelaunch };
       expect(controls(state)).toMatchObject({ label: "Screen recording permission required", choices: [{ id: "start", enabled: false }] });
       expect(settingsAction(state, context, "studioControls", "start")).toBeUndefined();
+      // Live preview cannot be turned on, and the stage says why (2026-12-03).
+      const mac = { ...context, camera: { enabled: false, available: true } };
+      expect(group(state, mac, "studioLive")).toMatchObject({ enabled: false, noteKind: "explanation",
+        note: needsRelaunch ? "Relaunch RecordStuff to preview" : "Preview needs screen recording permission" });
     }
+  });
+  it("say over the stage why Live preview cannot start without Windows's media components, and nothing once it can", () => {
+    const mac = { ...context, camera: { enabled: false, available: true } };
+    expect(group(idle, { ...mac, mediaComponentsMissing: true }, "studioLive")).toMatchObject({ enabled: false, note: "Preview needs Windows's media components" });
+    expect(group(idle, mac, "studioLive")?.note).toBeUndefined();
   });
 });
 
