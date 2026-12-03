@@ -76,15 +76,19 @@ fn candidate(hwnd: HWND) -> Option<Candidate> {
     // A UWP app's frame belongs to ApplicationFrameHost.exe, its content and sound to the app's own process, the
     // frame's CoreWindow (issue #61, review S1: a window records its app's sound alone, which process loopback takes by
     // that process). The frame stays the window recorded and raised.
+    // A frame whose app is not found yet is left out until it is (review round 2): listed under the host, its recording
+    // would take the host's silence, and its process would change under a window already chosen.
     if class == "ApplicationFrameWindow" {
-        let content = unsafe { FindWindowExW(Some(hwnd), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) };
-        if let Some(content) = content.ok().filter(|content| !content.is_invalid()) {
-            let mut app_pid = 0u32;
-            unsafe { GetWindowThreadProcessId(content, Some(&mut app_pid)) };
-            if app_pid != 0 {
-                pid = app_pid;
-            }
+        let content = unsafe { FindWindowExW(Some(hwnd), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) }.ok()?;
+        if content.is_invalid() {
+            return None;
         }
+        let mut app_pid = 0u32;
+        unsafe { GetWindowThreadProcessId(content, Some(&mut app_pid)) };
+        if app_pid == 0 {
+            return None;
+        }
+        pid = app_pid;
     }
     Some(Candidate {
         id: hwnd.0 as usize as u64,

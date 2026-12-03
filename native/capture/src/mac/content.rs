@@ -276,8 +276,12 @@ pub fn audio_filter(
         // A window's app alone, the default since issue #61 (2026-12-03): the window's own stream carries it, as Cap's
         // does, since ScreenCaptureKit gives a window's filter its app's sound; no second stream, whose 2x2 picture macOS
         // showed as a blank entry in its sharing menu.
-        // Never RecordStuff's own process (review S2), which the audio-only stream's filter would leave out.
-        (SystemAudio::Apps(pids), Source::Window(id)) if window_owner(content, *id).is_some_and(|owner| pids == &[owner] && !own_pids.contains(&owner)) => {
+        // Never one of RecordStuff's own apps, its helpers included (review S2), which the audio-only stream's filter
+        // would leave out.
+        (SystemAudio::Apps(pids), Source::Window(id))
+            if window_owner(content, *id)
+                .is_some_and(|owner| pids == &[owner] && !own_apps(content, own_pids).iter().any(|app| unsafe { app.processID() } == owner)) =>
+        {
             Ok(None)
         }
         (SystemAudio::Apps(pids), _) => {
