@@ -125,7 +125,7 @@ export type ExportHostMessage =
   | { type: "exported"; id: number; result: ExportResult }
   | { type: "failed"; id: number; code: ExportFailureCode; detail: string }
   | { type: "copied"; id: number; bytes: number }
-  | { type: "extracted"; id: number; bytes: number };
+  | { type: "extracted"; id: number; bytes: number; /** A recovery's copy only: whether it is an editable recording. */ editable?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -158,7 +158,8 @@ export function isExportHostMessage(value: unknown): value is ExportHostMessage 
         && isCount(result["reencodedFrames"]) && isCount(result["reencodedPackets"]);
     }
     case "failed": return isCount(value["id"]) && isExportFailureCode(value["code"]) && typeof value["detail"] === "string";
-    case "copied": case "extracted": return isCount(value["id"]) && isTime(value["bytes"]);
+    case "copied": return isCount(value["id"]) && isTime(value["bytes"]);
+    case "extracted": return isCount(value["id"]) && isTime(value["bytes"]) && (value["editable"] === undefined || typeof value["editable"] === "boolean");
     default: return false;
   }
 }

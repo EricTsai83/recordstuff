@@ -48,6 +48,8 @@ export interface ExportRunner {
   extract(request: { source: string; track: ExtractTrack; output: string }): Promise<number>;
   /** Plan 100: tracks copied into a file of their own, for Save a copy…'s Sound only. */
   copyTracks(request: CopyTracksRequest, progress: (fraction: number) => void): Promise<number>;
+  /** A recording cut short copied whole (2026-12-03): the bytes, and whether the copy is an editable recording. */
+  copyWhole(request: { source: string; output: string }, progress: (fraction: number) => void): Promise<{ bytes: number; editable: boolean }>;
   cancel(): void;
   closeIdle(): void;
   close(): void;
@@ -944,9 +946,7 @@ export class Editing {
    * journalled, published without replacing anything, and cancelled by a recording, a Live preview or quit. The path
    * published; throws `RecoveryRefused` when it cannot start now, an `ExportFailure` when the worker failed.
    */
-  async recover(partial: string, named: (attempt: number, editable: boolean) => string, progress: (fraction: number) => void,
-    /** Whether the copy written is an editable recording, read from the copy itself (it is local and whole). */
-    editable: (copy: string) => Promise<boolean> = async () => false): Promise<{ file: string; mark: FileMark }> {
+  async recover(partial: string, named: (attempt: number, editable: boolean) => string, progress: (fraction: number) => void): Promise<{ file: string; mark: FileMark }> {
     const block = this.blockReason();
     if (block) throw new RecoveryRefused(block);
     if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
@@ -967,13 +967,13 @@ export class Editing {
         run.started = true;
         this.deps.recovering?.();
         this.deps.log(`editing: recovering ${partial} into ${part}`);
-        const bytes = await this.deps.runner.copyTracks({ source: partial, tracks: ["whole"], output: part }, progress);
+        // The engine says whether the copy it wrote is editable: its name takes the marker without reading it again.
+        const { bytes, editable } = await this.deps.runner.copyWhole({ source: partial, output: part }, progress);
         if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it was published");
         // The copy as written, known again by its inode wherever it is published (a link or a rename keeps it).
         staged = await this.files.mark(part);
         if (!staged) throw new ExportFailure("output_write_failed", "the copy was gone before it was published");
-        const marked = await editable(part);
-        published = await publish(part, (attempt) => named(attempt, marked), this.files, this.deps.log, async (target, mark) => {
+        published = await publish(part, (attempt) => named(attempt, editable), this.files, this.deps.log, async (target, mark) => {
           if (!reserved.includes(target)) reserved.push(target);
           const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
           await this.journal((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);

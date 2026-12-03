@@ -41,7 +41,7 @@ describe("the export worker's versions (plan 100)", () => {
         run: async (request) => { said.push(`run ${request.source}`); return { plan, bytes: 1, reencodedFrames: 0, reencodedPackets: 0 }; },
         cancel: () => undefined,
         extract: async () => 1,
-        copyTracks: async (source, tracks, output) => { said.push(`copy ${source} ${tracks.join("+")} > ${output}`); report?.(0.5); return 9; },
+        copyTracks: async (source, tracks, output) => { said.push(`copy ${source} ${tracks.join("+")} > ${output}`); report?.(0.5); return { bytes: 9, editable: tracks.includes("whole") }; },
         setBackground: (on) => { said.push(`background ${on}`); return true; },
       },
     );
@@ -61,6 +61,8 @@ describe("the export worker's versions (plan 100)", () => {
       "copy /d.recording.mp4 whole > /.d.part"]);
     expect(sent).toContainEqual({ type: "progress", id: 4, fraction: 0.5 });
     expect(sent).toContainEqual({ type: "extracted", id: 4, bytes: 9 });
+    // Only a recovery's copy says whether it is editable.
+    expect(sent).toContainEqual({ type: "extracted", id: 10, bytes: 9, editable: true });
     expect(sent.some((message) => "id" in message && (message.id === 7 || message.id === 8 || message.id === 9))).toBe(false);
   });
 

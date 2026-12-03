@@ -83,6 +83,14 @@ export class ExportHost {
     return this.request("tracks", request, progress) as Promise<number>;
   }
 
+  /**
+   * A recording cut short copied whole into `output`, which must not exist (2026-12-03): every track and its
+   * description; the bytes, and whether the copy is an editable recording. Cancelled as an export is.
+   */
+  copyWhole(request: { source: string; output: string }, progress: (fraction: number) => void): Promise<{ bytes: number; editable: boolean }> {
+    return this.request("tracks", { ...request, tracks: ["whole"] }, progress) as Promise<{ bytes: number; editable: boolean }>;
+  }
+
   /** Exports into `request.output`, which must not exist; `progress` hears the fraction done. */
   export(request: ExportRequest & { output: string }, progress: (fraction: number) => void): Promise<ExportResult> {
     return this.request("export", request, progress) as Promise<ExportResult>;
@@ -208,7 +216,7 @@ export class ExportHost {
       case "progress": this.pending.get(message.id)?.progress?.(message.fraction); return;
       case "inspected": this.settle(message.id, undefined, message.plan); return;
       case "exported": this.settle(message.id, undefined, message.result); return;
-      case "extracted": this.settle(message.id, undefined, message.bytes); return;
+      case "extracted": this.settle(message.id, undefined, message.editable === undefined ? message.bytes : { bytes: message.bytes, editable: message.editable }); return;
       case "failed": this.settle(message.id, new ExportFailure(message.code, message.detail)); return;
     }
   }

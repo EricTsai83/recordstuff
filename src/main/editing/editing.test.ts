@@ -64,6 +64,11 @@ function runner(outcome: () => Promise<void> | void = () => undefined, editable?
       fs.writeFileSync(output, `${tracks.join("+")} of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
       return 1;
     }),
+    // A recovery's whole copy: "whole of" what the partial held, editable as `wholeEditable` says.
+    copyWhole: vi.fn(async ({ source: from, output }: { source: string; output: string }): Promise<{ bytes: number; editable: boolean }> => {
+      fs.writeFileSync(output, `whole of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
+      return { bytes: 1, editable: false };
+    }),
     cancel: () => { calls.cancel++; cancelled?.(); },
     closeIdle: () => { calls.closeIdle++; },
     close: () => { calls.close++; },
@@ -481,7 +486,7 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     // Known by the inode written, which publishing kept.
     expect(mark).toMatchObject({ ino: fs.statSync(recovered).ino, size: fs.statSync(recovered).size });
     expect(fs.readFileSync(recovered, "utf8")).toBe("whole of fragments");
-    expect(ctx.worker.copyTracks).toHaveBeenCalledWith(expect.objectContaining({ source: partial, tracks: ["whole"] }), expect.any(Function));
+    expect(ctx.worker.copyWhole).toHaveBeenCalledWith(expect.objectContaining({ source: partial }), expect.any(Function));
     expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
     expect(ctx.published).toEqual([recovered]);
     expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
@@ -497,26 +502,26 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toBeInstanceOf(RecoveryRefused);
     ctx.block(undefined);
     let release!: () => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
       fs.writeFileSync(output, "part", { flag: "wx" });
       await new Promise<void>((resolve) => { release = resolve; });
-      return 4;
+      return { bytes: 4, editable: false };
     });
     const first = ctx.editing.recover(partial, named, () => undefined);
     await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toThrow("Another copy is being saved");
     release();
     await first;
-    expect(ctx.worker.copyTracks).toHaveBeenCalledTimes(1);
+    expect(ctx.worker.copyWhole).toHaveBeenCalledTimes(1);
   });
 
   it("is cancelled by quit, which waits for it: the partial stays and the journal is empty", async () => {
     const ctx = setup();
     const partial = partialIn();
     let fail!: (cause: unknown) => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
       fs.writeFileSync(output, "part", { flag: "wx" });
-      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
     });
     const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
@@ -536,9 +541,9 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     await expect(ctx.editing.recover(partial, named, () => undefined)).rejects.toThrow("Close the edit view, then try again.");
     ctx.editing.choose("rec", { action: "close" });
     let fail!: (cause: unknown) => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
       fs.writeFileSync(output, "part", { flag: "wx" });
-      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
     });
     const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
@@ -554,9 +559,9 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     const ctx = setup();
     const partial = partialIn();
     let fail!: (cause: unknown) => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
       fs.writeFileSync(output, "part", { flag: "wx" });
-      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
     });
     const recovering = ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
@@ -573,7 +578,7 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     const ctx = setup();
     const partial = partialIn();
     let started = false;
-    ctx.worker.copyTracks.mockImplementationOnce(async () => { started = true; return await new Promise<number>(() => {}); });
+    ctx.worker.copyWhole.mockImplementationOnce(async () => { started = true; return await new Promise<{ bytes: number; editable: boolean }>(() => {}); });
     void ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
     await vi.waitFor(() => expect(started).toBe(true));
     const began = Date.now();
@@ -601,15 +606,16 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(fs.readFileSync(partial, "utf8")).toBe("fragments");
   });
 
-  it("names the copy editable by what the copy it wrote holds", async () => {
+  it("names the copy editable as the engine said of the copy it wrote, reading nothing again", async () => {
     const ctx = setup();
     const partial = partialIn();
-    const read: string[] = [];
-    const { file } = await ctx.editing.recover(partial, (attempt, editable) => `${attempt === 1 ? "x" : `x-${attempt}`}${editable ? ".recordstuff" : ""}.mp4`,
-      () => undefined, async (copy) => { read.push(path.basename(copy)); return true; });
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
+      fs.writeFileSync(output, "editable", { flag: "wx" });
+      return { bytes: 8, editable: true };
+    });
+    const { file } = await ctx.editing.recover(partial, (attempt, editable) => `${attempt === 1 ? "x" : `x-${attempt}`}${editable ? ".recordstuff" : ""}.mp4`, () => undefined);
     expect(path.basename(file)).toBe("x.recordstuff.mp4");
-    expect(read).toHaveLength(1);
-    expect(read[0]).toMatch(OWNED_PART);
+    expect(ctx.worker.inspect).not.toHaveBeenCalled();
   });
 
   it("cancelled while it publishes is cancelled, not failed", async () => {
@@ -628,9 +634,9 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     const ctx = setup();
     const partial = partialIn();
     let fail!: (cause: unknown) => void;
-    ctx.worker.copyTracks.mockImplementationOnce(async ({ output }: { output: string }) => {
+    ctx.worker.copyWhole.mockImplementationOnce(async ({ output }: { output: string }) => {
       fs.writeFileSync(output, "part", { flag: "wx" });
-      return await new Promise<number>((_resolve, reject) => { fail = reject; });
+      return await new Promise<{ bytes: number; editable: boolean }>((_resolve, reject) => { fail = reject; });
     });
     const recovering = ctx.editing.recover(partial, named, () => undefined).catch((cause: unknown) => cause);
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));

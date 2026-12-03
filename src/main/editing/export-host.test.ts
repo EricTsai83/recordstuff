@@ -190,6 +190,15 @@ describe("the export worker's supervisor", () => {
     expect(child.killed).toBe(false);
   });
 
+  it("copies a recording cut short whole and answers whether the copy is editable (2026-12-03)", async () => {
+    const ctx = setup();
+    const copied = ctx.host.copyWhole({ source: "/b.recording.mp4", output: "/.b.part" }, () => undefined);
+    const child = await ready(ctx);
+    expect(child.sent.find((m) => m.type === "tracks")).toMatchObject({ request: { source: "/b.recording.mp4", output: "/.b.part", tracks: ["whole"] } });
+    child.deliver({ type: "extracted", id: child.last("tracks"), bytes: 9, editable: true });
+    await expect(copied).resolves.toEqual({ bytes: 9, editable: true });
+  });
+
   it("never ends the worker for a request sent after the cancel, whether the cancelled one ends in time or not", async () => {
     for (const ends of [true, false]) {
       const ctx = setup();

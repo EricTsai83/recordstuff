@@ -234,9 +234,11 @@ pub fn copy_tracks(source_path: &Path, output_path: &Path, which: &[Extract], pr
 /// creates: every track in its order, a camera or an input's sound it wrote nothing of yet kept empty in its place, and
 /// its description, so an editable recording stays editable (the maintainer's decision, 2026-12-03). Nothing is
 /// encoded; what a cut-off last fragment held is left out, as every reader leaves it out.
-pub fn recover(source_path: &Path, output_path: &Path, progress: &mut dyn FnMut(f64), cancel: &Control) -> Result<u64, ExportError> {
+/// The bytes written, and whether the copy is an editable recording (it holds a description), so its name says so.
+pub fn recover(source_path: &Path, output_path: &Path, progress: &mut dyn FnMut(f64), cancel: &Control) -> Result<(u64, bool), ExportError> {
     let source = File::open(source_path).map_err(|e| ExportError::read(&e))?;
     let (whole, description) = source::read_whole(&source)?;
+    let editable = description.is_some();
     let tracks = whole
         .iter()
         .map(|t| Copied {
@@ -249,7 +251,8 @@ pub fn recover(source_path: &Path, output_path: &Path, progress: &mut dyn FnMut(
             ticks: 0,
         })
         .collect();
-    write_copies(&source, tracks, description.map(String::into_bytes), output_path, progress, cancel)
+    let bytes = write_copies(&source, tracks, description.map(String::into_bytes), output_path, progress, cancel)?;
+    Ok((bytes, editable))
 }
 
 /// Copies `tracks` of `source`, in their order, into a new plain MP4 at `output_path` with `metadata` in its `udta`.
@@ -1131,7 +1134,8 @@ mod tests {
         std::fs::write(&partial, file).unwrap();
         let output = temp(&format!("recover-{name}"));
         let mut reported = Vec::new();
-        recover(&partial, &output, &mut |f| reported.push(f), &Control::new(false)).unwrap();
+        let (_, editable) = recover(&partial, &output, &mut |f| reported.push(f), &Control::new(false)).unwrap();
+        assert_eq!(editable, source::read(file).unwrap().description.is_some(), "it says whether the copy is editable");
         assert_eq!(reported.last(), Some(&1.0));
         let bytes = std::fs::read(&output).unwrap();
         std::fs::remove_file(&partial).unwrap();

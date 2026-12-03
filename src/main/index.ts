@@ -1427,15 +1427,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recoverPartial: async (partial) => {
       const stem = path.basename(partial).replace(/\.recording\.mp4$/i, "");
       try {
-        // Named as it would have been saved, its editable marker read from the copy just written (a local, whole file).
-        const { file, mark } = await editing.recover(partial, (attempt, marked) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined,
-          async (copy) => {
-            // The boxes read quickly, else the worker reads the whole copy: an editable recording keeps its marker.
-            const facts = await mp4Facts(copy);
-            if (!facts.unread) return facts.editable;
-            const plan = await exportHost.inspect({ source: copy, removed: [] }).catch(() => undefined);
-            return plan ? plan.editable !== null && plan.editable !== undefined : true;
-          });
+        // Named as it would have been saved, marked editable as the engine said of the copy it wrote.
+        const { file, mark } = await editing.recover(partial, (attempt, marked) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined);
         return { file, copy: { ino: mark.ino, dev: mark.dev, size: mark.size, ...(mark.mtimeMs === undefined ? {} : { mtimeMs: mark.mtimeMs }) } };
       } catch (cause) {
         if (cause instanceof RecoveryRefused) return { failed: cause.message };

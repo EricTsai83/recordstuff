@@ -316,25 +316,32 @@ pub struct CopyTracksTask {
     progress: Arc<ProgressCallback>,
 }
 
+/// What a copy of tracks wrote: its bytes, and whether it is an editable recording (only a recovery's can be).
+#[napi(object)]
+pub struct CopiedTracks {
+    pub bytes: f64,
+    pub editable: bool,
+}
+
 impl Task for CopyTracksTask {
-    type Output = f64;
-    type JsValue = f64;
+    type Output = (f64, bool);
+    type JsValue = CopiedTracks;
 
     fn compute(&mut self) -> Result<Self::Output> {
         let progress = self.progress.clone();
         let mut report = move |fraction: f64| {
             progress.call(fraction, ThreadsafeFunctionCallMode::NonBlocking);
         };
-        let bytes = match &self.which {
-            Some(which) => render::copy_tracks(&self.source, &self.output, which, &mut report, &self.cancel),
+        let (bytes, editable) = match &self.which {
+            Some(which) => render::copy_tracks(&self.source, &self.output, which, &mut report, &self.cancel).map(|bytes| (bytes, false)),
             None => render::recover(&self.source, &self.output, &mut report, &self.cancel),
         }
         .map_err(reject)?;
-        Ok(bytes as f64)
+        Ok((bytes as f64, editable))
     }
 
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(output)
+    fn resolve(&mut self, _env: Env, (bytes, editable): Self::Output) -> Result<Self::JsValue> {
+        Ok(CopiedTracks { bytes, editable })
     }
 }
 
@@ -453,8 +460,8 @@ impl NativeExport {
     /// disabled ones), as they are, into `output`, which must not exist (plan 100): a version that needs no rendering, or
     /// one of a recording's sources. `whole`, alone, copies every track in its place with the recording's description: a
     /// recording cut short, recovered as a plain file, editable as it was. Progress is reported as an export's, and
-    /// `cancel` stops it. The bytes written.
-    #[napi(ts_return_type = "Promise<number>")]
+    /// `cancel` stops it. The bytes written, and whether the copy is an editable recording.
+    #[napi(ts_return_type = "Promise<CopiedTracks>")]
     pub fn copy_tracks(&self, source: String, tracks: Vec<String>, output: String) -> Result<AsyncTask<CopyTracksTask>> {
         let whole = tracks.iter().any(|track| track == "whole");
         if whole && tracks.len() != 1 {
