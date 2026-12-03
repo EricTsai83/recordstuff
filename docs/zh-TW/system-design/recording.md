@@ -29,7 +29,7 @@ stateDiagram-v2
     stopping --> idle: failed
 ```
 
-`needsPermission` 帶 `needsRelaunch`；`idle` 可帶 `outputDirUnavailable`。`countdown` 帶 `remaining`，為整數秒且至少為 1；`record` 等待 `started` 期間維持 1。最新權限狀態不是 granted 時，session 結束（stopped、failed 或取消）會進入 needsPermission 而不是 idle（見[螢幕權限](desktop.md#螢幕權限)）；idle 時權限被收回會立刻進入 needsPermission，session 進行中被收回則等到它結束。`recording` 帶 ISO `startedAt`。錯誤是 `failed` 事件，沒有持久的 `failed` 狀態；取消既不是失敗也不是狀態。缺權限時點圖示只發 `permissionRequested`；stopping 期間與 starting 的第一秒內點擊無作用，並寫入 log。倒數期間，以及 start 已持續一秒後，點擊或按快捷鍵會取消（見[倒數](#倒數)）。
+`needsPermission` 帶 `needsRelaunch`；`idle` 可帶 `outputDirUnavailable`。`countdown` 帶 `remaining`，為整數秒且至少為 1；`record` 等待 `started` 期間維持 1。最新權限狀態不是 granted 時，session 結束（stopped、failed 或取消）會進入 needsPermission 而不是 idle（見[螢幕權限](desktop.md#螢幕權限)）；idle 時權限被收回會立刻進入 needsPermission；尚未被開始接手的即時預覽期間被收回也一樣，並會取消該預覽；錄影嘗試進行中被收回則等到它結束。`recording` 帶 ISO `startedAt`。錯誤是 `failed` 事件，沒有持久的 `failed` 狀態；取消既不是失敗也不是狀態。缺權限時點圖示只發 `permissionRequested`；stopping 期間與 starting 的第一秒內點擊無作用，並寫入 log。倒數期間，以及 start 已持續一秒後，點擊或按快捷鍵會取消（見[倒數](#倒數)）。
 
 ### Session 階段
 
@@ -52,19 +52,19 @@ stateDiagram-v2
     stopping --> none: stopped（存檔在背景繼續）
 ```
 
-每個階段也都可能以取消或失敗結束，圖中省略；兩者都會釋放 session，並如上所述落定狀態。送出 `record` 之前還沒有擷取到任何內容，所以這時結束一律是取消或開始失敗，不留檔；送出 `record` 之後結束，則是會存檔的停止，或保留部分檔案的失敗。
+圖中省略下表的取消與失敗；兩者都會釋放 session，並如上所述落定狀態。送出 `record` 之前還沒有擷取到任何內容，所以這時結束一律是取消或開始失敗，不留檔。送出 `record` 之後結束，則是會存檔的停止，或盡量保留部分檔案的失敗（失敗紀錄會說明有保留、沒有，或無法確定），只剩兩種取消：`started` 之前視窗不可用，以及 stop-on-start 的擷取在第一個畫面前就結束，存檔時發現是空的，便回報為要求停止的那次取消。取消一律不記失敗；只有原本要錄影的開始因視窗不可用而取消時，會有它自己的通知（見[錄一個視窗](#錄一個視窗)）。
 
-| 階段 | 對外狀態 | 以取消結束（不留檔、不記失敗、不通知） | 以失敗結束 |
+| 階段 | 對外狀態 | 以取消結束（不留檔、不記失敗） | 以失敗結束 |
 | --- | --- | --- | --- |
-| opening | starting；即時預覽時為 idle | 選單的取消錄影、超過 1 秒寬限後的 toggle、退出；睡眠會標記此次嘗試（`cancelOnPrepared`），之後任何結束都算作這次取消 | output_open_failed、disk_full、開啟資料夾的期限 |
-| preparing | 同 opening | 同 opening；視窗不可用 | 所有開始錯誤都是 capture_start_failed（權限、螢幕、麥克風、相機、host 失聯），以及擷取請求期限 |
+| opening | starting；即時預覽時為 idle | 選單的取消錄影、超過 1 秒寬限後的 toggle、退出；睡眠會標記此次嘗試（`cancelOnPrepared`），之後任何結束都算作這次取消；尚未被開始接手的即時預覽在這裡遇到任何失敗也以取消結束，由錄影工作室說明原因 | output_open_failed、disk_full、opening 階段的期限 |
+| preparing | 同 opening | 同 opening；視窗不可用 | host 指名的開始錯誤（permission_denied、no_display、microphone_unavailable、camera_unavailable 等），否則為 capture_start_failed，例如 host 失聯或擷取請求期限 |
 | previewing | idle | 離開或隱藏錄影工作室、變更其設定、權限被收回、睡眠、退出、對另一個來源按開始；預覽本身的失敗也以這種方式結束，由錄影工作室說明原因 | 無 |
-| countdown | countdown | toggle、選單的取消錄影、退出、睡眠、視窗不可用 | capture_start_failed（螢幕被移除、host 失聯） |
-| arming | 關閉倒數時為 starting，倒數後為 countdown（1） | 只有視窗不可用；toggle、選單的取消錄影、退出或睡眠會變成 stop-on-start，擷取一開始就停止並存檔 | capture_start_failed（期限內沒有 `started`、`record` 被拒） |
-| recording | recording | 無：toggle、過時選單的取消錄影、退出、睡眠、錄的視窗關閉與磁碟空間不足都會停止並存檔 | capture_failed、output_write_failed、disk_full、螢幕被移除、host 失聯；保留部分檔案 |
+| countdown | countdown | toggle、選單的取消錄影、退出、睡眠、視窗不可用 | capture_start_failed（錄的螢幕被移除、host 失聯） |
+| arming | 關閉倒數時為 starting，倒數後為 countdown（1） | 視窗不可用；選單的取消錄影、退出、睡眠，或 toggle（對外狀態仍為 starting 時須超過 1 秒寬限）會變成 stop-on-start，擷取一開始就停止並存檔，若沒有任何畫面則以那次取消結束 | capture_start_failed（期限內沒有 `started`、`record` 被拒） |
+| recording | recording | 無：toggle、過時選單的取消錄影、退出、睡眠、錄的視窗關閉與磁碟空間不足都會停止並存檔 | capture_failed、output_write_failed、disk_full、錄的螢幕被移除、host 失聯；盡可能保留部分檔案 |
 | stopping | stopping | 無：按下一律忽略 | stop_timeout，或在 `stopped` 之前到達的失敗 |
 
-設計在這些階段間維持五條規則：取消不留檔、不回報任何東西，而且只會結束尚未擷取的嘗試；狀態為 idle 時，仍在執行的擷取都已被要求停止（過時 session 遲到的 `prepared` 或 `started` 會再被停止一次）；送出 `record` 後的取消，最後一定是擷取已停止、結果為存檔或失敗，不會讓擷取繼續跑；睡眠或退出一定會結束進行中的 session；背景存檔不論下一個 session 怎麼樣，最後都會存成。以 TLA+ 模型描述這些階段與 host 的回覆（任意順序、也包括過時 session 的回覆）檢查後，找不到違反這些規則的路徑（2026-12-04，兩個 session，8,450 個狀態）；模型沒有放進 repository，因為沒有任何檢查會拿它對照程式碼。
+設計在這些階段間維持五條規則：取消不留檔、不記失敗，也不會丟掉任何已錄到的畫面；狀態為 idle 時，除了即時預覽之外，仍在執行的擷取都已被要求停止（過時 session 遲到的 `prepared` 或 `started` 會再被停止一次）；送出 `record` 後的取消，最後一定是擷取已停止，不會讓擷取繼續跑；睡眠或退出一定會結束進行中的 session；背景存檔屬於它自己的 session，下一個 session 做什麼都不會結束或改變它。以 TLA+ 模型描述這些階段與 host 的回覆（任意順序、也包括過時 session 的回覆）檢查後，在模型的假設下找不到違反這些規則的路徑（2026-12-04，兩個 session，8,450 個狀態）；模型沒有放進 repository，因為沒有任何檢查會拿它對照程式碼。
 
 ## 開始流程
 
