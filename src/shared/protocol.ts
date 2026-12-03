@@ -167,8 +167,11 @@ export type MainMessage =
    * no session, which main ends to stop following.
    */
   | { type: "watchWindow"; windowId: number }
-  /** Asks the process following `windowId` whether it exists now: answered with `windowPresent`, or `windowGone`. */
-  | { type: "checkWindow"; windowId: number }
+  /**
+   * Asks the process following `windowId` whether it exists now: answered with `windowPresent` carrying `request`, or
+   * `windowGone` once two asks a moment apart both miss it.
+   */
+  | { type: "checkWindow"; windowId: number; request: number }
   /**
    * The camera's bubble and whether it is shown, for the session's next frames (plan 075, D7 and D13); answered with
    * nothing. `camera.deviceId` is ignored: the camera is not switched while recording.
@@ -254,8 +257,8 @@ export type HostMessage =
   | { type: "windowUnavailable"; sessionId: string; detail: string }
   /** The window `watchWindow` follows no longer exists: closed, or its app quit. Told once. */
   | { type: "windowGone"; windowId: number }
-  /** The answer to `checkWindow` while the window still exists. */
-  | { type: "windowPresent"; windowId: number }
+  /** The answer to `checkWindow` `request` while the window still exists. */
+  | { type: "windowPresent"; windowId: number; request: number }
   /**
    * After `stopped`: the file is finished. The engine finishes it after capture stopped, so a slow
    * volume's save is no part of the stop; a `writeError` instead says why it could not be.
@@ -405,8 +408,9 @@ export function isMainMessage(value: unknown): value is MainMessage {
     case "raiseWindow":
       return isNonEmptyString(value["sessionId"]) && isWindowId(value["windowId"]);
     case "watchWindow":
-    case "checkWindow":
       return isWindowId(value["windowId"]);
+    case "checkWindow":
+      return isWindowId(value["windowId"]) && isWindowId(value["request"]);
     case "windowThumbnails":
       return Array.isArray(value["ids"]) && value["ids"].length <= MAX_THUMBNAILS && value["ids"].every(isWindowId)
         && isThumbnailSide(value["maxWidth"]) && isThumbnailSide(value["maxHeight"]);
@@ -478,8 +482,9 @@ export function isHostMessage(value: unknown): value is HostMessage {
       return isThumbnailSide(value["width"]) && isThumbnailSide(value["height"]) && value["bgra"] instanceof Uint8Array
         && value["bgra"].byteLength === value["width"] * value["height"] * 4 && value["error"] === undefined;
     case "windowGone":
-    case "windowPresent":
       return isWindowId(value["windowId"]);
+    case "windowPresent":
+      return isWindowId(value["windowId"]) && isWindowId(value["request"]);
     case "windowThumbnailsDone":
       return true;
     case "windows":

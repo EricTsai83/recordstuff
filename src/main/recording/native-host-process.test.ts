@@ -228,19 +228,27 @@ describe("the camera (plan 075)", () => {
     }
   });
 
-  it("answers a check of the followed window at once, a miss ending the watch (review S2)", () => {
+  it("answers a check of the followed window, a miss asked again a moment later before it is gone (review S2, S6)", () => {
     vi.useFakeTimers();
     try {
       const port = new Port();
       const fake = fakeEngine();
-      let exists = true;
-      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists: () => exists }));
+      const answers: boolean[] = [];
+      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists: () => answers.shift() ?? true }));
       port.deliver({ type: "watchWindow", windowId: 7 });
-      port.deliver({ type: "checkWindow", windowId: 7 });
-      expect(port.sent.at(-1)).toEqual({ type: "windowPresent", windowId: 7 });
-      exists = false;
-      port.deliver({ type: "checkWindow", windowId: 7 });
+      port.deliver({ type: "checkWindow", windowId: 7, request: 1 });
+      expect(port.sent.at(-1)).toEqual({ type: "windowPresent", windowId: 7, request: 1 });
+      // One miss mid-change, then there: present.
+      answers.push(false, true);
+      port.deliver({ type: "checkWindow", windowId: 7, request: 2 });
+      vi.advanceTimersByTime(250);
+      expect(port.sent.at(-1)).toEqual({ type: "windowPresent", windowId: 7, request: 2 });
+      // Two misses: gone, once.
+      answers.push(false, false);
+      port.deliver({ type: "checkWindow", windowId: 7, request: 3 });
+      vi.advanceTimersByTime(250);
       expect(port.sent.at(-1)).toEqual({ type: "windowGone", windowId: 7 });
+      answers.push(false, false, false, false);
       vi.advanceTimersByTime(5000);
       expect(port.sent.filter((message) => message.type === "windowGone")).toHaveLength(1);
     } finally {

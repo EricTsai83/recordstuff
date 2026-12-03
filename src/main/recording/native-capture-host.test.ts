@@ -500,12 +500,21 @@ describe("NativeCaptureHost", () => {
     const child = ctx.children.at(-1)!;
     child.deliver({ type: "ready" });
     const present = watch.check();
-    expect(child.sent.at(-1)).toEqual({ type: "checkWindow", windowId: 7 });
-    child.deliver({ type: "windowPresent", windowId: 7 });
+    expect(child.sent.at(-1)).toEqual({ type: "checkWindow", windowId: 7, request: 1 });
+    child.deliver({ type: "windowPresent", windowId: 7, request: 1 });
     expect(await present).toBe(true);
     const silent = watch.check();
     await vi.advanceTimersByTimeAsync(1000);
     expect(await silent).toBeUndefined();
+    // The timed-out check's late answer does not answer the next one (review S7).
+    const next = watch.check();
+    child.deliver({ type: "windowPresent", windowId: 7, request: 2 });
+    let settled = false;
+    void next.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    child.deliver({ type: "windowPresent", windowId: 7, request: 3 });
+    expect(await next).toBe(true);
     const missing = watch.check();
     child.deliver({ type: "windowGone", windowId: 7 });
     expect(await missing).toBe(false);

@@ -389,11 +389,13 @@ export class NativeCaptureHost implements RecorderHost {
   watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { check(): Promise<boolean | undefined>; close(): void } {
     let monitor: MonitorProcess | undefined;
     let over = false;
-    const asking = new Set<(exists: boolean | undefined) => void>();
-    const answer = (exists: boolean | undefined): void => { for (const each of [...asking]) each(exists); };
+    // Checks waiting, by request: a late answer to one that timed out answers nothing.
+    const asking = new Map<number, (exists: boolean | undefined) => void>();
+    let requests = 0;
+    const answer = (exists: boolean | undefined): void => { for (const each of [...asking.values()]) each(exists); };
     monitor = this.openMonitor((message) => {
       if (over || (message.type !== "windowGone" && message.type !== "windowPresent") || message.windowId !== windowId) return;
-      if (message.type === "windowPresent") { answer(true); return; }
+      if (message.type === "windowPresent") { asking.get(message.request)?.(true); return; }
       over = true;
       monitor?.close();
       answer(false);
@@ -407,10 +409,11 @@ export class NativeCaptureHost implements RecorderHost {
     monitor.post({ type: "watchWindow", windowId });
     return {
       check: () => over ? Promise.resolve(undefined) : new Promise((resolve) => {
-        const done = (exists: boolean | undefined): void => { clearTimeout(bound); asking.delete(done); resolve(exists); };
+        const request = ++requests;
+        const done = (exists: boolean | undefined): void => { clearTimeout(bound); asking.delete(request); resolve(exists); };
         const bound = setTimeout(() => done(undefined), WINDOW_CHECK_MS);
-        asking.add(done);
-        monitor?.post({ type: "checkWindow", windowId });
+        asking.set(request, done);
+        monitor?.post({ type: "checkWindow", windowId, request });
       }),
       close: () => { over = true; answer(undefined); monitor?.close(); },
     };
