@@ -22,7 +22,7 @@ const { title, description } = Astro.props;
   .text-page { max-width: 960px; padding: 4rem 32px 5rem; }
   .text-head { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; margin-bottom: 3rem; }
   .text-head h1 { max-width: 850px; font-size: clamp(2.3rem, 4.8vw, 3.8rem); line-height: 1.1; text-wrap: balance; }
-  .intro { max-width: 620px; font-size: 1.05rem; line-height: 1.75; color: var(--fg-muted); text-wrap: pretty; }
+  .intro { max-width: 620px; font-size: 1.05rem; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; }
   .reading-layout { padding-top: 1rem; }
   .text-head,
   .reading-content {
@@ -48,6 +48,11 @@ const { title, description } = Astro.props;
   .reading-content :global(.callout p:last-child) { margin-bottom: 0; }
   .reading-content :global(.prose th), .reading-content :global(.prose td) { padding: 0.6rem 1rem; font-size: 0.85rem; }
   .reading-content :global(.prose th) { background: none; }
+  /* Every table's text lines up with the headings above: no inset on the outer columns. */
+  .reading-content :global(.prose :is(th, td):first-child) { padding-left: 0; }
+  .reading-content :global(.prose :is(th, td):last-child) { padding-right: 0; }
+  /* A section that ends on its last step closes with the same space as one that ends on a paragraph. */
+  .reading-content :global(.prose .steps > .step:last-child) { padding-bottom: 0.5rem; }
   @media (max-width: 640px) {
     .text-page { padding: 2.5rem 20px 3.5rem; }
     .text-head { gap: 0.75rem; margin-bottom: 2rem; }

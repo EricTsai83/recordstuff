@@ -92,8 +92,16 @@ pre {
   font-family: var(--font-mono);
 }
 
+h1, h2 { text-wrap: balance; }
+
+/* Keycaps use the system face, whose ⇧ ⌥ ⌘ match its digits in size (the mono face has no such glyphs and fell
+   back to a smaller one), and share one minimum width so a row of caps reads evenly. */
 kbd {
+  display: inline-block;
+  min-width: 1.7em;
   margin-inline: 1px;
+  text-align: center;
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans);
   font-size: 0.85em;
   padding: 0.1em 0.45em;
   border: 1px solid var(--border-strong);
@@ -233,6 +241,10 @@ kbd {
   font-weight: 500;
 }
 
+.prose td code {
+  white-space: normal;
+}
+
 .prose table {
   width: 100%;
   border-collapse: collapse;
@@ -257,6 +269,8 @@ kbd {
      base size they push the retained-data table past a phone's width. */
   overflow-wrap: anywhere;
   color: var(--fg);
+  /* A short file name stays one chip; paths in table cells may still wrap anywhere. */
+  white-space: nowrap;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);
   padding: 0.1em 0.4em;

@@ -26,7 +26,7 @@ const chapters = [
       <a class="btn btn-primary btn-lg" href={release.dmgUrl} data-download-os="mac"><AppleMark size={18} /><span>{hero.primaryCta}</span></a>
       {windows && <a class="btn btn-primary btn-lg" href={windows.url} data-download-os="windows" hidden><WindowsMark size={16} /><span>{hero.windowsCta}</span></a>}
       <p class="hero-meta dim" data-download-os="mac"><span>v{release.version} ·</span> <span>Apple silicon{windows && " ·"}</span>{windows && <> <a href="/download#windows-title">Windows</a></>}</p>
-      {windows && <p class="hero-meta dim" data-download-os="windows" hidden><span>v{release.version} · {windows.architectureLabel} ·</span> <span><a href="/download#windows-title">{hero.windowsNote}</a> ·</span> <a href="/download#macos-title">macOS</a></p>}
+      {windows && <p class="hero-meta dim" data-download-os="windows" hidden><span>v{release.version} · {windows.architectureLabel}<span class="meta-sep"> ·</span></span> <span><a href="/download#windows-title">{hero.windowsNote}</a><span class="meta-sep"> ·</span></span> <a href="/download#macos-title">macOS</a></p>}
     </div>
     <!-- Inline so it runs while the page is parsed, before the hero paints: a Windows visitor never sees the macOS
          button first. Without scripting, on any other system or for a release without the installer, macOS stays.
@@ -106,7 +106,7 @@ const chapters = [
     max-width: 38rem;
     color: var(--fg-muted);
     font-size: clamp(1rem, 1.6vw, 1.15rem);
-    line-height: 1.55;
+    line-height: 1.48;
     text-wrap: balance;
   }
   .hero-title {
@@ -138,7 +138,11 @@ const chapters = [
   .chapter { display: grid; gap: 6px; align-content: start; padding: 0 0 2px; border: 0; background: none; color: var(--fg-muted); font: inherit; text-align: left; cursor: pointer; transition: color 150ms ease; }
   .chapter:hover, .chapter[aria-current] { color: var(--fg); }
   /* Both chapters read as choices; the current one is marked by a brighter track, even while paused. */
-  .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.32); }
+  .chapter { min-height: 44px; }
+  .chapter-track { background: rgba(245, 245, 244, 0.14); }
+  .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
+  /* A finished chapter's bar dims once the other plays, so only the current one is bright. */
+  .chapter:not([aria-current]) .chapter-fill { opacity: 0.3; }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
   .chapter-caption { display: none; }
   .chapter-caption span { display: none; }
@@ -198,6 +202,9 @@ const chapters = [
     .hero-lede { font-size: 0.98rem; max-width: 30ch; }
     .workflow { margin-top: 0.4rem; }
     .hero-actions .btn-lg { padding-inline: 1.1rem; }
+    /* The Windows line is too long for a phone: each part takes its own line, with no separator left at a line end. */
+    .hero-meta[data-download-os="windows"] > :is(span, a) { display: block; }
+    .hero-meta[data-download-os="windows"] .meta-sep { display: none; }
     .scene-note { position: static; display: block; margin-top: 0.4rem; padding: 0; background: none; color: var(--fg-dim); font-size: 0.75rem; }
   }
 </style>

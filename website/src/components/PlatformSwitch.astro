@@ -115,6 +115,11 @@ const { macIds, windowsIds } = Astro.props;
   .platform-switch button[aria-pressed="true"] {
     background: var(--accent-dim);
     color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  @media (max-width: 640px) {
+    .platform-switch { margin-bottom: 1.35rem; }
+    .platform-switch button { min-height: 44px; }
   }
   .platform-switch button:focus-visible {
     outline: 2px solid var(--accent-ring);

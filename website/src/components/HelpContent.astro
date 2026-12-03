@@ -68,7 +68,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
           <caption>{tab}</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting</th><th role="columnheader">Options</th><th role="columnheader">Default</th></tr></thead>
           <tbody role="rowgroup">
-            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><td role="cell">{row.setting}</td><td role="cell">{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td role="cell" data-label="Default">{row.fallback}</td></tr>))}
+            {settings.filter((row) => row.tab === tab).map((row) => (<tr role="row"><th role="rowheader" scope="row">{row.setting}</th><td role="cell">{runs(row.options).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</td><td role="cell" data-label="Default">{row.fallback}</td></tr>))}
           </tbody>
         </table>
       </div>
@@ -171,32 +171,31 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
   .settings-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 36rem;
   }
+  /* Each setting's name heads its row, in body weight like the cells beside it. */
+  .prose.help .settings-table tbody th { font-weight: 400; color: var(--fg-muted); }
   /* Whenever the reading column is narrower than the tables' 36rem, they fit it
      and wrap at word boundaries (hyphenating only long words), so the Default
      column is seen without swiping. */
+  /* The columns wrap at word boundaries at every width (and any text size), so the Default column never needs a sideways swipe. */
+  .prose.help .settings-table :is(th, td) { overflow-wrap: break-word; }
   @media (max-width: 720px) {
-    .settings-table { min-width: 0; }
-    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; overflow-wrap: break-word; }
+    .prose.help .settings-table :is(th, td) { padding-inline: 0.35rem; }
   }
   /* On a phone each setting becomes a short stacked row (name, options, then
      "Default: …"), since three columns at that width split words. The header row
      stays for assistive technology; the roles below keep the table semantics that
      display changes can drop. */
   @media (max-width: 480px) {
-    .settings-table, .settings-table tbody, .settings-table tr, .settings-table td { display: block; }
+    .settings-table, .settings-table tbody, .settings-table tr, .settings-table td, .settings-table tbody th { display: block; }
     .settings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     .settings-table tr { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
-    .prose.help .settings-table td { padding: 0; border: 0; hyphens: manual; }
-    .settings-table td:first-child { color: var(--fg); font-weight: 500; }
+    .prose.help .settings-table :is(td, tbody th) { padding: 0; border: 0; hyphens: manual; }
+    .prose.help .settings-table tbody th { color: var(--fg); font-weight: 500; }
     .settings-table td[data-label]::before { content: attr(data-label) ": "; color: var(--fg-dim); }
-    .settings-table td + td { margin-top: 0.2rem; }
+    .settings-table tbody th + td, .settings-table td + td { margin-top: 0.2rem; }
   }
   .settings-table th:nth-child(1) { width: 30%; }
-  /* The text lines up with the headings above: no inset on the outer columns. */
-  .prose.help .settings-table :is(th, td):first-child { padding-left: 0; }
-  .prose.help .settings-table :is(th, td):last-child { padding-right: 0; }
   .settings-table th:nth-child(2) { width: 44%; }
   .table-scroll caption {
     text-align: left;
