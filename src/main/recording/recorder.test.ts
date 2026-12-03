@@ -633,16 +633,16 @@ describe("the microphone (plan 074)", () => {
   });
 
   describe("a window (plan 103)", () => {
-    const window = { id: 4321, pid: 777, appAudioOnly: false, app: { id: "com.google.Chrome", name: "Chrome", path: "/Applications/Google Chrome.app" }, title: "Spec",
+    const window = { id: 4321, pid: 777, otherAppsAudio: false, app: { id: "com.google.Chrome", name: "Chrome", path: "/Applications/Google Chrome.app" }, title: "Spec",
       frame: { x: 100, y: 120, width: 800, height: 600 } };
 
-    it("asks the host for the window resolved when the session began, and for its app's sound alone only with System audio on", async () => {
-      for (const [systemAudio, appAudioOnly, expected] of [
-        [true, false, { window: { id: 4321, pid: 777 } }],
-        [true, true, { systemAudio: "app", window: { id: 4321, pid: 777 } }],
+    it("asks the host for the window resolved when the session began, and for its app's sound alone unless the other apps' is asked for too (issue #61)", async () => {
+      for (const [systemAudio, otherAppsAudio, expected] of [
+        [true, false, { systemAudio: "app", window: { id: 4321, pid: 777 } }],
+        [true, true, { window: { id: 4321, pid: 777 } }],
         [false, true, { systemAudio: false, window: { id: 4321, pid: 777 } }],
       ] as const) {
-        const current = { ...window, app: { ...window.app }, appAudioOnly };
+        const current = { ...window, app: { ...window.app }, otherAppsAudio };
         const ctx = setup({ deps: { systemAudio: () => systemAudio } });
         expect(ctx.recorder.startIfIdle(current)).toBe(true);
         // Taken when the session began: nothing changed later reaches it.
@@ -697,7 +697,7 @@ describe("the microphone (plan 074)", () => {
       expect(ctx.host.started).toEqual(["s1", "s2"]);
       ctx.host.emit(prepared("s2"));
       await flush();
-      expect(ctx.host.capturedWith.at(-1)).toEqual({ window: { id: 4321, pid: 777 } });
+      expect(ctx.host.capturedWith.at(-1)).toEqual({ systemAudio: "app", window: { id: 4321, pid: 777 } });
       expect(ctx.host.recorded).not.toContain("s1");
     });
 

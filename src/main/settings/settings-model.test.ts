@@ -93,7 +93,7 @@ describe("settingsView", () => {
       "studioHideDock",
       "studioHideDesktop",
       "studioWindow",
-      "studioAppAudioOnly",
+      "studioOtherAppsAudio",
       "studioSystemAudio",
       "studioMicrophoneDevice",
       "studioMicrophone",
@@ -319,10 +319,10 @@ describe("the camera's rows (plan 075, step 7)", () => {
     expect(settingsAction(idle, on(), "cameraStudio", "openStudio")).toBe("openStudio");
     expect(settingsAction(idle, on({ enabled: false }), "cameraStudio", "openStudio")).toBe("openStudio");
     expect(settingsAction({ type: "recording", startedAt: "2026-10-17T00:00:00Z" }, on({ session: { hidden: false } }), "cameraStudio", "openStudio")).toBe("openStudio");
-    expect(studio(on())).toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioAppAudioOnly", "studioCameraDevice", "studioCamera",
+    expect(studio(on())).toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioOtherAppsAudio", "studioCameraDevice", "studioCamera",
       "cameraWidth", "cameraHeight", "cameraRounding", "cameraMirror", "studioSystemAudio", "studioMicrophoneDevice", "studioMicrophone", "studioLive", "cameraShown", "systemAudio", "systemGain"]);
     expect(ids(context)).toEqual([]);
-    expect(studio(context), "no camera: the Studio keeps its choices and audio").toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioAppAudioOnly",
+    expect(studio(context), "no camera: the Studio keeps its choices and audio").toEqual(["studioControls", "studioType", "studioScreen", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioWindow", "studioOtherAppsAudio",
       "studioSystemAudio", "studioMicrophoneDevice", "studioMicrophone", "systemAudio", "systemGain"]);
     // The size in pixels of the recording's shorter side, 1080 with no display known: a fifth of it.
     expect(group(idle, on(), "cameraWidth")).toMatchObject({ control: "number", number: { min: 54, max: 648, step: 1, value: 216, unit: "px", short: "W" } });
@@ -549,7 +549,7 @@ describe("the Recording Studio's choices (plan 097)", () => {
       { id: 13, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "" },
     ];
     const none = group(idle, { ...context, windows: { list, searching: false } }, "studioWindow");
-    expect(none).toMatchObject({ enabled: true, picker: { input: "window", name: "Not chosen", off: true, locked: false, parts: ["studioAppAudioOnly"] },
+    expect(none).toMatchObject({ enabled: true, picker: { input: "window", name: "Not chosen", off: true, locked: false, parts: ["studioOtherAppsAudio"] },
       actions: [{ id: "search", label: "Search again", enabled: true }] });
     expect(none?.choices).toEqual([
       { id: "11:501", label: "Spec", detail: "Google Chrome", thumbnail: "recordstuff-media://window-thumb/11?v=1", enabled: true, checked: false },
@@ -599,11 +599,11 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(settingsAction(idle, window, "hideMenuBar", "off")).toBeUndefined();
   });
 
-  it("offers Record only this app's sound under the window picker, waiting on System audio (plan 103, D14)", () => {
-    expect(group(idle, context, "studioAppAudioOnly")).toMatchObject({ control: "switch", enabled: true, choices: [{ id: "on", checked: false }, { id: "off", checked: true }] });
-    expect(settingsAction(idle, context, "studioAppAudioOnly", "on")).toEqual({ setAppAudioOnly: true });
-    expect(group(idle, { ...context, appAudioOnly: true }, "studioAppAudioOnly")?.choices.find((choice) => choice.checked)?.id).toBe("on");
-    const silent = group(idle, { ...context, systemAudio: false }, "studioAppAudioOnly");
+  it("offers Also record other apps' sound under the window picker, off by default, waiting on System audio (issue #61)", () => {
+    expect(group(idle, context, "studioOtherAppsAudio")).toMatchObject({ label: "Also record other apps' sound", control: "switch", enabled: true, choices: [{ id: "on", checked: false }, { id: "off", checked: true }] });
+    expect(settingsAction(idle, context, "studioOtherAppsAudio", "on")).toEqual({ setOtherAppsAudio: true });
+    expect(group(idle, { ...context, otherAppsAudio: true }, "studioOtherAppsAudio")?.choices.find((choice) => choice.checked)?.id).toBe("on");
+    const silent = group(idle, { ...context, systemAudio: false }, "studioOtherAppsAudio");
     expect(silent).toMatchObject({ enabled: false, note: "System audio is off, so no app's sound is recorded." });
   });
 
@@ -1368,7 +1368,7 @@ it("declares presentation without changing choice identities, and authorizes onl
   expect(groups.map(g => [g.id, g.control, g.section])).toEqual([
     ["screen", "menu", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"], ["raiseWindow", "switch", "countdown"],
     ["recordSystemAudio", "switch", "audio"], ["microphone", "switch", "audio"], ["microphoneDevice", "menu", "audio"], ["studioControls", "menu", "studioChoices"], ["studioType", "menu", "studioChoices"],
-    ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioWindow", "menu", "studioChoices"], ["studioAppAudioOnly", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
+    ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioWindow", "menu", "studioChoices"], ["studioOtherAppsAudio", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
     ["studioMicrophone", "switch", "studioChoices"], ["systemAudio", "meter", "studioLive"], ["systemGain", "slider", "studioLive"],
     ["videoQuality", "segmented", "video"],
     ["resolutionCap", "menu", "video"], ["frameRate", "menu", "video"],

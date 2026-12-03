@@ -801,8 +801,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     accessibilityAllowed,
     log,
   });
-  /** The session's window as main hands it to the recorder: the window found, and whether only its app's sound is taken. */
-  const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, appAudioOnly: settings.appAudioOnly,
+  /** The session's window as main hands it to the recorder: the window found, and whether the other apps' sound is taken too. */
+  const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, otherAppsAudio: settings.otherAppsAudio,
     frame: { ...window.frame } });
   /**
    * A Live preview of the source settings keep (plan 103, step 4): a display at once; a window once the source resolver
@@ -857,7 +857,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const pictureHidden = (): boolean => pictureHiddenFor !== undefined && pictureHiddenFor === recorder.previewSessionId && !recorder.preview;
   /** What the Live preview was prepared with: a change to any of it prepares the preview again (D20). */
   // The window chosen this run too (review pass 2 of plan 103 step 4b-2): two windows may share the app and title settings keep.
-  const previewInputs = (): string => JSON.stringify([settings.display, sources.chosenWindow ?? null, settings.appAudioOnly, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
+  const previewInputs = (): string => JSON.stringify([settings.display, sources.chosenWindow ?? null, settings.otherAppsAudio, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
     settings.systemAudio, settings.microphone, settings.microphoneDevice ?? null, settings.camera, settings.cameraDevice ?? null,
     // A capture process records an editable file or not from its start: Start must not take a preview of the other kind.
     editable.next()]);
@@ -894,7 +894,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, source: sources.source, systemUi: settings.systemUi, appAudioOnly: settings.appAudioOnly,
+    displays: displays(), display: settings.display, source: sources.source, systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
     windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
       app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
     ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),

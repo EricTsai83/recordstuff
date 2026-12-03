@@ -114,8 +114,8 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
 
 /**
  * The window's picker (plan 103, D4): the windows on screen as a grid of thumbnails, covered ones included and minimized
- * ones not (D18), with a search the page runs and Search again; choosing one makes it the source, and Record only this
- * app's sound (D14) sits under it. The chosen window is the one checked.
+ * ones not (D18), with a search the page runs and Search again; choosing one makes it the source, and Also record
+ * other apps' sound (issue #61) sits under it. The chosen window is the one checked.
  */
 function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
   const language = ctx.language;
@@ -132,15 +132,16 @@ function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
     action: { chooseWindow: { id: entry.id, pid: entry.pid } },
   }));
   const systemAudio = ctx.systemAudio ?? true;
-  const appAudio: Group = { ...group("studioAppAudioOnly", t("Record only this app's sound", language), unlocked && systemAudio,
-    switchChoices(language, ctx.appAudioOnly ?? false, (value) => ({ setAppAudioOnly: value }))), control: "switch",
+  // A window records its app's sound alone unless this is on (2026-12-03, the maintainer's decision on issue #61).
+  const appAudio: Group = { ...group("studioOtherAppsAudio", t("Also record other apps' sound", language), unlocked && systemAudio,
+    switchChoices(language, ctx.otherAppsAudio ?? false, (value) => ({ setOtherAppsAudio: value }))), control: "switch",
     ...(systemAudio ? {} : { note: t("System audio is off, so no app's sound is recorded.", language), noteKind: "status" as const }) };
   return [
     { ...group("studioWindow", t("Window", language), unlocked, choices),
       actions: [{ id: "search", label: t(gallery?.searching ? "Searching…" : "Search again", language), enabled: unlocked && !gallery?.searching,
         checked: false, action: "searchWindows" }],
       picker: { input: "window", name: chosen ? windowName(chosen.app.name || chosen.app.id, chosen.title, language) : t("Not chosen", language),
-        ...(chosen ? {} : { off: true }), locked: !unlocked, parts: ["studioAppAudioOnly"] } },
+        ...(chosen ? {} : { off: true }), locked: !unlocked, parts: ["studioOtherAppsAudio"] } },
     appAudio,
   ];
 }

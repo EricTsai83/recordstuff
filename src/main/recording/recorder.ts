@@ -58,11 +58,11 @@ export interface SessionCapture {
 }
 
 /**
- * A window as a session records it (plan 103): the engine's window and owner, whether only that app's sound is taken,
+ * A window as a session records it (plan 103): the engine's window and owner, whether the other apps' sound is taken too,
  * and the app and title the menu bar names it by while it records (D9).
  */
 export interface SessionWindow extends WindowChoice {
-  appAudioOnly: boolean;
+  otherAppsAudio: boolean;
   app: WindowApp & { path: string };
   title: string;
   /** Where it was when the start found it, in Electron's coordinates: the countdown's digit goes at its top-right (D6). */
@@ -72,8 +72,9 @@ export interface SessionWindow extends WindowChoice {
 /** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
 function sourceCapture(session: { systemAudio: boolean; window?: SessionWindow }): Pick<SessionCapture, "systemAudio" | "window"> {
   const window = session.window;
-  // System audio off records none, whichever source (plan 101); only a window's app can be taken alone (D14).
-  const systemAudio = !session.systemAudio ? false as const : window?.appAudioOnly ? "app" as const : undefined;
+  // System audio off records none, whichever source (plan 101); a window's app alone unless the other apps' sound is
+  // asked for too (2026-12-03, the maintainer's decision on issue #61).
+  const systemAudio = !session.systemAudio ? false as const : window && !window.otherAppsAudio ? "app" as const : undefined;
   return { ...(systemAudio === undefined ? {} : { systemAudio }), ...(window ? { window: { id: window.id, pid: window.pid } } : {}) };
 }
 

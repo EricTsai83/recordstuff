@@ -665,7 +665,8 @@ export class NativeHost {
       : undefined;
     const development = this.development.audio;
     if (development) return chosen ? { ...development, ...chosen } : development;
-    // Only the recorded window's app (plan 103, D14): the validator lets "app" through only with a window.
+    // Only the recorded window's app (plan 103, D14; the default since issue #61): the validator lets "app" through
+    // only with a window.
     if (native.systemAudio === "app" && native.window) return { system: "apps", pids: [native.window.pid], ...(chosen ?? { microphone: false }) };
     const system = native.systemAudio === false ? "off" : "all";
     if (chosen) return { system, ...chosen };

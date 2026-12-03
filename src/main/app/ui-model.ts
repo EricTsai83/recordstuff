@@ -74,8 +74,8 @@ export type AppAction =
   | "searchWindows"
   /** A window chosen in the Studio's grid, by the id and process it was listed with: settings remember its app and title. */
   | { chooseWindow: { id: number; pid: number } }
-  /** Record only this app's sound (plan 103, D14). */
-  | { setAppAudioOnly: boolean }
+  /** Also record other apps' sound while a window records (2026-12-03, the maintainer's decision on issue #61). */
+  | { setOtherAppsAudio: boolean }
   | "stop"
   /** A Live preview in the Recording Studio (plan 075, D20), and letting it go. */
   | "startPreview"
@@ -223,8 +223,8 @@ export interface AppContext {
     chosen?: { id: number; pid: number } };
   /** The size in pixels the engine captures the window of the session in progress at (plan 103); absent without one. */
   windowCapture?: { width: number; height: number };
-  /** Record only this app's sound (plan 103, D14); absent is off. */
-  appAudioOnly?: boolean;
+  /** Also record other apps' sound while a window records (2026-12-03, the maintainer's decision on issue #61); absent is off: the window's app alone. */
+  otherAppsAudio?: boolean;
   displayFailure?: DisplayFailure;
   /** The stored switches of plan 099: what of the system's chrome macOS recordings leave out; absent is all shown. */
   systemUi?: SystemUiChoice;
