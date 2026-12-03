@@ -98,9 +98,9 @@ export interface PublicationFiles {
 }
 
 /** Which file a name holds, and how large it is. */
-export interface FileMark { ino: number; dev: number; size: number }
+export interface FileMark { ino: number; dev: number; size: number; /** When its content last changed: a link or a rename keeps it. */ mtimeMs?: number }
 
-const markOf = (stat: fs.Stats): FileMark => ({ ino: stat.ino, dev: stat.dev, size: stat.size });
+const markOf = (stat: fs.Stats): FileMark => ({ ino: stat.ino, dev: stat.dev, size: stat.size, mtimeMs: stat.mtimeMs });
 
 const defaultFiles: PublicationFiles = {
   link: (from, to) => fs.promises.link(from, to),

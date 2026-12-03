@@ -1433,7 +1433,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       const marked = facts?.editable ?? false;
       try {
         const { file, mark } = await editing.recover(partial, (attempt) => savedName(attempt === 1 ? stem : `${stem}-${attempt}`, marked), () => undefined);
-        return { file, copy: { ino: mark.ino, dev: mark.dev, size: mark.size } };
+        return { file, copy: { ino: mark.ino, dev: mark.dev, size: mark.size, ...(mark.mtimeMs === undefined ? {} : { mtimeMs: mark.mtimeMs }) } };
       } catch (cause) {
         if (cause instanceof RecoveryRefused) return { failed: cause.message };
         if (cause instanceof ExportFailure && cause.code === "cancelled") return {};

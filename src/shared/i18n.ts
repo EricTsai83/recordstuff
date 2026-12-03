@@ -93,6 +93,7 @@ export const ZH_TW = {
   "Close the edit view, then try again.": "請先關閉剪輯畫面，再試一次。",
   "Recovery stopped because the edit view opened. Close it, then try again.": "已打開剪輯畫面，復原已停止。關閉剪輯畫面後再試一次。",
   "The partial recording's volume did not answer. Try again.": "部分錄影所在的磁碟沒有回應，請再試一次。",
+  "The recovered copy changed before the partial recording could be moved. Recover it again.": "移動部分錄影前，復原的檔案已被變更。請再復原一次。",
   "Got it": "知道了",
   "Technical details": "技術詳細資料",
   "Check recording permissions and audio devices before recording again.": "再次錄影前，請檢查錄影權限與音訊裝置。",
