@@ -466,6 +466,62 @@ describe("NativeCaptureHost", () => {
     expect(ctx.children.at(-1)!.killed).toBe(true);
   });
 
+  it("follows a chosen window in a process of its own: asked once ready, gone told once, closing says nothing (issue #53)", () => {
+    const ctx = setup();
+    const gone = vi.fn(), ends: string[] = [];
+    ctx.host.watchWindow(7, gone, (detail) => ends.push(detail));
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    expect(child.sent).toEqual([{ type: "watchWindow", windowId: 7 }]);
+    child.deliver({ type: "windowGone", windowId: 8 });
+    expect(gone).not.toHaveBeenCalled();
+    child.deliver({ type: "windowGone", windowId: 7 });
+    child.deliver({ type: "windowGone", windowId: 7 });
+    expect(gone).toHaveBeenCalledOnce();
+    expect(child.killed).toBe(true);
+    child.emit("exit", 0);
+    expect(ends).toEqual([]);
+    // Ended otherwise: told; closed by main: nothing.
+    ctx.host.watchWindow(9, gone, (detail) => ends.push(detail));
+    ctx.children.at(-1)!.emit("exit", 1);
+    expect(ends).toEqual(["it exited with 1"]);
+    const closed = ctx.host.watchWindow(11, gone, (detail) => ends.push(detail));
+    closed.close();
+    expect(ctx.children.at(-1)!.killed).toBe(true);
+    ctx.children.at(-1)!.emit("exit", 0);
+    expect(ends).toEqual(["it exited with 1"]);
+    expect(gone).toHaveBeenCalledOnce();
+  });
+
+  it("asks the window watch now when a start did not find the window, and answers undefined when it cannot tell (review S2)", async () => {
+    const ctx = setup();
+    const gone = vi.fn();
+    const watch = ctx.host.watchWindow(7, gone, () => undefined);
+    const child = ctx.children.at(-1)!;
+    child.deliver({ type: "ready" });
+    const present = watch.check();
+    expect(child.sent.at(-1)).toEqual({ type: "checkWindow", windowId: 7, request: 1 });
+    child.deliver({ type: "windowPresent", windowId: 7, request: 1 });
+    expect(await present).toBe(true);
+    const silent = watch.check();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await silent).toBeUndefined();
+    // The timed-out check's late answer does not answer the next one (review S7).
+    const next = watch.check();
+    child.deliver({ type: "windowPresent", windowId: 7, request: 2 });
+    let settled = false;
+    void next.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    child.deliver({ type: "windowPresent", windowId: 7, request: 3 });
+    expect(await next).toBe(true);
+    const missing = watch.check();
+    child.deliver({ type: "windowGone", windowId: 7 });
+    expect(await missing).toBe(false);
+    expect(gone).toHaveBeenCalledOnce();
+    expect(await watch.check()).toBeUndefined();
+  });
+
   it("lists the cameras the same way, one listing at a time (plan 075)", async () => {
     const ctx = setup();
     const listed = ctx.host.listCameras();

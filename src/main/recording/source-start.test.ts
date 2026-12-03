@@ -55,10 +55,10 @@ describe("SourceStart (plan 103, step 4)", () => {
     expect(starts.busy).toBe(false);
   });
 
-  it.each(["notFound", "ambiguous"] as const)("opens picking when the window is %s, and starts the window picked (D2, D5)", async (reason) => {
+  it("opens picking when the chosen window is not on screen, and starts the window picked (D2, D19)", async () => {
     const { starts, deps, resolving, picking } = setup();
     starts.start("menu");
-    resolving.resolve({ kind: "pick", reason });
+    resolving.resolve({ kind: "pick", reason: "notFound" });
     await flush();
     expect(deps.pick).toHaveBeenCalledOnce();
     picking.resolve({ kind: "picked", window: window(3) });

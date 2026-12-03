@@ -1,119 +1,141 @@
 import { describe, expect, it, vi } from "vitest";
 import { SourceResolver, type SourceResolverDeps } from "./source-resolver";
-import type { RecordingSource, WindowInfo } from "../../shared/display";
+import type { DisplayPreference, WindowInfo } from "../../shared/display";
 
 const chrome = (id: number, title: string, pid = 500): WindowInfo => ({
   id, pid, title, app: { id: "com.google.Chrome", name: "Google Chrome", path: "/Applications/Google Chrome.app" },
   frame: { x: 0, y: 0, width: 800, height: 600 }, order: id,
 });
-const remembered: RecordingSource = { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" };
+const benq: DisplayPreference = { kind: "display", id: "2", label: "BenQ" };
 
-function setup(source: RecordingSource, windows: readonly WindowInfo[] | Error, allowed = true) {
-  let current = source;
+function setup(windows: readonly WindowInfo[] | Error = [], allowed = true) {
   let listed = windows;
   const logs: string[] = [];
+  const watches: { id: number; gone: () => void; ended: (detail: string) => void; closed: boolean; exists: boolean | undefined }[] = [];
   const deps: SourceResolverDeps = {
-    source: () => current,
-    saveSource: vi.fn(async (next: RecordingSource) => { current = next; }),
+    display: () => benq,
     listWindows: vi.fn(async () => { if (listed instanceof Error) throw listed; return listed; }),
+    watch: vi.fn((id: number, gone: () => void, ended: (detail: string) => void) => {
+      const watch = { id, gone, ended, closed: false, exists: true as boolean | undefined };
+      watches.push(watch);
+      return { close: () => { watch.closed = true; }, check: async () => { if (watch.exists === false) gone(); return watch.exists; } };
+    }),
     allowed: () => allowed,
+    changed: vi.fn(),
     log: (line) => logs.push(line),
   };
-  return { resolver: new SourceResolver(deps), deps, logs, list: (next: readonly WindowInfo[]) => { listed = next; } };
+  return { resolver: new SourceResolver(deps), deps, logs, watches, list: (next: readonly WindowInfo[]) => { listed = next; } };
 }
 
-describe("SourceResolver (plan 103)", () => {
-  it("passes a display through without listing windows", async () => {
-    for (const source of [{ kind: "primary" }, { kind: "display", id: "2", label: "BenQ" }] as const) {
-      const { resolver, deps } = setup(source, []);
-      expect(await resolver.resolve()).toEqual({ kind: "display", display: source });
-      expect(deps.listWindows).not.toHaveBeenCalled();
-    }
-  });
-
-  it("uses the one window with the remembered app and title (D5)", async () => {
-    const { resolver } = setup(remembered, [chrome(1, "Inbox"), chrome(2, "Spec"), { ...chrome(3, "Spec"), app: { id: "com.apple.Safari", name: "Safari", path: "/Applications/Safari.app" } }]);
-    expect(await resolver.resolve()).toEqual({ kind: "window", window: chrome(2, "Spec") });
-  });
-
-  it("asks the picker when none matches, which a minimized window, never listed, is too (D19), or when several do", async () => {
-    const none = setup(remembered, [chrome(1, "Inbox")]);
-    expect(await none.resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
-    expect(none.logs).toEqual(['source: no window of Google Chrome titled "Spec"; asking']);
-    expect(await setup(remembered, [chrome(1, "Spec"), chrome(2, "Spec")]).resolver.resolve()).toEqual({ kind: "pick", reason: "ambiguous" });
-  });
-
-  it("never lists windows while a session runs", async () => {
-    const { resolver, deps } = setup(remembered, [chrome(2, "Spec")], false);
-    expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "busy" });
+describe("SourceResolver (issue #53: the chosen window is followed while it exists)", () => {
+  it("records the display settings keep while no window is chosen, without listing windows", async () => {
+    const { resolver, deps } = setup([chrome(1, "Spec")]);
+    expect(resolver.source).toEqual(benq);
+    expect(resolver.chosenWindow).toBeUndefined();
+    expect(await resolver.resolve()).toEqual({ kind: "display", display: benq });
     expect(deps.listWindows).not.toHaveBeenCalled();
   });
 
-  it("asks the picker when the windows cannot be listed, and logs why", async () => {
-    const { resolver, logs } = setup(remembered, new Error("engine gone"));
-    expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
-    expect(logs).toEqual(["source: the windows could not be listed: engine gone"]);
+  it("follows the chosen window by its id whatever its title becomes, naming it by its latest title", async () => {
+    const { resolver, deps, list } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    expect(deps.watch).toHaveBeenCalledWith(7, expect.any(Function), expect.any(Function));
+    expect(resolver.source).toEqual({ kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" });
+    // Another window took the title, and the chosen one's changed (a YouTube tab playing): the chosen one is recorded.
+    list([chrome(8, "Spec"), chrome(7, "Spec 🔊")]);
+    expect(await resolver.resolve()).toEqual({ kind: "window", window: chrome(7, "Spec 🔊") });
+    expect(resolver.source).toMatchObject({ kind: "window", title: "Spec 🔊" });
+    expect(resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
   });
 
-  it("keeps the window chosen this run by its id whatever its title became, and saves its app and title", async () => {
-    const { resolver, deps, list } = setup({ kind: "primary" }, []);
-    await resolver.choose(chrome(7, "Spec"));
-    expect(deps.saveSource).toHaveBeenCalledWith({ kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" });
-    // Another window took the title, and the chosen one's changed: the chosen one still wins.
-    list([chrome(7, "Spec — edited"), chrome(8, "Spec")]);
-    expect(await resolver.resolve()).toEqual({ kind: "window", window: chrome(7, "Spec — edited") });
-    // Gone (closed or minimized): matched by app and title again.
-    list([chrome(8, "Spec")]);
-    expect(await resolver.resolve()).toEqual({ kind: "window", window: chrome(8, "Spec") });
+  it("goes back to the display once the chosen window closes or its app quits, and redraws", async () => {
+    const { resolver, deps, logs, watches } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    watches[0]!.gone();
+    expect(resolver.source).toEqual(benq);
+    expect(await resolver.resolve()).toEqual({ kind: "display", display: benq });
+    expect(deps.changed).toHaveBeenCalledOnce();
+    expect(logs).toContain("source: Google Chrome's window forgotten (it closed or its app quit); recordings go back to the display");
   });
 
-  it("forgets the window chosen this run once a display, or another app's window, is the source", async () => {
-    const { resolver, deps, list } = setup({ kind: "primary" }, []);
-    await resolver.choose(chrome(7, "Spec"));
-    await deps.saveSource({ kind: "display", id: "2", label: "BenQ" });
-    expect(await resolver.resolve()).toEqual({ kind: "display", display: { kind: "display", id: "2", label: "BenQ" } });
-    await deps.saveSource({ kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Inbox" });
-    list([chrome(7, "Spec"), chrome(9, "Inbox")]);
-    expect(await resolver.resolve(), "the display in between ended it").toEqual({ kind: "window", window: chrome(9, "Inbox") });
-    await resolver.choose(chrome(7, "Spec"));
-    await deps.saveSource({ kind: "window", app: { id: "com.apple.Safari", name: "Safari" }, title: "Spec" });
-    expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
-  });
-
-  it("keeps the window it had when saving a new choice fails (review pass 2, F1)", async () => {
-    const { resolver, deps, list } = setup({ kind: "primary" }, []);
-    await resolver.choose(chrome(7, "Spec"));
-    vi.mocked(deps.saveSource).mockRejectedValueOnce(new Error("disk full"));
-    await expect(resolver.choose(chrome(8, "Inbox"))).rejects.toThrow("disk full");
-    list([chrome(7, "Spec"), chrome(8, "Inbox")]);
-    expect(await resolver.resolve()).toEqual({ kind: "window", window: chrome(7, "Spec") });
-  });
-
-  it("does not take a window whose id now belongs to another process", async () => {
-    const { resolver, list } = setup({ kind: "primary" }, []);
-    await resolver.choose(chrome(7, "Spec", 500));
-    list([chrome(7, "Other", 900)]);
-    expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
-  });
-
-  it("names the window chosen this run while settings still name it, so two windows with one title stay apart (step 4b-2)", async () => {
-    const { resolver, deps } = setup(remembered, [chrome(1, "Spec"), chrome(2, "Spec")]);
+  it("still hears the close of a window a start found, whose listing replaced what was chosen (review S1)", async () => {
+    const { resolver, deps, watches, list } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    list([chrome(7, "Spec")]);
+    expect(await resolver.resolve()).toMatchObject({ kind: "window" });
+    watches[0]!.gone();
     expect(resolver.chosenWindow).toBeUndefined();
-    await resolver.choose(chrome(2, "Spec"));
-    expect(resolver.chosenWindow).toEqual({ id: 2, pid: 500 });
-    // Another source, or another title remembered, is no longer that window.
-    await deps.saveSource({ kind: "primary" });
-    expect(resolver.chosenWindow).toBeUndefined();
+    expect(deps.changed).toHaveBeenCalledOnce();
   });
 
-  it("remembers a window whose title is longer than settings keep, cut, and finds it again by that start (step 6, interrogate)", async () => {
-    const long = "Spec — " + "x".repeat(2000);
-    const { resolver, deps } = setup({ kind: "primary" }, [chrome(1, long), chrome(2, "Inbox")]);
-    await resolver.choose(chrome(1, long));
-    const saved = (deps.saveSource as unknown as { mock: { calls: [RecordingSource][] } }).mock.calls.at(-1)![0];
-    expect(saved.kind === "window" && saved.title.length).toBe(1024);
-    // A later run, with no window chosen this run, finds it by app and the cut title.
-    const later = setup(saved, [chrome(7, long), chrome(8, "Inbox")]);
-    expect(await later.resolver.resolve()).toEqual({ kind: "window", window: chrome(7, long) });
+  it("records the display, not the picker, when a start comes right after the window closed, before its watch told (review S2)", async () => {
+    const { resolver, deps, watches } = setup([chrome(8, "Inbox")]);
+    resolver.choose(chrome(7, "Spec"));
+    watches[0]!.exists = false;
+    expect(await resolver.resolve()).toEqual({ kind: "display", display: benq });
+    expect(resolver.chosenWindow).toBeUndefined();
+    expect(deps.changed).toHaveBeenCalled();
+  });
+
+  it("forgets the window, and stops following it, once a display is chosen; nothing more is said after", () => {
+    const { resolver, deps, watches } = setup();
+    expect(resolver.forget("a display was chosen")).toBe(false);
+    resolver.choose(chrome(7, "Spec"));
+    expect(resolver.forget("a display was chosen")).toBe(true);
+    expect(watches[0]!.closed).toBe(true);
+    expect(resolver.source).toEqual(benq);
+    watches[0]!.gone();
+    expect(deps.changed).not.toHaveBeenCalled();
+  });
+
+  it("follows only the window chosen last", () => {
+    const { resolver, deps, watches } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    resolver.choose(chrome(9, "Inbox"));
+    expect(watches.map((watch) => [watch.id, watch.closed])).toEqual([[7, true], [9, false]]);
+    // The first window's watch, ended, says nothing.
+    watches[0]!.gone();
+    expect(resolver.chosenWindow).toEqual({ id: 9, pid: 500 });
+    expect(deps.changed).not.toHaveBeenCalled();
+  });
+
+  it("follows the window again once when its watch ends, then keeps it unfollowed, saying why (review S4)", () => {
+    const { resolver, logs, watches } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    watches[0]!.ended("it exited with 1");
+    expect(watches.map((watch) => watch.id)).toEqual([7, 7]);
+    expect(logs).toContain("source: following the chosen window again: it exited with 1");
+    watches[1]!.ended("it exited with 1");
+    expect(watches).toHaveLength(2);
+    expect(resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
+    expect(logs).toContain("source: the chosen window is no longer followed: it exited with 1");
+  });
+
+  it("asks the picker when the chosen window is not on screen (minimized or on another Space, D19)", async () => {
+    const { resolver, logs } = setup([chrome(8, "Spec")]);
+    resolver.choose(chrome(7, "Spec"));
+    expect(await resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
+    expect(logs).toContain("source: the chosen window of Google Chrome is not on screen; asking");
+    // Still chosen: it may come back on screen.
+    expect(resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
+  });
+
+  it("answers for what is chosen once the windows are listed, should that change meanwhile", async () => {
+    const { resolver } = setup([chrome(7, "Spec")]);
+    resolver.choose(chrome(7, "Spec"));
+    const resolving = resolver.resolve();
+    resolver.forget("a display was chosen");
+    expect(await resolving).toEqual({ kind: "display", display: benq });
+  });
+
+  it("never lists windows while a session runs, and asks the picker when they cannot be listed", async () => {
+    const busy = setup([chrome(7, "Spec")], false);
+    busy.resolver.choose(chrome(7, "Spec"));
+    expect(await busy.resolver.resolve()).toEqual({ kind: "pick", reason: "busy" });
+    expect(busy.deps.listWindows).not.toHaveBeenCalled();
+    const failing = setup(new Error("engine gone"));
+    failing.resolver.choose(chrome(7, "Spec"));
+    expect(await failing.resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
+    expect(failing.logs).toContain("source: the windows could not be listed: engine gone");
   });
 });

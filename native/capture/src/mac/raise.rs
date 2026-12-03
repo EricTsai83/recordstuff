@@ -44,6 +44,12 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const c_void;
+    fn CGWindowListCreateDescriptionFromArray(windows: *const c_void) -> *const c_void;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFArrayCreate(allocator: *const c_void, values: *const *const c_void, count: isize, callbacks: *const c_void) -> *const c_void;
 }
 
 /// Whether this process may use Accessibility; asks nothing.
@@ -61,22 +67,7 @@ pub fn raise(window_id: u64) -> Result<bool, CaptureError> {
     let gone = || CaptureError::new(WINDOW_UNAVAILABLE, format!("window {window_id} is not available (closed?)"));
     let number = u32::try_from(window_id).map_err(|_| gone())?;
     let pid = owner(number).ok_or_else(gone)?;
-    let Some(app) = NonNull::new(unsafe { AXUIElementCreateApplication(pid) }).map(|raw| unsafe { CFRetained::from_raw(raw) }) else {
-        return Ok(false);
-    };
-    unsafe { AXUIElementSetMessagingTimeout(&app, TIMEOUT_SECONDS) };
-    let Some(windows) = copy(&app, "AXWindows").and_then(|value| value.downcast::<CFArray>().ok()) else {
-        return Ok(false);
-    };
-    let windows = unsafe { windows.cast_unchecked::<CFType>() };
-    let Some(window) = windows.iter().find(|window| {
-        // A timeout set on an element covers that element only (review pass 1): each window gets its own before it is
-        // asked anything, so an app that stops answering after listing them holds this no longer than the app did.
-        unsafe { AXUIElementSetMessagingTimeout(window, TIMEOUT_SECONDS) };
-        let mut found = 0u32;
-        let status = unsafe { _AXUIElementGetWindow(window, &mut found) };
-        status == AX_SUCCESS && found == number
-    }) else {
+    let Some((app, Some(window))) = app_window(pid, number) else {
         return Ok(false);
     };
     let yes: &CFType = CFBoolean::new(true);
@@ -87,9 +78,62 @@ pub fn raise(window_id: u64) -> Result<bool, CaptureError> {
     }
 }
 
-/// The process that owns the window, from the window server.
+/// Whether window `number` is among its app's Accessibility windows (2026-12-03, the desktop round of issue #53): a
+/// minimized window and one whose app is hidden are, though neither is on screen; a window its app only ordered out when
+/// it was closed is not, though the window server keeps it until the app lets it go (TextEdit: from under a minute to
+/// several, 2026-12-03, macOS 26). None when RecordStuff may not use Accessibility, the window has no owner, or its app
+/// does not answer in time: nothing is known then.
+pub fn among_app_windows(number: u32) -> Option<bool> {
+    if !allowed() {
+        return None;
+    }
+    // Its owner from the window server's description, which keeps a window off screen (review S1): the on-screen list
+    // `owner` reads has none for the very windows asked about here.
+    let (_, window) = app_window(kept_owner(number)?, number)?;
+    Some(window.is_some())
+}
+
+/// The app's Accessibility element and its window numbered `number`, if it is among the app's; none when the app does
+/// not answer in time, or when the window is not found but some window's number could not be read (review S2), so
+/// that only a full answer says it is not there.
+fn app_window(pid: i32, number: u32) -> Option<(CFRetained<CFType>, Option<CFRetained<CFType>>)> {
+    let app = NonNull::new(unsafe { AXUIElementCreateApplication(pid) }).map(|raw| unsafe { CFRetained::from_raw(raw) })?;
+    unsafe { AXUIElementSetMessagingTimeout(&app, TIMEOUT_SECONDS) };
+    let windows = copy(&app, "AXWindows").and_then(|value| value.downcast::<CFArray>().ok())?;
+    let windows = unsafe { windows.cast_unchecked::<CFType>() };
+    let mut unread = false;
+    let window = windows.iter().find(|window| {
+        // A timeout set on an element covers that element only (review pass 1): each window gets its own before it is
+        // asked anything, so an app that stops answering after listing them holds this no longer than the app did.
+        unsafe { AXUIElementSetMessagingTimeout(window, TIMEOUT_SECONDS) };
+        let mut found = 0u32;
+        let status = unsafe { _AXUIElementGetWindow(window, &mut found) };
+        unread |= status != AX_SUCCESS;
+        status == AX_SUCCESS && found == number
+    });
+    if window.is_none() && unread {
+        return None;
+    }
+    Some((app, window))
+}
+
+/// The process that owns the window, from the window server's windows on screen.
 fn owner(window: u32) -> Option<i32> {
-    let list = NonNull::new(unsafe { CGWindowListCopyWindowInfo(ONE_WINDOW, window) } as *mut CFArray)?;
+    owner_in(unsafe { CGWindowListCopyWindowInfo(ONE_WINDOW, window) })
+}
+
+/// The process that owns the window while the window server keeps it, on screen or not.
+fn kept_owner(window: u32) -> Option<i32> {
+    // An array of window numbers as the values themselves, which no callbacks retain (as window_watch.rs asks).
+    let values = [window as usize as *const c_void];
+    let ids = NonNull::new(unsafe { CFArrayCreate(std::ptr::null(), values.as_ptr(), 1, std::ptr::null()) } as *mut CFArray)?;
+    let ids: CFRetained<CFArray> = unsafe { CFRetained::from_raw(ids) };
+    owner_in(unsafe { CGWindowListCreateDescriptionFromArray(CFRetained::as_ptr(&ids).as_ptr() as *const c_void) })
+}
+
+/// The owner in a window list the caller got from a Create or Copy call, which this releases.
+fn owner_in(list: *const c_void) -> Option<i32> {
+    let list = NonNull::new(list as *mut CFArray)?;
     let list: CFRetained<CFArray> = unsafe { CFRetained::from_raw(list) };
     let list = unsafe { list.cast_unchecked::<CFType>() };
     let entry = list.iter().next()?.downcast::<CFDictionary>().ok()?;
@@ -106,7 +150,7 @@ fn copy(element: &CFType, attribute: &'static str) -> Option<CFRetained<CFType>>
     if status == AX_SUCCESS { value } else { None }
 }
 
-/// The front window on this Mac raised again: `cargo test --lib -- --ignored --nocapture mac::raise`. Ignored by
+/// The front window on this Mac raised again: `cargo test --lib -- --ignored --nocapture mac::raise::live_tests::raises_the_front_window`. Ignored by
 /// default, since it needs a desktop session and Accessibility for the test binary's terminal; it raises the window
 /// already in front, so nothing on screen moves.
 #[cfg(test)]
@@ -121,5 +165,21 @@ mod live_tests {
             return;
         }
         println!("raised {} {:?}: {:?}", front.app_name, front.title, super::raise(front.id));
+    }
+
+    /// Whether window `RECORDSTUFF_WINDOW` (a number) is among its app's Accessibility windows, and whether
+    /// `window_list::exists` counts it open: `RECORDSTUFF_WINDOW=<id> cargo test --lib -- --ignored --nocapture
+    /// mac::raise::live_tests::tells_a_closed_window`, for a window closed, minimized or on another Space by hand.
+    #[test]
+    #[ignore = "needs a desktop session, Accessibility and a window number"]
+    fn tells_a_closed_window() {
+        let id: u32 = std::env::var("RECORDSTUFF_WINDOW").expect("RECORDSTUFF_WINDOW").parse().expect("a window number");
+        println!(
+            "window {id}: kept {} on screen {} among its app's {:?} open {}",
+            super::super::window_watch::window_exists(id),
+            super::super::window_watch::window_on_screen(id),
+            super::among_app_windows(id),
+            super::super::window_list::exists(u64::from(id))
+        );
     }
 }

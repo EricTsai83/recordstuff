@@ -388,11 +388,16 @@ function installPanelHandlers(): void {
       const action = settingsAction(sessionState, context, group, choice);
       const microphone = context.microphone ?? { enabled: false };
       if (typeof action === "object" && "setEditableRecording" in action) state.cameraContext = { ...context, editableRecording: action.setEditableRecording, editableNext: action.setEditableRecording };
-      if (typeof action === "object" && "setDisplay" in action) state.cameraContext = { ...context, display: action.setDisplay, source: action.setDisplay };
-      // The window grid (plan 103, D4): the window chosen becomes the source, as main's source resolver saves it.
-      if (typeof action === "object" && "chooseWindow" in action) {
-        const chosen = context.windows?.list.find((entry) => entry.id === action.chooseWindow.id && entry.pid === action.chooseWindow.pid);
-        if (chosen) state.cameraContext = { ...context, source: { kind: "window", app: { id: chosen.appId, name: chosen.app }, title: chosen.title } };
+      // A display chosen forgets the window, as main's source resolver does (issue #53).
+      if (typeof action === "object" && "setDisplay" in action) {
+        const { chosen: _chosen, ...windows } = context.windows ?? { searching: false, list: [] };
+        state.cameraContext = { ...context, display: action.setDisplay, source: action.setDisplay, ...(context.windows ? { windows } : {}) };
+      }
+      // The window grid (plan 103, D4): the window chosen becomes the source, held by its id and process as main's source
+      // resolver holds it (issue #53).
+      if (typeof action === "object" && "chooseWindow" in action && context.windows) {
+        const chosen = context.windows.list.find((entry) => entry.id === action.chooseWindow.id && entry.pid === action.chooseWindow.pid);
+        if (chosen) state.cameraContext = { ...context, source: { kind: "window", app: { id: chosen.appId, name: chosen.app }, title: chosen.title }, windows: { ...context.windows, chosen: { id: chosen.id, pid: chosen.pid } } };
       }
       if (typeof action === "object" && "setAppAudioOnly" in action) state.cameraContext = { ...context, appAudioOnly: action.setAppAudioOnly };
       const systemUi = context.systemUi ?? { menuBar: false, dock: false, desktop: false };

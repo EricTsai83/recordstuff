@@ -82,6 +82,8 @@ interface NativeCapture {
    * made its app's main window and raised through Accessibility (2026-12-02), true when it was found and raised.
    */
   raiseWindow?(windowId: number): Promise<boolean>;
+  /** Whether the window is still open, on screen or not (2026-12-03); asked while main follows a chosen window. */
+  windowExists?(windowId: number): boolean;
   /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
   windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
   /** Plan 075: the cameras. */
@@ -191,6 +193,11 @@ type Phase = "preparing" | "prepared" | "recording" | "stopping";
 const DEVICES_SETTLE_MS = 300;
 /** How often a running session's figures are logged under the diagnostics switch (plan 083). */
 const DIAGNOSTICS_SNAPSHOT_MS = 5000;
+/** How often a chosen window is asked for between recordings, and the misses in a row that mean it is gone. */
+const WINDOW_WATCH_MS = 1000;
+const WINDOW_WATCH_MISSES = 2;
+/** How long a check's miss waits before it is asked again. */
+const WINDOW_RECHECK_MS = 250;
 /** How often a recording's health goes to main, whose governor paces the versions prepared alongside it (plan 100). */
 export const HEALTH_INTERVAL_MS = 1000;
 
@@ -221,6 +228,8 @@ export class NativeHost {
   private meterRunning = false;
   private meterQueue: Promise<void> = Promise.resolve();
   private devicesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The chosen window followed between recordings (`watchWindow`). */
+  private windowWatch: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly port: ParentPort,
@@ -351,6 +360,12 @@ export class NativeHost {
         return;
       case "windowThumbnails":
         void this.windowThumbnails(message.ids, message.maxWidth, message.maxHeight);
+        return;
+      case "watchWindow":
+        this.watchWindow(message.windowId);
+        return;
+      case "checkWindow":
+        this.checkWindow(message.windowId, message.request);
         return;
       case "raiseWindow":
         if (this.session?.id !== message.sessionId || !this.capture.raiseWindow) return;
@@ -537,6 +552,51 @@ export class NativeHost {
     } catch (cause) {
       this.log(`window ${windowId}: not raised: ${engineFailure(cause).detail}`);
     }
+  }
+
+  /**
+   * Follows a chosen window between recordings (2026-12-03, the maintainer's decision): asks once a second whether it
+   * is still open (the engine's `windowExists`: on macOS, closed also when its app only ordered it out, told by
+   * Accessibility, mac/window_list.rs), and tells main once after two misses in a row,
+   * since one could be a list asked mid-change. A newer request replaces the window followed; main ends the process to
+   * stop. An engine that cannot tell never answers, so the window stays chosen.
+   */
+  private watchWindow(windowId: number): void {
+    clearInterval(this.windowWatch);
+    const exists = this.capture.windowExists?.bind(this.capture);
+    if (!exists) {
+      this.log(`window ${windowId}: not followed: this engine cannot tell whether a window exists`);
+      return;
+    }
+    let misses = 0;
+    this.windowWatch = setInterval(() => {
+      misses = exists(windowId) ? 0 : misses + 1;
+      if (misses < WINDOW_WATCH_MISSES) return;
+      clearInterval(this.windowWatch);
+      this.send({ type: "windowGone", windowId });
+    }, WINDOW_WATCH_MS);
+  }
+
+  /**
+   * Whether the followed window exists now (`checkWindow`), asked when a start did not find it on screen. A minimized or
+   * off-Space window is not on screen either, so a miss is asked again a moment later, as the watch needs two misses in a
+   * row: two misses end the watch and say it is gone, otherwise `request` is answered present.
+   */
+  private checkWindow(windowId: number, request: number): void {
+    const exists = this.capture.windowExists?.bind(this.capture);
+    if (!exists) return;
+    if (exists(windowId)) {
+      this.send({ type: "windowPresent", windowId, request });
+      return;
+    }
+    setTimeout(() => {
+      if (exists(windowId)) {
+        this.send({ type: "windowPresent", windowId, request });
+        return;
+      }
+      clearInterval(this.windowWatch);
+      this.send({ type: "windowGone", windowId });
+    }, WINDOW_RECHECK_MS);
   }
 
   /** The audio inputs, for the Settings device menu (plan 074). Never while a session holds the engine. */

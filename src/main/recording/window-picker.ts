@@ -28,7 +28,7 @@ export interface WindowPickerDeps {
   /** Shows the overlays, one per display with what it draws; events from any of them reach `events`. */
   openOverlays(views: readonly { display: { id: string; bounds: Rect }; view: PickerView }[], events: OverlayEvents): PickerOverlay;
   words(): PickerView["words"];
-  /** Remembers the window picked (source-resolver.ts `choose`): this run by its id, settings by its app and title. */
+  /** Makes the window picked the source (source-resolver.ts `choose`), followed by its id until it closes. */
   choose(window: WindowInfo): Promise<void>;
   log(message: string): void;
 }

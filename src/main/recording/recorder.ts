@@ -1233,6 +1233,8 @@ export class Recorder {
     if (message.type === "ready" || message.type === "pong" || message.type === "microphones" || message.type === "cameras" || message.type === "windows" || message.type === "windowThumbnail" || message.type === "windowThumbnailsDone" || message.type === "screenAccess") return;
     // Settings' monitor process answers these (plan 079), never an attempt's.
     if (message.type === "meterStarted" || message.type === "meterLevel" || message.type === "meterStopped") return;
+    // The window watch's process answers this (issue #53), never an attempt's.
+    if (message.type === "windowGone" || message.type === "windowPresent") return;
     const session = this.session;
     if (message.type === "error") {
       if (session && !session.finalizing && message.sessionId === session.id) {

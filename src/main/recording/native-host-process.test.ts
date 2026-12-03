@@ -206,6 +206,78 @@ describe("the camera (plan 075)", () => {
     }
   });
 
+  it("follows a chosen window once a second and says it is gone once, after two misses in a row (issue #53)", () => {
+    vi.useFakeTimers();
+    try {
+      const port = new Port();
+      const fake = fakeEngine();
+      const answers = [true, false, true, false, false, false];
+      const windowExists = vi.fn(() => answers.shift() ?? false);
+      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists }));
+      port.deliver({ type: "watchWindow", windowId: 7 });
+      vi.advanceTimersByTime(4000);
+      // A single miss between two answers is not a closed window.
+      expect(port.sent.filter((message) => message.type === "windowGone")).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      expect(port.sent.filter((message) => message.type === "windowGone")).toEqual([{ type: "windowGone", windowId: 7 }]);
+      vi.advanceTimersByTime(5000);
+      expect(windowExists).toHaveBeenCalledTimes(5);
+      expect(windowExists).toHaveBeenCalledWith(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("answers a check of the followed window, a miss asked again a moment later before it is gone (review S2, S6)", () => {
+    vi.useFakeTimers();
+    try {
+      const port = new Port();
+      const fake = fakeEngine();
+      const answers: boolean[] = [];
+      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists: () => answers.shift() ?? true }));
+      port.deliver({ type: "watchWindow", windowId: 7 });
+      port.deliver({ type: "checkWindow", windowId: 7, request: 1 });
+      expect(port.sent.at(-1)).toEqual({ type: "windowPresent", windowId: 7, request: 1 });
+      // One miss mid-change, then there: present.
+      answers.push(false, true);
+      port.deliver({ type: "checkWindow", windowId: 7, request: 2 });
+      vi.advanceTimersByTime(250);
+      expect(port.sent.at(-1)).toEqual({ type: "windowPresent", windowId: 7, request: 2 });
+      // Two misses: gone, once.
+      answers.push(false, false);
+      port.deliver({ type: "checkWindow", windowId: 7, request: 3 });
+      vi.advanceTimersByTime(250);
+      expect(port.sent.at(-1)).toEqual({ type: "windowGone", windowId: 7 });
+      answers.push(false, false, false, false);
+      vi.advanceTimersByTime(5000);
+      expect(port.sent.filter((message) => message.type === "windowGone")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows only the window asked last, and says so when this engine cannot tell", () => {
+    vi.useFakeTimers();
+    try {
+      const port = new Port();
+      const fake = fakeEngine();
+      const windowExists = vi.fn((id: number) => id !== 7);
+      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists }));
+      port.deliver({ type: "watchWindow", windowId: 7 });
+      port.deliver({ type: "watchWindow", windowId: 9 });
+      vi.advanceTimersByTime(3000);
+      expect(windowExists.mock.calls.every(([id]) => id === 9)).toBe(true);
+      expect(port.sent.some((message) => message.type === "windowGone")).toBe(false);
+      const logs: string[] = [];
+      const old = new Port();
+      new NativeHost(old, fake.factory, (line) => logs.push(line));
+      old.deliver({ type: "watchWindow", windowId: 7 });
+      expect(logs).toEqual(["window 7: not followed: this engine cannot tell whether a window exists"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists the cameras, never while a session holds the engine", async () => {
     const port = new Port();
     const fake = fakeEngine();

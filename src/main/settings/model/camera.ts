@@ -3,7 +3,7 @@
  * and the preview where it is placed.
  */
 import { CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, DEFAULT_CAMERA_LAYOUT, WINDOW_POSITION_KEY, recordedPosition } from "../../../shared/camera-layout";
-import { titleMatches, type DisplayInfo } from "../../../shared/display";
+import type { DisplayInfo } from "../../../shared/display";
 import { displayResolution } from "../../display/display-source";
 import { translate as t } from "../../../shared/i18n";
 import { effectiveQuality, fitWithinCap } from "../../../shared/quality";
@@ -95,15 +95,11 @@ export function recordedSize(ctx: AppContext): { width: number; height: number }
  * started, while one shows this display; otherwise the display without the strips a hidden menu bar or Dock keeps now
  * (macOS, plan 099), or all of it.
  */
-/** The frame of the window settings keep, as the Studio's grid lists it: this run's choice first, else app and title. */
+/** The frame of the chosen window, as the Studio's grid lists it. */
 function sourceWindowFrame(ctx: AppContext): { x: number; y: number; width: number; height: number } | undefined {
-  const source = ctx.source ?? ctx.display;
-  if (source.kind !== "window") return undefined;
-  const list = ctx.windows?.list ?? [];
+  if ((ctx.source ?? ctx.display).kind !== "window") return undefined;
   const picked = ctx.windows?.chosen;
-  const entry = list.find((each) => picked !== undefined && each.id === picked.id && each.pid === picked.pid)
-    ?? list.find((each) => each.appId === source.app.id && titleMatches(each.title, source.title));
-  return entry?.frame;
+  return picked ? ctx.windows?.list.find((each) => each.id === picked.id && each.pid === picked.pid)?.frame : undefined;
 }
 
 function recordedArea(ctx: AppContext, display: DisplayInfo): { width: number; height: number } {

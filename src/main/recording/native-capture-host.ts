@@ -31,6 +31,8 @@ import { FileWriteError } from "./file-writer";
 import { pipeLines } from "../lib/pipe-lines";
 
 type ListKind = "microphones" | "cameras" | "windows";
+/** How long a start waits for the window watch to say whether the chosen window exists. */
+const WINDOW_CHECK_MS = 1000;
 const LIST_REQUESTS = { microphones: "listMicrophones", cameras: "listCameras", windows: "listWindows" } as const satisfies Record<ListKind, MainMessage["type"]>;
 
 /** A window recording hides none of the system's chrome (plan 103, D15). */
@@ -340,8 +342,8 @@ export class NativeCaptureHost implements RecorderHost {
    * `microphones` on each change) and reads the input level meter's device (`meter`) until `close`. `onExit` hears it
    * end on its own, or fail to start within the listing's bound.
    */
-  openMonitor(onMessage: (message: HostMessage) => void, onExit: (detail: string) => void): MonitorProcess {
-    const child = this.spawn("capture host (monitor)");
+  openMonitor(onMessage: (message: HostMessage) => void, onExit: (detail: string) => void, label = "monitor"): MonitorProcess {
+    const child = this.spawn(`capture host (${label})`);
     let ready = false, closed = false;
     const queued: MainMessage[] = [];
     const end = (detail: string): void => {
@@ -375,6 +377,45 @@ export class NativeCaptureHost implements RecorderHost {
         clearTimeout(bound);
         child.kill();
       },
+    };
+  }
+
+  /**
+   * Follows window `windowId` between recordings (2026-12-03, the maintainer's decision) from a process of its own that
+   * asks once a second whether it still exists: `onGone` hears once that it closed or its app quit, `onExit` that the
+   * process ended otherwise (it is not followed any more). `check` asks now, answering false once it is gone and
+   * undefined when the process cannot answer within `WINDOW_CHECK_MS`. `close` ends it, saying nothing.
+   */
+  watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { check(): Promise<boolean | undefined>; close(): void } {
+    let monitor: MonitorProcess | undefined;
+    let over = false;
+    // Checks waiting, by request: a late answer to one that timed out answers nothing.
+    const asking = new Map<number, (exists: boolean | undefined) => void>();
+    let requests = 0;
+    const answer = (exists: boolean | undefined): void => { for (const each of [...asking.values()]) each(exists); };
+    monitor = this.openMonitor((message) => {
+      if (over || (message.type !== "windowGone" && message.type !== "windowPresent") || message.windowId !== windowId) return;
+      if (message.type === "windowPresent") { asking.get(message.request)?.(true); return; }
+      over = true;
+      monitor?.close();
+      answer(false);
+      onGone();
+    }, (detail) => {
+      if (over) return;
+      over = true;
+      answer(undefined);
+      onExit(detail);
+    }, "window watch");
+    monitor.post({ type: "watchWindow", windowId });
+    return {
+      check: () => over ? Promise.resolve(undefined) : new Promise((resolve) => {
+        const request = ++requests;
+        const done = (exists: boolean | undefined): void => { clearTimeout(bound); asking.delete(request); resolve(exists); };
+        const bound = setTimeout(() => done(undefined), WINDOW_CHECK_MS);
+        asking.set(request, done);
+        monitor?.post({ type: "checkWindow", windowId, request });
+      }),
+      close: () => { over = true; answer(undefined); monitor?.close(); },
     };
   }
 

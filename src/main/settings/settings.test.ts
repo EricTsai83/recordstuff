@@ -572,7 +572,6 @@ describe("display preference storage", () => {
     const display = { kind: "display", id: "999", label: "" } as const;
     await settings.setDisplay(display); await settings.setNotifications(false);
     expect(store().display).toEqual(display);
-    expect(store().source).toEqual(display);
     await settings.setDisplay({ kind: "primary" }); expect(store().display).toEqual({ kind: "primary" });
   });
   it("defaults a missing source in the current format", () => {
@@ -587,23 +586,23 @@ describe("display preference storage", () => {
   });
 });
 
-describe("recording source (plan 103)", () => {
+describe("recording source (plan 103; a window is chosen per run since issue #53)", () => {
   const chrome = { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec — Docs" } as const;
 
-  it("round-trips a remembered window, whose display reads as the primary, and a display chosen after it replaces it", async () => {
+  it("reads a window 3.3.0 kept as the primary display, with a warning, and writes the display back (issue #53)", async () => {
+    const parsed = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: chrome }));
+    expect(parsed?.settings.source).toEqual({ kind: "primary" });
+    expect(parsed?.warnings).toContain("source names a window, which is chosen again each run: using primary display");
+    await fs.writeFile(filePath, JSON.stringify({ ...defaultSettings("/old"), source: chrome }));
     const settings = store();
-    await settings.setSource(chrome);
-    expect(store().source).toEqual(chrome);
-    expect(store().display).toEqual({ kind: "primary" });
-    await settings.setDisplay({ kind: "display", id: "2", label: "BenQ" });
-    expect(store().source).toEqual({ kind: "display", id: "2", label: "BenQ" });
+    expect(settings.display).toEqual({ kind: "primary" });
+    await settings.setNotifications(false);
+    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toMatchObject({ source: { kind: "primary" } });
   });
 
-  it("refuses a window without its app's id, and writes back only the source's own fields", async () => {
-    const settings = store();
-    await expect(settings.setSource({ kind: "window", app: { id: "", name: "x" }, title: "t" })).rejects.toThrow("invalid recording source");
-    const parsed = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { ...chrome, app: { ...chrome.app, extra: 1 }, id: "9" } }));
-    expect(parsed?.settings.source).toEqual(chrome);
+  it("writes back only the display's own fields", () => {
+    const parsed = parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { kind: "display", id: "2", label: "BenQ", extra: 1 } }));
+    expect(parsed?.settings.source).toEqual({ kind: "display", id: "2", label: "BenQ" });
     expect(parseSettings(JSON.stringify({ version: SETTINGS_VERSION, outputDir: DEFAULT, source: { ...chrome, title: 5 } }))?.warnings)
       .toContain("source is invalid: using primary display");
   });
