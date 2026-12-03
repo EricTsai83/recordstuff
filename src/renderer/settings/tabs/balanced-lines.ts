@@ -4,14 +4,15 @@
  * most one apart and none holding one source while another holds more (six as three and three, then two, two and two,
  * then one a line; seven as four and three, then three, two and two). Where lines must differ, the fuller ones come
  * first, as far as the widths allow.
- * `widths` are each source's own width, `room` the line's and `gap` the space between two sources, all in CSS px.
+ * `widths` are each source's own width, `room` the line's and `gap` the space between two sources, all in CSS px and
+ * unrounded.
  * Answers the indexes that start a line after the first.
  */
 export function balancedLines(widths: readonly number[], room: number, gap: number): number[] {
   const count = widths.length;
-  // Half a pixel: subpixel layout is not an overflow.
+  // No allowance (review S1): the browser wraps a line a fraction of a pixel too wide, so one taken here would wrap.
   const fits = (start: number, size: number): boolean =>
-    widths.slice(start, start + size).reduce((sum, width) => sum + width, 0) + gap * (size - 1) <= room + 0.5;
+    widths.slice(start, start + size).reduce((sum, width) => sum + width, 0) + gap * (size - 1) <= room;
   for (let lines = 1; lines <= count; lines += 1) {
     const base = Math.floor(count / lines);
     const fuller = count % lines;

@@ -30,6 +30,11 @@ describe("balancedLines (the Studio's sources, 2026-12-03)", () => {
     expect(balancedLines([100, 100, 100, 100, 200, 200], 300, 6)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("does not take a line wider than the room by a fraction of a pixel, which the browser would wrap (review S1)", () => {
+    expect(balancedLines([100.25, 100.25, 100.25], 312.7, 6)).toEqual([1, 2]);
+    expect(balancedLines([100.25, 100.25, 100.25], 312.75, 6)).toEqual([]);
+  });
+
   it("gives each its own line when not even two fit, and answers nothing for none", () => {
     expect(balancedLines(six, 150, 6)).toEqual([1, 2, 3, 4, 5]);
     expect(balancedLines([], 100, 6)).toEqual([]);

@@ -603,7 +603,11 @@ function useBalancedLines(grid: RefObject<HTMLDivElement | null>): number[] {
     // The sources in the flow, one each: not a line's end or a select's hidden native input beside its trigger.
     const sources = [...element.children].filter((child) => !child.classList.contains("studio-sources-break") && !["absolute", "fixed"].includes(getComputedStyle(child).position));
     const widths = sources.map((source) => source.getBoundingClientRect().width);
-    const next = balancedLines(widths, element.clientWidth, Number.parseFloat(getComputedStyle(element).columnGap) || 0);
+    // The line's room unrounded, as the sources' widths are (review S1): clientWidth rounds to whole pixels.
+    const style = getComputedStyle(element);
+    const room = element.getBoundingClientRect().width - ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"]
+      .reduce((sum, side) => sum + (Number.parseFloat(style[side as "paddingLeft"]) || 0), 0);
+    const next = balancedLines(widths, room, Number.parseFloat(style.columnGap) || 0);
     update(next);
   }, [grid]);
   const same = (a: number[], b: number[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
