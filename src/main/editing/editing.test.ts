@@ -64,7 +64,7 @@ function runner(outcome: () => Promise<void> | void = () => undefined, editable?
       fs.writeFileSync(output, `${tracks.join("+")} of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
       return 1;
     }),
-    // A recovery's whole copy: "whole of" what the partial held, editable as `wholeEditable` says.
+    // A recovery's whole copy: "whole of" what the partial held, not editable unless a test says otherwise.
     copyWhole: vi.fn(async ({ source: from, output }: { source: string; output: string }): Promise<{ bytes: number; editable: boolean }> => {
       fs.writeFileSync(output, `whole of ${fs.readFileSync(from, "utf8")}`, { flag: "wx" });
       return { bytes: 1, editable: false };

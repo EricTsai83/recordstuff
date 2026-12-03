@@ -80,6 +80,8 @@ export class ExportHost {
    * the fraction done, and `cancel` stops it as it stops an export.
    */
   copyTracks(request: CopyTracksRequest, progress: (fraction: number) => void): Promise<number> {
+    // A whole copy answers with more than its bytes: it is asked through `copyWhole`.
+    if (request.tracks.includes("whole")) return Promise.reject(new ExportFailure("invalid_range", "a whole copy is asked through copyWhole"));
     return this.request("tracks", request, progress) as Promise<number>;
   }
 
@@ -88,7 +90,12 @@ export class ExportHost {
    * description; the bytes, and whether the copy is an editable recording. Cancelled as an export is.
    */
   copyWhole(request: { source: string; output: string }, progress: (fraction: number) => void): Promise<{ bytes: number; editable: boolean }> {
-    return this.request("tracks", { ...request, tracks: ["whole"] }, progress) as Promise<{ bytes: number; editable: boolean }>;
+    return this.request("tracks", { ...request, tracks: ["whole"] }, progress).then((answer) => {
+      const copied = answer as { bytes?: unknown; editable?: unknown };
+      if (typeof copied !== "object" || typeof copied.bytes !== "number" || typeof copied.editable !== "boolean")
+        throw new ExportFailure("malformed", "the worker did not say whether the recovered copy is editable");
+      return { bytes: copied.bytes, editable: copied.editable };
+    });
   }
 
   /** Exports into `request.output`, which must not exist; `progress` hears the fraction done. */
