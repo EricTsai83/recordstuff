@@ -420,6 +420,27 @@ describe("recovering a partial recording (2026-12-03)", () => {
       expect(failureOutcome(store.current!, "en")).toBe("Recovered as a.mp4. The partial recording could not be moved to the Trash.");
     }
   });
+  it("keeps the partial when its copy went or changed after it was published, or the partial was rewritten in place", async () => {
+    for (const how of ["copy gone", "copy replaced", "partial rewritten"] as const) {
+      const store = new RecordingResults(), io = effects();
+      store.update(cut);
+      let saved = false;
+      io.stat.mockImplementation(async (file: string) => {
+        const late = saved;
+        if (file.endsWith("recovered.mp4")) {
+          if (late && how === "copy gone") throw new Error("ENOENT");
+          return { isFile: () => true, size: 5, ino: late && how === "copy replaced" ? 9 : 7, dev: 1, mtimeMs: 1, ctimeMs: 1 } as never;
+        }
+        return { isFile: () => true, size: 1, ino: 1, dev: 1, mtimeMs: late && how === "partial rewritten" ? 2 : 1, ctimeMs: 1 } as never;
+      });
+      io.recover.mockImplementationOnce(async (file: string) => ({ file: file.replace(/\.recording\.mp4$/, " recovered.mp4") }));
+      const persist = store.persist.bind(store);
+      store.persist = async () => { const done = await persist(); saved = true; return done; };
+      expect(await store.act("a", "recover", io)).toBe(true);
+      expect(io.trash, how).not.toHaveBeenCalled();
+      expect(store.current, how).toMatchObject({ recoveredPath: "/Movies/a recovered.mp4", recordingPath: "/Movies/a.recording.mp4" });
+    }
+  });
   it("keeps the row partial with the reason when the recovery is refused or fails, and without one when it is cancelled", async () => {
     const store = new RecordingResults(), io = effects();
     identified(io);

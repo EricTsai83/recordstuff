@@ -24,6 +24,12 @@ export const RETRY_DELAYS_MS: readonly number[] = [2000, 5000, 15_000, 30_000];
 /** How long one partial-file check waits for a slow or disconnected volume. */
 const STAT_BOUND_MS = 2000;
 
+/** The same file, unchanged: its identity, size and times. */
+function sameFile(a: { size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number },
+  b: { size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number }): boolean {
+  return a.ino === b.ino && a.dev === b.dev && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+}
+
 /** A file check that answers within `STAT_BOUND_MS`, as undefined when it failed, or "timeout". */
 async function bounded<T>(check: Promise<T>): Promise<T | undefined | "timeout"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +45,7 @@ async function bounded<T>(check: Promise<T>): Promise<T | undefined | "timeout">
 /** `safe`: nothing the user would lose; `writing`: a save is still in flight, so exit is not offered. */
 export type FlushOutcome = "safe" | "unsaved" | "writing";
 
-type Stat = (path: string) => Promise<{ isFile(): boolean; size: number; ino?: number; dev?: number }>;
+type Stat = (path: string) => Promise<{ isFile(): boolean; size: number; ino?: number; dev?: number; mtimeMs?: number; ctimeMs?: number }>;
 interface ResultEffects {
   stat: Stat;
   refresh(): void;
@@ -509,6 +515,8 @@ export class RecordingResults {
         mark(false, outcome.failed);
         return true;
       }
+      // The copy as published, to know it again before the partial goes.
+      const copy = await bounded(effects.stat(outcome.file));
       const row = current();
       if (!row) return true;
       // Saved first with the partial still named: whatever ends here, the history knows where the copy is.
@@ -524,8 +532,11 @@ export class RecordingResults {
         effects.refresh();
         return true;
       }
+      // The very file the copy was made from, unchanged, and the copy still the one published: otherwise the partial stays.
       const after = await bounded(effects.stat(partial));
-      const same = after !== undefined && after !== "timeout" && after.isFile() && after.ino === before.ino && after.dev === before.dev && after.size === before.size;
+      const copyNow = await bounded(effects.stat(outcome.file));
+      const same = after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before)
+        && copy !== undefined && copy !== "timeout" && copyNow !== undefined && copyNow !== "timeout" && copyNow.isFile() && copyNow.size > 0 && sameFile(copyNow, copy);
       // Saved still, with its copy, right before the Trash: a removal committed meanwhile keeps the partial.
       const still = current();
       const durable = still !== undefined && still.recoveredPath === outcome.file && this.savedRows.get(id) === this.fingerprint(still);
@@ -533,7 +544,7 @@ export class RecordingResults {
         effects.log(`recording result: the partial of ${id} stays where it was: ${String(cause)}`);
         return false;
       });
-      if (!same) effects.log(`recording result: the partial of ${id} changed meanwhile, or did not answer, and stays where it is`);
+      if (!same) effects.log(`recording result: the partial of ${id} or its copy changed meanwhile, or did not answer; the partial stays where it is`);
       else if (!durable) effects.log(`recording result: the row of ${id} left the saved history meanwhile; the partial stays`);
       const saved = current();
       if (trashed && saved) {

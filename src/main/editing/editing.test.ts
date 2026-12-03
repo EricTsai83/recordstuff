@@ -472,7 +472,8 @@ describe("recovering a recording cut short (2026-12-03)", () => {
   const named = (attempt: number): string => attempt === 1 ? "2026-10-24 11-00-00.mp4" : `2026-10-24 11-00-00-${attempt}.mp4`;
 
   it("writes every track again beside it under the name it would have had, numbered past a taken one, leaving the partial", async () => {
-    const ctx = setup();
+    const asked: string[] = [];
+    const ctx = setup({ recovering: () => asked.push("sharing steps aside") });
     const partial = partialIn();
     fs.writeFileSync(path.join(dir, "Movies", "2026-10-24 11-00-00.mp4"), "someone else's");
     const recovered = await ctx.editing.recover(partial, named, () => undefined);
@@ -483,6 +484,8 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(ctx.published).toEqual([recovered]);
     expect(JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"))).toEqual([]);
     expect(ctx.worker.calls.closeIdle).toBeGreaterThan(0);
+    // A version being prepared gives the worker up before the copy is asked of it.
+    expect(asked).toEqual(["sharing steps aside"]);
   });
 
   it("does not start while recording, previewing, saving, quitting or saving another copy, and says why", async () => {
@@ -562,6 +565,19 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     await recovering;
     expect(await opening).toBe(true);
     await vi.waitFor(() => expect(ctx.worker.inspect).toHaveBeenCalled());
+  });
+
+  it("lets the edit view open after quit's bound when the recovery it stopped does not end", async () => {
+    const ctx = setup();
+    const partial = partialIn();
+    let started = false;
+    ctx.worker.copyTracks.mockImplementationOnce(async () => { started = true; return await new Promise<number>(() => {}); });
+    void ctx.editing.recover(partial, named, () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(started).toBe(true));
+    const began = Date.now();
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    await vi.waitFor(() => expect(ctx.worker.inspect).toHaveBeenCalled(), { timeout: 5000 });
+    expect(Date.now() - began).toBeLessThan(4000);
   });
 
   it("cancelled while it publishes is cancelled, not failed", async () => {

@@ -75,6 +75,8 @@ export interface EditingDeps {
   files?: Partial<PublicationFiles>;
   /** A view is opening: versions prepared in the same worker step aside (plan 100). */
   opening?(): void;
+  /** A recovery is about to use the worker: a version being prepared gives it up rather than hold it (2026-12-03). */
+  recovering?(): void;
   /** The view of the recording at `file` closed: its Video is prepared for sharing (plan 100, D2). */
   closed?(file: string): void;
   /** Save a copy…'s Change… (plan 100): the folder the person picks, starting at `from`, or undefined if they cancel. */
@@ -652,8 +654,14 @@ export class Editing {
       return true;
     }
     const removed = loaded.kind === "ok" ? loaded.record.removed : [];
-    // A recovery this view stopped ends first: its cancel may end the worker, and the view asks a fresh one.
-    await this.recoveryRun?.promise;
+    // A recovery this view stopped ends first, as long as quit would wait for it: its cancel may end the worker, and the
+    // view asks a fresh one; its clean-up on a volume that stops answering is not waited for longer.
+    const stopping = this.recoveryRun?.promise;
+    if (stopping) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([stopping, new Promise<void>((resolve) => { timer = setTimeout(resolve, SHUTDOWN_BOUND_MS); })]);
+      clearTimeout(timer);
+    }
     if (!current()) return this.abandoned();
     try {
       const plan = await this.deps.runner.inspect({ source: file.path, removed: removed.map(([from, to]) => ({ from, to })) });
@@ -941,6 +949,7 @@ export class Editing {
         await this.journal((entries) => [...entries, part]);
         if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it began");
         run.started = true;
+        this.deps.recovering?.();
         this.deps.log(`editing: recovering ${partial} into ${part}`);
         const bytes = await this.deps.runner.copyTracks({ source: partial, tracks: ["whole"], output: part }, progress);
         if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it was published");

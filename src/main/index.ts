@@ -504,6 +504,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // A view or an export that ended lets a version waiting for the worker go on (plan 100).
     changed: () => { settingsWindow.refresh(); sharing.resume(); },
     opening: () => sharing.yield("the edit view opened"),
+    recovering: () => sharing.yield("a recording is being recovered"),
     // D2: the Video is prepared when the edit view closes.
     closed: (file) => sharing.prepare(file),
     published: () => { void library.refresh(); },
