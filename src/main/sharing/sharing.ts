@@ -412,9 +412,14 @@ export class Sharing {
   async handOut(source: string, kind: VersionKind): Promise<HandOut> {
     // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
     await this.movesSettled();
-    // The Original is the recording's own bytes whatever it holds: a file the quick read could not read needs no worker.
-    if (kind === "original" && (await this.deps.editable(source)) === "unknown") return { file: source };
-    const described = await this.describeQuickly(source);
+    const editable = await this.deps.editable(source);
+    // The Original is the recording's own bytes whatever it holds: one the quick read could not read, never cut, needs no
+    // worker. Reading its identity first fails for a file gone from its folder, as every other hand-out does.
+    if (kind === "original" && editable === "unknown") {
+      const identity = await sourceIdentity(source);
+      if ((await this.deps.store.load(source, identity)).kind === "none") return { file: source };
+    }
+    const described = await this.describeQuickly(source, editable);
     const { subject } = described;
     // The recording as made: an editable original, or a plain recording never edited, whose Original is its Video.
     if (kind === "original" && (subject.editable || videoIsOriginal(subject))) return { file: source };
@@ -453,12 +458,12 @@ export class Sharing {
    * What a hand-out needs, without the export worker: the recording's identity, its edit, and whether it is editable.
    * Only the key and the subject's kind depend on it; the description is read when the version is made.
    */
-  private async describeQuickly(source: string): Promise<Described> {
+  private async describeQuickly(source: string, known?: Awaited<ReturnType<SharingDeps["editable"]>>): Promise<Described> {
     const identity = await sourceIdentity(source);
     const loaded = await this.deps.store.load(source, identity);
     const record = loaded.kind === "ok" ? loaded.record : undefined;
     const unknownEdit = loaded.kind === "stale" || loaded.kind === "unreadable";
-    let editable = await this.deps.editable(source);
+    let editable = known ?? await this.deps.editable(source);
     let plan: ExportPlan | undefined;
     // Boxes that could not be read quickly are asked of the worker, which reads the whole file: taken as plain, an
     // editable recording's Video would be its original, with the camera and every sound (council review, 2026-12-03).

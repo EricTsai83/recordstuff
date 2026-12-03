@@ -29,6 +29,11 @@ function children(data: Buffer, from = 0, to = data.length): Box[] {
   }
   return boxes;
 }
+/** Whether `boxes` run from `from` to exactly `to`: a box that overran or was cut short ends them early. */
+const covers = (boxes: Box[], from: number, to: number): boolean => {
+  const last = boxes[boxes.length - 1];
+  return (last ? last.start + last.size : from) === to;
+};
 const inside = (data: Buffer, box: Box): Box[] => children(data, box.start + box.header, box.start + box.size);
 const find = (boxes: Box[], type: string): Box | undefined => boxes.find(b => b.type === type);
 /** A full box's version, then the offset its fields start at. */
@@ -44,11 +49,14 @@ interface Track { timescale: number; defaultDuration: number }
  * Each track's timescale and fragment default duration, the movie's own length when it states one, and whether it is
  * an editable recording (plan 087): its `udta` holds RecordStuff's `rsed` description.
  */
-function movie(data: Buffer): { tracks: Map<number, Track>; seconds?: number; editable: boolean; description?: string; provenance?: string } {
+function movie(data: Buffer): { tracks: Map<number, Track>; seconds?: number; editable: boolean; description?: string; provenance?: string; intact: boolean } {
   const top = children(data);
   const udta = find(top, "udta");
-  const rsed = udta !== undefined ? find(inside(data, udta), "rsed") : undefined;
+  const marks = udta !== undefined ? inside(data, udta) : [];
+  const rsed = find(marks, "rsed");
   const editable = rsed !== undefined;
+  // A `udta` whose boxes do not add up may hide the mark: plain is then not known.
+  const intact = udta === undefined || covers(marks, udta.start + udta.header, udta.start + udta.size);
   // The description itself (at most 4 KiB, as the engine writes it), for what the recording holds (plan 100).
   const length = rsed ? rsed.size - rsed.header : 0;
   const description = rsed && length > 0 && length <= 4096 ? data.toString("utf8", rsed.start + rsed.header, rsed.start + rsed.size) : undefined;
@@ -85,7 +93,7 @@ function movie(data: Buffer): { tracks: Map<number, Track>; seconds?: number; ed
     const track = tracks.get(data.readUInt32BE(at));
     if (track) track.defaultDuration = data.readUInt32BE(at + 8);
   }
-  return { tracks, editable, ...(seconds === undefined ? {} : { seconds }), ...(description === undefined ? {} : { description }),
+  return { tracks, editable, intact, ...(seconds === undefined ? {} : { seconds }), ...(description === undefined ? {} : { description }),
     ...(provenance === undefined ? {} : { provenance }) };
 }
 
@@ -127,8 +135,11 @@ const SMALL_BOX = 1 << 20;
 
 type Read = (at: number, length: number) => Promise<Buffer>;
 
-/** The headers of the boxes from `from` to `to` in the file, read one by one; a truncated last box is left out. */
-async function headersAt(read: Read, from: number, to: number): Promise<Box[]> {
+/**
+ * The headers of the boxes from `from` to `to` in the file, read one by one, and whether they run to `to`: a box that
+ * overruns it, or a read cut short, ends them early.
+ */
+async function scan(read: Read, from: number, to: number): Promise<{ boxes: Box[]; intact: boolean }> {
   const boxes: Box[] = [];
   for (let at = from; at + 8 <= to;) {
     const head = await read(at, 16);
@@ -141,7 +152,7 @@ async function headersAt(read: Read, from: number, to: number): Promise<Box[]> {
     boxes.push({ type: head.toString("latin1", 4, 8), start: at, size, header });
     at += size;
   }
-  return boxes;
+  return { boxes, intact: covers(boxes, from, to) };
 }
 
 const wrap = (type: string, ...parts: Buffer[]): Buffer => {
@@ -166,8 +177,12 @@ async function summary(read: Read, from: number, to: number): Promise<{ data: Bu
     complete = false;
     return undefined;
   };
-  const within = (box: Box): Promise<Box[]> => headersAt(read, box.start + box.header, box.start + box.size);
-  for (const box of await headersAt(read, from, to)) {
+  const within = async (box: Box): Promise<Box[]> => {
+    const { boxes, intact } = await scan(read, box.start + box.header, box.start + box.size);
+    if (!intact) complete = false;
+    return boxes;
+  };
+  for (const box of await within({ type: "moov", start: from, size: to - from, header: 0 })) {
     if (box.type === "mvhd" || box.type === "mvex") {
       const data = await whole(box);
       if (data) parts.push(data);
@@ -235,11 +250,11 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
     }
     // No movie box read: whether it is editable is not known, which a caller handing the file out must not take as plain.
     if (!moov) return { editable: false, unread: true };
-    const { tracks, seconds, editable, description, provenance } = movie(moov);
+    const { tracks, seconds, editable, description, provenance, intact } = movie(moov);
     const fragment = lastMoof ? fragmentEnd(await read(lastMoof.at, lastMoof.size), tracks) : undefined;
     const result = fragment ?? seconds;
     const facts = { editable, ...(description === undefined ? {} : { description }), ...(provenance === undefined ? {} : { provenance }),
-      ...(!editable && !moovComplete ? { unread: true as const } : {}) };
+      ...(!editable && !(moovComplete && intact) ? { unread: true as const } : {}) };
     return result !== undefined && Number.isFinite(result) && result > 0 ? { seconds: result, ...facts } : facts;
   } catch {
     return { editable: false, unread: true };

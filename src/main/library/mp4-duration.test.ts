@@ -60,6 +60,15 @@ describe("an editable recording's mark (plan 087)", () => {
     const plain = box("moov", header, track);
     expect(await mp4Facts(write("long-plain.mp4", plain))).toEqual({ seconds: 5, editable: false });
   });
+
+  it("says it could not read a udta whose mark overruns it, in a movie box of any size", async () => {
+    // An `rsed` declaring more bytes than its `udta` holds: the mark is cut off, so plain is not known.
+    const overrun = (): Buffer => { const mark = box("rsed", Buffer.from("{}")); mark.writeUInt32BE(64, 0); return box("udta", mark); };
+    expect(await mp4Facts(write("small-overrun.mp4", moov(90000, 0, overrun())))).toMatchObject({ editable: false, unread: true });
+    const track = box("trak", fullBox("tkhd", 0, 3, zeros(8), u32(1), zeros(68)), box("mdia", fullBox("mdhd", 0, 0, zeros(8), u32(90000), u32(0), zeros(4)), box("minf", zeros(17 << 20))));
+    const large = box("moov", fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80)), track, overrun());
+    expect(await mp4Facts(write("large-overrun.mp4", large))).toMatchObject({ editable: false, unread: true });
+  });
 });
 
 describe("mp4Duration", () => {
