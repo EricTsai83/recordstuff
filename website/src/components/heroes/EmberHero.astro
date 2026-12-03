@@ -202,9 +202,9 @@ const chapters = [
   /* A dark backing keeps the caption legible where it crosses the tent and the fire on a narrow frame. */
   .scene-note-os { display: none; }
   :global(:root[data-visitor-os="windows"]) .scene-note-os { display: inline; }
-  /* On a desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), its caption and its control
+  /* On a tablet or desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), its caption and its control
      are in the first view at any height; a Windows visitor's warning line is counted in. */
-  @media (min-width: 900px) {
+  @media (min-width: 641px) {
     .hero { --hero-extra: 0px; --hero-above: calc(337px + 17vh); padding-top: clamp(1.1rem, calc((100vh - 680px) * 0.16), 5rem); }
     :global(:root[data-visitor-os="windows"]) .hero { --hero-extra: 34px; }
     .hero-inner { gap: clamp(0.8rem, calc((100vh - 600px) * 0.035), 1.2rem); }

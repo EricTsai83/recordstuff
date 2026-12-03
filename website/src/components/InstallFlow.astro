@@ -11,10 +11,13 @@ const stages = [
 ] as const;
 // The still wire: the trunk forks squarely round the two permissions, with small rounded corners, and
 // rejoins into the tail. It is what the script draws, in the 1000 x 240 viewBox the band is stretched to.
-const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V110Q800 120 810 120H900M590 120Q600 120 600 130V170Q600 180 610 180H790Q800 180 800 170V130Q800 120 810 120";
+// The fork's arms sit ARM px above and below the trunk: close enough that the permissions column's label shares the
+// other four stages' label line under the band, with each permission's caption beside its icon.
+const ARM = 28;
+const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${120 - ARM}H790Q800 ${120 - ARM} 800 ${130 - ARM}V110Q800 120 810 120H900M590 120Q600 120 600 130V${110 + ARM}Q600 ${120 + ARM} 610 ${120 + ARM}H790Q800 ${120 + ARM} 800 ${110 + ARM}V130Q800 120 810 120`;
 ---
 
-<div class="install-flow">
+<div class="install-flow" data-arm={ARM}>
   <div class="diagram">
     <!-- Wire coordinates share the five equal-width stage columns. The icon
          band is always 240px tall, so copy wrapping cannot shift a junction. -->
@@ -77,10 +80,11 @@ const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V11
       const style = getComputedStyle(flow);
       const box = parseFloat(style.getPropertyValue("--box"));
       const pbox = parseFloat(style.getPropertyValue("--pbox"));
+      const armGap = Number(flow.dataset.arm);
       const x = (percent: number): number => (percent * width) / 100;
       const r = CORNER;
       const arm = (side: -1 | 1): string => {
-        const y = 120 + side * 60;
+        const y = 120 + side * armGap;
         // Sweep flags for the four turns: the upper arm turns left, right, right, left; the lower the reverse.
         const [a, b, c, d] = side < 0 ? [0, 1, 1, 0] : [1, 0, 0, 1];
         return [
@@ -93,9 +97,9 @@ const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V11
       };
       const quarter = (Math.PI * r) / 2;
       const across = x(60) + r; // where an arm's long side starts
-      const acrossAt = x(60) - r - x(10) + 2 * quarter + (60 - 2 * r);
+      const acrossAt = x(60) - r - x(10) + 2 * quarter + (armGap - 2 * r);
       const tail = x(80) + r; // where the tail starts
-      const tailAt = acrossAt + (x(80) - r - across) + 2 * quarter + (60 - 2 * r);
+      const tailAt = acrossAt + (x(80) - r - across) + 2 * quarter + (armGap - 2 * r);
       const onTrunk = (px: number): number => px - x(10);
       const marks: Mark[] = [
         { stage: 0, edge: "out", at: onTrunk(x(10) + box) },
@@ -242,14 +246,14 @@ const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V11
     /* Half the width of an icon's opaque box (64px glyph + 16px padding a side) and of a permission glyph's
        (48 + 16): the wire fades out and the drawing reaches each stage at these edges. */
     --box: 48px;
-    --pbox: 40px;
+    --pbox: 72px;
     --fade: 32px;
   }
   .diagram { position: relative; }
   .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; }
   .stage { position: relative; min-width: 0; text-align: center; }
-  .stage-label { position: absolute; top: 176px; left: 0; width: 100%; padding: 0 .5rem; color: var(--fg); font-size: .85rem; line-height: 1.5; text-wrap: balance; }
-  .stage--permissions .stage-label { position: relative; top: auto; margin-top: 1.2rem; }
+  .stage-label { position: absolute; top: 182px; left: 0; width: 100%; padding: 0 .5rem; color: var(--fg); font-size: .85rem; line-height: 1.5; text-wrap: balance; }
+
   .stage-art { position: relative; height: var(--art-height); display: grid; place-items: center; }
   .glyph { display: block; position: relative; background: var(--bg); padding: 10px 16px; }
   .glyph :global(svg) { width: 64px; height: 64px; }
@@ -281,11 +285,12 @@ const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V11
   /* Not stretched to the band (the script sets its viewBox to the band's px), so its stroke and dash stay true. */
   .trace { overflow: visible; }
   .trace path { vector-effect: none; }
-  .permission-node { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .4rem; white-space: nowrap; color: var(--fg-muted); font-size: .75rem; }
-  .permission-node--screen { top: 26px; }
-  .permission-node--audio { top: 146px; }
-  .permission-node .glyph { padding: 10px 16px; color: var(--fg); }
-  .permission-node .glyph :global(svg) { width: 48px; height: 48px; }
+  /* Icon and caption side by side on the arm, one width for both, centred on the arm's line (120 ± ARM). */
+  .permission-node { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: .1rem; min-width: 8rem; white-space: nowrap; color: var(--fg-muted); font-size: .75rem; background: var(--bg); }
+  .permission-node--screen { top: 92px; }
+  .permission-node--audio { top: 148px; }
+  .permission-node .glyph { padding: 6px 6px; color: var(--fg); }
+  .permission-node .glyph :global(svg) { width: 34px; height: 34px; }
   .permission-node>span:last-child { background: var(--bg); padding: 0 .4rem; }
   .mobile-wires { display: none; }
 
@@ -373,19 +378,21 @@ const wire = "M100 120H590Q600 120 600 110V70Q600 60 610 60H790Q800 60 800 70V11
   }
   @media (max-width: 900px) {
     .desktop-wires { display: none; }
-    .stages { grid-template-columns: 1fr; gap: 2rem; max-width: 440px; margin: 0 auto; }
-    .stage:not(:last-child)::after { content: ""; position: absolute; top: 76px; bottom: -2rem; left: 50%; border-left: 1px solid var(--wire); }
-    .stage-label, .stage--permissions .stage-label { position: relative; top: auto; left: auto; width: fit-content; margin: 0 auto; padding: .5rem .75rem; background: var(--bg); z-index: 1; }
-    .stage-art { height: 76px; }
+    /* Stacked on a phone: short connectors and art bands, so the five steps read as one figure, not two screens of line. */
+    .stages { grid-template-columns: 1fr; gap: 1.1rem; max-width: 440px; margin: 0 auto; }
+    .stage:not(:last-child)::after { content: ""; position: absolute; top: 56px; bottom: -1.1rem; left: 50%; border-left: 1px solid var(--wire); }
+    .stage-label { position: relative; top: auto; left: auto; width: fit-content; margin: 0 auto; padding: .3rem .75rem; background: var(--bg); z-index: 1; }
+    .stage-art { height: 56px; }
     .glyph { padding: 0; }
-    .glyph :global(svg) { width: 48px; height: 48px; }
-    .stage--permissions .stage-art { height: 180px; }
-    .stage.stage--permissions::after { top: 180px; }
-    .mobile-wires { display: block; position: absolute; inset: 0; width: 100%; height: 180px; fill: none; stroke: var(--wire); stroke-width: 1; overflow: visible; }
-    .permission-node { top: 42px; gap: .35rem; }
+    .glyph :global(svg) { width: 42px; height: 42px; }
+    .stage--permissions .stage-art { height: 132px; }
+    .stage.stage--permissions::after { top: 132px; }
+    .mobile-wires { display: block; position: absolute; inset: 0; width: 100%; height: 132px; fill: none; stroke: var(--wire); stroke-width: 1; overflow: visible; }
+    .permission-node { top: 30px; transform: translateX(-50%); flex-direction: column; gap: .35rem; min-width: 0; background: none; }
     .permission-node--screen { left: 25%; }
     .permission-node--audio { left: 75%; }
-    .permission-node .glyph { padding: 6px 10px; }
+    .permission-node .glyph { padding: 4px 8px; }
+    .permission-node .glyph :global(svg) { width: 38px; height: 38px; }
     .permission-node>span:last-child { font-size: .7rem; }
   }
 </style>

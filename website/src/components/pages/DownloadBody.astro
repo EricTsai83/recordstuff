@@ -89,7 +89,8 @@ const windows = release.windows;
 <style>
   .download-help { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9rem; margin-top: -0.25rem; }
   .download-help a { padding-block: 0.25rem; }
-  .verification { border-block: 1px solid var(--border); }
+  /* One divider pattern below the panel: a rule above each section, none under its heading. */
+  .verification { border-top: 1px solid var(--border); }
   /* The same size and left edge as "Older versions", with the chevron at the row's end at every width. */
   .verification summary { position: relative; cursor: pointer; padding: 1rem 1.6rem 1rem 0; font-size: 1.35rem; font-weight: 500; letter-spacing: -0.01em; list-style: none; }
   .verification summary::-webkit-details-marker { display: none; }
@@ -135,6 +136,8 @@ const windows = release.windows;
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
   }
+  section:has(> .platform-header #older-title) { padding-top: 1.5rem; border-top: 1px solid var(--border); }
+  section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   .platform-name {
     font-weight: 500;
     font-size: 1.35rem;
