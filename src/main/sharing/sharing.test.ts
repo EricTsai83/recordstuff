@@ -133,6 +133,7 @@ describe("what a drag gives (plan 100)", () => {
     const plain = recording("Long.mp4");
     unread.add(plain);
     expect(await sharing.handOut(plain, "video")).toEqual({ file: plain });
+    expect(runner.closed, "the worker started for the answer goes again").toBeGreaterThan(0);
   });
 
   it("gives such a recording's Original at once, and makes its Video from the inspection that read it, not a second one", async () => {

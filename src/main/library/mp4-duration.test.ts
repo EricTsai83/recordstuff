@@ -68,6 +68,23 @@ describe("an editable recording's mark (plan 087)", () => {
     const track = box("trak", fullBox("tkhd", 0, 3, zeros(8), u32(1), zeros(68)), box("mdia", fullBox("mdhd", 0, 0, zeros(8), u32(90000), u32(0), zeros(4)), box("minf", zeros(17 << 20))));
     const large = box("moov", fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80)), track, overrun());
     expect(await mp4Facts(write("large-overrun.mp4", large))).toMatchObject({ editable: false, unread: true });
+    // A udta overrunning the movie box itself, in a small one.
+    const outer = box("udta", box("rsed", Buffer.from("{}")));
+    outer.writeUInt32BE(outer.length + 32, 0);
+    expect(await mp4Facts(write("udta-overrun.mp4", moov(90000, 0, outer)))).toMatchObject({ editable: false, unread: true });
+    // A track of size 0 ("to the end") that would swallow the udta after it, in a large one.
+    const swallowing = box("trak", zeros(8));
+    swallowing.writeUInt32BE(0, 0);
+    const swallowed = box("moov", fullBox("mvhd", 0, 0, zeros(8), u32(1000), u32(5000), zeros(80)), track, swallowing,
+      box("udta", box("rsed", Buffer.from("{}"))));
+    expect(await mp4Facts(write("zero-size.mp4", swallowed))).toMatchObject({ editable: false, unread: true });
+  });
+
+  it("reads the first movie box, and takes a udta's closing zero word as its end", async () => {
+    const editable = moov(90000, 0, box("udta", box("rsed", Buffer.from('{"version":1,"sounds":[],"camera":null}'))));
+    expect(await mp4Facts(write("two-moov.mp4", editable, moov(90000)))).toMatchObject({ editable: true });
+    const closed = moov(90000, 0, box("udta", box("name", Buffer.from("A")), zeros(4)));
+    expect(await mp4Facts(write("zero-word.mp4", closed))).toEqual({ editable: false });
   });
 });
 

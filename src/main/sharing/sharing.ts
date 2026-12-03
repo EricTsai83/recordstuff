@@ -471,6 +471,8 @@ export class Sharing {
     if (editable === "unknown") {
       plan = await this.deps.runner.inspect({ source, removed: removedOf(record) }).catch(() => undefined);
       editable = plan ? editableOf(plan.editable) : true;
+      // Started for this answer alone, the worker goes again once nothing is queued or running, as after a version.
+      if (!this.running && !this.queue.length && !this.deps.paused()) this.deps.runner.closeIdle();
     }
     const subject: VersionSubject = {
       fileName: path.basename(source),

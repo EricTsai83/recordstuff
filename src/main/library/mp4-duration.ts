@@ -12,7 +12,10 @@ import { PROVENANCE_BOX, PROVENANCE_LIMIT } from "../../shared/provenance";
 
 interface Box { type: string; start: number; size: number; header: number }
 
-/** The boxes inside `data` from `from` to `to`; a truncated last box is left out. */
+/**
+ * The boxes inside `data` from `from` to `to`, inside a movie or fragment box; a truncated last box is left out, as is one of
+ * size 0, which means "to the end of the file" only at the top of one, as the worker's reader takes it.
+ */
 function children(data: Buffer, from = 0, to = data.length): Box[] {
   const boxes: Box[] = [];
   let at = from;
@@ -22,18 +25,23 @@ function children(data: Buffer, from = 0, to = data.length): Box[] {
     if (size === 1) {
       if (at + 16 > to) break;
       size = Number(data.readBigUInt64BE(at + 8)); header = 16;
-    } else if (size === 0) size = to - at;
+    }
     if (size < header || at + size > to) break;
     boxes.push({ type: data.toString("latin1", at + 4, at + 8), start: at, size, header });
     at += size;
   }
   return boxes;
 }
-/** Whether `boxes` run from `from` to exactly `to`: a box that overran or was cut short ends them early. */
-const covers = (boxes: Box[], from: number, to: number): boolean => {
+/**
+ * Whether `boxes` run from `from` to `to`: a box that overran, was cut short or had size 0 ends them early. Fewer than
+ * eight zero bytes may follow them (QuickTime ends a `udta` with a zero word); `zero` says whether bytes are zero.
+ */
+const covers = (boxes: Box[], from: number, to: number, zero: (at: number, length: number) => boolean): boolean => {
   const last = boxes[boxes.length - 1];
-  return (last ? last.start + last.size : from) === to;
+  const end = last ? last.start + last.size : from;
+  return end === to || (to - end < 8 && to > end && zero(end, to - end));
 };
+const zeroIn = (data: Buffer) => (at: number, length: number): boolean => data.subarray(at, at + length).every((byte) => byte === 0);
 const inside = (data: Buffer, box: Box): Box[] => children(data, box.start + box.header, box.start + box.size);
 const find = (boxes: Box[], type: string): Box | undefined => boxes.find(b => b.type === type);
 /** A full box's version, then the offset its fields start at. */
@@ -56,7 +64,9 @@ function movie(data: Buffer): { tracks: Map<number, Track>; seconds?: number; ed
   const rsed = find(marks, "rsed");
   const editable = rsed !== undefined;
   // A `udta` whose boxes do not add up may hide the mark: plain is then not known.
-  const intact = udta === undefined || covers(marks, udta.start + udta.header, udta.start + udta.size);
+  // A movie box whose boxes do not add up may hide a `udta` and its mark the same way (council review, 2026-12-03).
+  const intact = covers(top, 0, data.length, zeroIn(data))
+    && (udta === undefined || covers(marks, udta.start + udta.header, udta.start + udta.size, zeroIn(data)));
   // The description itself (at most 4 KiB, as the engine writes it), for what the recording holds (plan 100).
   const length = rsed ? rsed.size - rsed.header : 0;
   const description = rsed && length > 0 && length <= 4096 ? data.toString("utf8", rsed.start + rsed.header, rsed.start + rsed.size) : undefined;
@@ -147,12 +157,14 @@ async function scan(read: Read, from: number, to: number): Promise<{ boxes: Box[
     let size = head.readUInt32BE(0);
     let header = 8;
     if (size === 1) { if (head.length < 16) break; size = Number(head.readBigUInt64BE(8)); header = 16; }
-    else if (size === 0) size = to - at;
     if (size < header || at + size > to) break;
     boxes.push({ type: head.toString("latin1", 4, 8), start: at, size, header });
     at += size;
   }
-  return { boxes, intact: covers(boxes, from, to) };
+  const last = boxes[boxes.length - 1];
+  const end = last ? last.start + last.size : from;
+  const tail = end < to && to - end < 8 ? await read(end, to - end) : undefined;
+  return { boxes, intact: covers(boxes, from, to, () => tail !== undefined && tail.length === to - end && tail.every((byte) => byte === 0)) };
 }
 
 const wrap = (type: string, ...parts: Buffer[]): Buffer => {
@@ -241,7 +253,8 @@ export async function mp4Facts(filePath: string): Promise<{ seconds?: number; ed
       if (boxSize < headerSize || at + boxSize > size) break;
       const type = header.toString("latin1", 4, 8);
       // Both stay small: a movie header and one second's fragment index, never the media.
-      if (type === "moov") {
+      // The first movie box, as the worker reads it: a later one never overrides what the first one says.
+      if (type === "moov" && !moov) {
         if (boxSize <= MOOV_LIMIT) moov = await read(at + headerSize, boxSize - headerSize);
         else ({ data: moov, complete: moovComplete } = await summary(read, at + headerSize, at + boxSize));
       }
