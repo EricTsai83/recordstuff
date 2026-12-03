@@ -14,11 +14,13 @@ import WindowsMark from "./WindowsMark.astro";
 interface Props {
   macIds: string[];
   windowsIds: string[];
+  /** Sits right above the one panel it controls (Download), rather than above a page of topics (Help). */
+  tight?: boolean;
 }
-const { macIds, windowsIds } = Astro.props;
+const { macIds, windowsIds, tight = false } = Astro.props;
 ---
 
-<div class="platform-switch" role="group" aria-label="Platform" data-mac-ids={macIds.join(" ")} data-windows-ids={windowsIds.join(" ")} hidden>
+<div class:list={["platform-switch", tight && "platform-switch--tight"]} role="group" aria-label="Platform" data-mac-ids={macIds.join(" ")} data-windows-ids={windowsIds.join(" ")} hidden>
   <button type="button" data-choice="mac" aria-pressed="false"><AppleMark size={15} /><span>macOS</span></button>
   <button type="button" data-choice="windows" aria-pressed="false"><WindowsMark size={13} /><span>Windows</span></button>
 </div>
@@ -117,8 +119,10 @@ const { macIds, windowsIds } = Astro.props;
     color: var(--fg);
     box-shadow: inset 0 0 0 1px rgba(245, 245, 244, 0.32);
   }
+  .platform-switch--tight { margin-bottom: 1.25rem; }
   @media (max-width: 640px) {
     .platform-switch { margin-bottom: 1.35rem; }
+    .platform-switch--tight { margin-bottom: 1.25rem; }
     .platform-switch button { min-height: 44px; }
   }
   .platform-switch button:focus-visible {

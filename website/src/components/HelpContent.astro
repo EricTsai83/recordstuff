@@ -173,6 +173,8 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
   }
   /* Each setting's name heads its row, in body weight like the cells beside it. */
   .prose.help .settings-table tbody th { font-weight: 500; color: var(--fg); }
+  /* The column labels are quieter than the setting names under them, so the header does not read as one more row. */
+  .prose.help .settings-table thead th { font-weight: 400; font-size: 0.85rem; color: var(--fg-muted); }
   /* Whenever the reading column is narrower than the tables' 36rem, they fit it
      and wrap at word boundaries (hyphenating only long words), so the Default
      column is seen without swiping. */

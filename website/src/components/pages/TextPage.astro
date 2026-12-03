@@ -31,7 +31,7 @@ const { title, description } = Astro.props;
   }
   .reading-content { min-width: 0; }
   .reading-content :global(.prose) { line-height: 1.68; }
-  .reading-content :global(.prose :is(td, th, .callout)) { line-height: 1.5; }
+  .reading-content :global(.prose :is(td, th)) { line-height: 1.5; }
   .reading-content :global(:is(.prose, .prose > [data-only]) > h2) { margin: 3rem 0 1.25rem; padding-top: 2.5rem; border-top: 1px solid var(--border); font-size: 1.55rem; line-height: 1.3; }
   .reading-content :global(.prose > h2:first-child),
   .reading-content :global(.prose > [data-only]:first-child > h2:first-child),
