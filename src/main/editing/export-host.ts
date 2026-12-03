@@ -50,6 +50,8 @@ export class ExportHost {
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private missedPongs = 0;
   private cancelTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The requests a cancel was for: only these, still running at its bound, end the worker (council review, 2026-12-03). */
+  private cancelling = new Set<number>();
   /** How versions prepared ahead run (`pace`), kept for a worker started later. */
   private paced = { held: false, careful: false };
   private readonly log: (message: string) => void;
@@ -96,15 +98,19 @@ export class ExportHost {
       if (pending.kind !== "export" && pending.kind !== "tracks") continue;
       // Still waiting for the worker: it never starts.
       if (!pending.sent) this.settle(id, new ExportFailure("cancelled", "the export was cancelled before it started"));
-      else running = true;
+      else { running = true; this.cancelling.add(id); }
     }
     if (!running || !this.child) return;
     this.post({ type: "cancel" });
     if (this.cancelTimer) return;
     const child = this.child;
+    // Only what was cancelled counts: a request sent after the cancel (a recovery after a version gave the worker up)
+    // is not ended with it.
     this.cancelTimer = setTimeout(() => {
       this.cancelTimer = undefined;
-      if (this.child !== child || !this.exporting) return;
+      const stuck = [...this.cancelling].some((id) => this.pending.has(id));
+      this.cancelling.clear();
+      if (this.child !== child || !stuck) return;
       this.log(`export worker: the export did not end ${this.options.cancelBoundMs ?? CANCEL_BOUND_MS} ms after cancel; ending the worker`);
       this.end(new ExportFailure("cancelled", "the export was cancelled"));
     }, this.options.cancelBoundMs ?? CANCEL_BOUND_MS);
@@ -213,7 +219,8 @@ export class ExportHost {
     this.pending.delete(id);
     if (failure) pending.reject(failure);
     else pending.resolve(value);
-    if (!this.exporting && this.cancelTimer) {
+    this.cancelling.delete(id);
+    if (this.cancelling.size === 0 && this.cancelTimer) {
       clearTimeout(this.cancelTimer);
       this.cancelTimer = undefined;
     }
@@ -243,6 +250,7 @@ export class ExportHost {
     this.child = undefined;
     this.ready = undefined;
     if (this.cancelTimer) clearTimeout(this.cancelTimer);
+    this.cancelling.clear();
     this.cancelTimer = undefined;
     if (failure) this.failAll(failure);
     if (this.pingTimer) clearInterval(this.pingTimer);

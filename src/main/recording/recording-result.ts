@@ -69,7 +69,7 @@ interface ResultActions {
    * Writes the partial recording again as a plain MP4 beside it: the path published, or why it could not be, in the
    * app's language; no reason when it was cancelled (a recording starting, quit).
    */
-  recover(partial: string): Promise<{ file: string } | { failed?: string }>;
+  recover(partial: string): Promise<{ file: string; copy?: { ino: number; dev: number; size: number } } | { failed?: string }>;
   /** Moves a file to the Trash. */
   trash(file: string): Promise<void>;
   log(message: string): void;
@@ -515,8 +515,8 @@ export class RecordingResults {
         mark(false, outcome.failed);
         return true;
       }
-      // The copy as published, to know it again before the partial goes.
-      const copy = await bounded(effects.stat(outcome.file));
+      // The copy as it was written, before anything could take its published name, to know it again before the partial goes.
+      const copy = outcome.copy;
       const row = current();
       if (!row) return true;
       // Saved first with the partial still named: whatever ends here, the history knows where the copy is.
@@ -532,11 +532,13 @@ export class RecordingResults {
         effects.refresh();
         return true;
       }
-      // The very file the copy was made from, unchanged, and the copy still the one published: otherwise the partial stays.
-      const after = await bounded(effects.stat(partial));
+      // The copy still the one written at its name, then, last and right before the Trash, the very file the copy was
+      // made from, unchanged: otherwise the partial stays.
       const copyNow = await bounded(effects.stat(outcome.file));
-      const same = after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before)
-        && copy !== undefined && copy !== "timeout" && copyNow !== undefined && copyNow !== "timeout" && copyNow.isFile() && copyNow.size > 0 && sameFile(copyNow, copy);
+      const copied = copy !== undefined && copyNow !== undefined && copyNow !== "timeout" && copyNow.isFile() && copyNow.size > 0
+        && copyNow.ino === copy.ino && copyNow.dev === copy.dev && copyNow.size === copy.size;
+      const after = copied ? await bounded(effects.stat(partial)) : undefined;
+      const same = copied && after !== undefined && after !== "timeout" && after.isFile() && sameFile(after, before);
       // Saved still, with its copy, right before the Trash: a removal committed meanwhile keeps the partial.
       const still = current();
       const durable = still !== undefined && still.recoveredPath === outcome.file && this.savedRows.get(id) === this.fingerprint(still);

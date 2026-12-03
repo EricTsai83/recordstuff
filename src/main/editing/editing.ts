@@ -931,7 +931,7 @@ export class Editing {
    * journalled, published without replacing anything, and cancelled by a recording, a Live preview or quit. The path
    * published; throws `RecoveryRefused` when it cannot start now, an `ExportFailure` when the worker failed.
    */
-  async recover(partial: string, named: (attempt: number) => string, progress: (fraction: number) => void): Promise<string> {
+  async recover(partial: string, named: (attempt: number) => string, progress: (fraction: number) => void): Promise<{ file: string; mark: FileMark }> {
     const block = this.blockReason();
     if (block) throw new RecoveryRefused(block);
     if (this.exportRun || this.recoveryRun) throw new RecoveryRefused(translate("Another copy is being saved. Try again when it finishes.", this.deps.language()));
@@ -943,6 +943,7 @@ export class Editing {
     const reserved: string[] = [];
     let settled: string[] = [];
     let published: string | undefined;
+    let staged: FileMark | undefined;
     let failure: unknown;
     const done = (async () => {
       try {
@@ -953,6 +954,9 @@ export class Editing {
         this.deps.log(`editing: recovering ${partial} into ${part}`);
         const bytes = await this.deps.runner.copyTracks({ source: partial, tracks: ["whole"], output: part }, progress);
         if (run.cancelled) throw new ExportFailure("cancelled", "the recovery was cancelled before it was published");
+        // The copy as written, known again by its inode wherever it is published (a link or a rename keeps it).
+        staged = await this.files.mark(part);
+        if (!staged) throw new ExportFailure("output_write_failed", "the copy was gone before it was published");
         published = await publish(part, named, this.files, this.deps.log, async (target, mark) => {
           if (!reserved.includes(target)) reserved.push(target);
           const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
@@ -975,9 +979,9 @@ export class Editing {
     })();
     run.promise = done;
     await done;
-    if (published === undefined) throw failure instanceof Error ? failure : new Error(String(failure));
-    if (published) this.deps.published(published);
-    return published;
+    if (published === undefined || !staged) throw failure instanceof Error ? failure : new Error(String(failure));
+    this.deps.published(published);
+    return { file: published, mark: staged };
   }
 
   private lastExport: string | undefined;

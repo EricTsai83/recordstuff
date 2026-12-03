@@ -476,8 +476,10 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     const ctx = setup({ recovering: () => asked.push("sharing steps aside") });
     const partial = partialIn();
     fs.writeFileSync(path.join(dir, "Movies", "2026-10-24 11-00-00.mp4"), "someone else's");
-    const recovered = await ctx.editing.recover(partial, named, () => undefined);
+    const { file: recovered, mark } = await ctx.editing.recover(partial, named, () => undefined);
     expect(recovered).toBe(path.join(dir, "Movies", "2026-10-24 11-00-00-2.mp4"));
+    // Known by the inode written, which publishing kept.
+    expect(mark).toMatchObject({ ino: fs.statSync(recovered).ino, size: fs.statSync(recovered).size });
     expect(fs.readFileSync(recovered, "utf8")).toBe("whole of fragments");
     expect(ctx.worker.copyTracks).toHaveBeenCalledWith(expect.objectContaining({ source: partial, tracks: ["whole"] }), expect.any(Function));
     expect(fs.readFileSync(partial, "utf8")).toBe("fragments");

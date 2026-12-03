@@ -98,7 +98,7 @@ export interface ActionDeps {
   openExternal(url: string): Promise<void>;
   revealFile(file: string): void;
   /** Writes a partial recording again as a plain MP4 beside it (2026-12-03): the path published, or why it could not be. */
-  recoverPartial(partial: string): Promise<{ file: string } | { failed?: string }>;
+  recoverPartial(partial: string): Promise<{ file: string; copy?: { ino: number; dev: number; size: number } } | { failed?: string }>;
   trashFile(file: string): Promise<void>;
   openScreenCaptureSettings(): Promise<void>;
   openNotificationSettings(): Promise<void>;
