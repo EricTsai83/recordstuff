@@ -149,7 +149,7 @@ const chapters = [
   .chapter-track { background: rgba(245, 245, 244, 0.14); }
   .chapter[aria-current] .chapter-track { background: rgba(245, 245, 244, 0.5); }
   /* A finished chapter's bar dims once the other plays, so only the current one is bright. */
-  .chapter:not([aria-current]) .chapter-fill { opacity: 0.3; }
+  .chapter:not([aria-current]) .chapter-fill { opacity: 0; }
   .chapter:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 4px; border-radius: 4px; }
   .chapter-caption { display: none; }
   .chapter-caption span { display: none; }
@@ -161,7 +161,8 @@ const chapters = [
   .chapter-copy { font-size: 0.82rem; line-height: 1.4; color: var(--fg-dim); text-wrap: pretty; }
   .chapter[aria-current] .chapter-copy { color: var(--fg-muted); }
   .workflow-toggle { position: absolute; z-index: 2; right: 12px; top: calc(100cqw * 9 / 16 - 46px); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); background: rgba(10, 10, 11, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; opacity: 0.72; transition: opacity 180ms ease, background 150ms ease; }
-  .workflow[data-stage="1"] .workflow-toggle { top: auto; bottom: 12px; }
+  /* In Trim the control sits in the preview's empty top-right corner, under the editor's close button, clear of the timeline. */
+  .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.075); }
   .workflow-toggle:hover { background: rgba(40, 40, 44, 0.8); }
   .toggle-icon { display: inline-flex; width: 14px; height: 14px; }
   .toggle-icon[hidden] { display: none; }
@@ -177,7 +178,7 @@ const chapters = [
     .chapter-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .chapter-caption { display: block; margin: -4px 0 12px; font-size: 0.82rem; color: var(--fg-muted); }
     .workflow-toggle { right: 8px; top: calc(100cqw * 9 / 16 - 36px); width: 28px; height: 28px; border-radius: 8px; }
-    .workflow[data-stage="1"] .workflow-toggle { bottom: 8px; }
+    .workflow[data-stage="1"] .workflow-toggle { top: calc(100cqw * 0.07); }
   }
   @media (prefers-reduced-motion: reduce) { .chapter, .workflow-toggle { transition: none; } }
   .workflow-stage { position: relative; container-type: inline-size; display: grid; aspect-ratio: 1096 / 696; grid-template-rows: minmax(0, 1fr); align-items: center; }
@@ -206,8 +207,9 @@ const chapters = [
     .hero { padding-top: 1.6rem; }
     .hero-inner { gap: 1.2rem; }
     .hero-heading { gap: 0.9rem; }
-    .workflow { max-width: 640px; margin-top: 0.25rem; }
-    .hero-scene { max-width: 640px; }
+    /* The frame scales with the window's height (Trim's 1096:696 frame is the taller), so its control is never below the fold. */
+    .workflow { max-width: clamp(440px, calc((100vh - 528px) * 1.575), 820px); margin-top: 0.25rem; }
+    .hero-scene { max-width: clamp(440px, calc((100vh - 528px) * 1.575), 820px); }
   }
   /* A short laptop window (768 px and so on) gets a smaller walkthrough still, so the tent and fire stay in view. */
   @media (min-width: 900px) and (max-height: 820px) {
@@ -216,7 +218,7 @@ const chapters = [
     .hero-heading { gap: 0.6rem; }
     .hero-title { font-size: clamp(2.5rem, 4.6vw, 3.7rem); }
     .hero-lede { font-size: 1rem; }
-    .workflow, .hero-scene { max-width: 520px; }
+    .workflow, .hero-scene { max-width: clamp(480px, calc((100vh - 448px) * 1.575), 560px); }
     .workflow-chapters { margin-bottom: 10px; }
     .chapter-copy { font-size: 0.78rem; }
   }

@@ -89,9 +89,11 @@ const checks = ["Free and MIT licensed.", "Verified on macOS 26, Apple silicon."
   }
   .checks li {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
   }
+  /* The tick centres on the first line, also when an item wraps to two. */
+  .checks svg { margin-top: calc((1.5em - 14px) / 2); }
   /* Each check takes two of the four columns, so the pair spans the row as the features above do. */
   .checks li { grid-column: span 2; }
   @media (max-width: 900px) {
