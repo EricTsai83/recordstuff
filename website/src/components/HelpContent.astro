@@ -45,7 +45,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
       <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
       <li>Scroll to <strong>Security</strong>, click <strong>Open Anyway</strong> next to RecordStuff and confirm.</li>
     </ol>
-    <p class="dim">For malware or damaged-file warnings, stop and report the issue. <a class="nowrap" href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
+    <p class="dim plain-wrap">For malware or damaged-file warnings, stop and report the issue. <a href={links.appleOpenAnyway} target="_blank" rel="noopener noreferrer">Apple’s instructions ↗</a></p>
 
     <H id="install">Install</H>
     <StepList steps={installSteps} />
@@ -94,7 +94,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
     <H id="edit">Edit</H>
     <p>Cut out what you don't need. The recording itself is never changed.</p>
     <ul>
-      <li><strong>Cut:</strong> in RecordStuff's Recordings, open a recording's menu and choose <em>Edit…</em>. Remove parts at the start, the end or anywhere between.</li>
+      <li><strong>Cut:</strong> in RecordStuff's Recordings, open a recording's menu and choose <em>Edit…</em> to remove parts at the start, the end or anywhere between.</li>
       <li><strong>Save a copy:</strong> <em>Save as…</em> saves what is kept as a new video in the recording's folder, or one you choose, such as <code>Talk (edited).mp4</code>. The edit is remembered, so it reopens where you left it.</li>
       <li><strong>Editable recordings:</strong> turn on <em>Editable recordings</em> in Recording settings, or choose <em>Start editable recording</em> from the menu bar menu for one recording. The camera and each sound stay apart, so in Edit… you can still move the camera and set the volumes. Files are about twice as large, and other apps play only the screen with system audio until you save an edited copy.</li>
     </ul>
@@ -143,6 +143,7 @@ const settingsTabs = [...new Set(settings.map((row) => row.tab))];
 
 <style>
   .back-to-topics { font-size: 0.9rem; }
+  .prose .plain-wrap { text-wrap: wrap; }
   .settings-jump { display: none; font-size: 0.9rem; }
   @media (max-width: 480px) { .settings-jump { display: block; } }
   .table-scroll { scroll-margin-top: calc(var(--nav-h) + 16px); }

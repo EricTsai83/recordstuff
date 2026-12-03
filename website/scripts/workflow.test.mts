@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Window } from "happy-dom";
 import { startWorkflow } from "../src/scripts/workflow.ts";
 
-function setup(ready = true, observeImmediately = true) {
+function setup(ready = true, observeImmediately = true, frameTop = 0) {
   const window = new Window();
   const document = window.document;
   document.body.innerHTML = `<div data-workflow><div role="group">
@@ -24,6 +24,8 @@ function setup(ready = true, observeImmediately = true) {
   });
   const root = document.querySelector("[data-workflow]")!;
   root.getBoundingClientRect = () => new window.DOMRect(0, 0, 156, 500);
+  // The clock follows the frame, not the whole walkthrough: frameTop places the frame in the 768 px test window.
+  (document.querySelector(".workflow-stage") as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => new window.DOMRect(0, frameTop, 156, 400);
   const video = document.querySelector("video")!;
   Object.defineProperties(video, { readyState: { value: ready ? 2 : 0 }, duration: { value: 10 } });
   video.play = async () => {};
@@ -35,7 +37,7 @@ function setup(ready = true, observeImmediately = true) {
   const key = (value: string) => root.querySelector('[role="group"]')!.dispatchEvent(new window.KeyboardEvent("keydown", { key: value, bubbles: true }));
   const fill = (i: number) => Number(/scaleX\(([\d.e-]+)\)/.exec((root.querySelectorAll("[data-chapter-progress]")[i] as import("happy-dom").HTMLElement).style.transform)?.[1] ?? NaN);
   return { window, root, video, chapters, toggle, key, frame: (now: number) => frame(now),
-    visible: (isIntersecting: boolean) => visibility([{ isIntersecting }]),
+    visible: (isIntersecting: boolean, intersectionRatio?: number) => visibility([{ isIntersecting, intersectionRatio }]),
     stage: () => ["Record", "Trim"][chapters.findIndex(c => c.getAttribute("aria-current") === "step")],
     playing: () => root.getAttribute("data-playing"),
     icons: () => ({ play: !root.querySelector("[data-play-icon]")!.hasAttribute("hidden"), pause: !root.querySelector("[data-pause-icon]")!.hasAttribute("hidden") }),
@@ -153,5 +155,17 @@ test("an Edit load failure does not replace the resumed Record playback state", 
     s.toggle.click();
     assert.equal(s.playing(), "true");
     assert.equal(s.toggle.getAttribute("aria-label"), "Pause demo");
+  } finally { await s.window.happyDOM.close(); }
+});
+
+test("the clock waits until 40% of the frame is on screen, not just the tabs above it", async () => {
+  // The test window is 768 px tall; a frame starting at 700 px shows 68 of its 400 px (17%).
+  const s = setup(true, false, 700);
+  try {
+    assert.equal(s.playing(), "false");
+    s.visible(true, 0.2);
+    assert.equal(s.playing(), "false");
+    s.visible(true, 0.45);
+    assert.equal(s.playing(), "true");
   } finally { await s.window.happyDOM.close(); }
 });

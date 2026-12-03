@@ -11,10 +11,15 @@ export function startWorkflow(root: HTMLElement): void {
   const video = root.querySelector<HTMLVideoElement>('[data-edit-video]')!;
   const names = ['Record', 'Trim'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const bounds = root.getBoundingClientRect();
+  // The story's clock runs once 40% of the frame itself is on screen, not merely the chapter tabs above it, so a visitor
+  // still reading the hero on a short phone does not miss the opening steps.
+  const SHOWN = 0.4;
+  const frame = root.querySelector<HTMLElement>('.workflow-stage') ?? root;
+  const bounds = frame.getBoundingClientRect();
   const viewport = root.ownerDocument.defaultView;
+  const shownHeight = viewport ? Math.min(bounds.bottom, viewport.innerHeight) - Math.max(bounds.top, 0) : 0;
   const initiallyVisible = !!viewport && bounds.width > 0 && bounds.height > 0
-    && bounds.bottom > 0 && bounds.right > 0 && bounds.top < viewport.innerHeight && bounds.left < viewport.innerWidth;
+    && bounds.right > 0 && bounds.left < viewport.innerWidth && shownHeight >= bounds.height * SHOWN;
   let stage = 0, elapsed = 0, last = 0, visible = initiallyVisible, paused = reduced.matches;
   let request = 0, playRequest = 0, pending: number | null = null, videoWanted = false, error = '';
   let artwork: Animation[] = [];
@@ -135,10 +140,11 @@ export function startWorkflow(root: HTMLElement): void {
   [root.querySelector('[role="group"]')!, toggle].forEach(target => target.addEventListener('keydown', onChapterKey));
   reduced.addEventListener('change', () => { paused = reduced.matches; refreshArtwork(); last = 0; draw(); });
   video.addEventListener('ended', () => { if (stage === 1) void choose(0); });
-  // The story's clock runs once a good part of the frame itself is on screen, not merely the chapter tabs above it, so a
-  // visitor still reading the hero on a short phone does not miss the opening steps.
-  const frame = root.querySelector<HTMLElement>('.workflow-stage') ?? root;
-  new IntersectionObserver(entries => { visible = entries[0].isIntersecting; last = 0; draw(); }, { threshold: 0.4 }).observe(frame);
+  new IntersectionObserver(entries => {
+    const entry = entries[0];
+    visible = entry.isIntersecting && (typeof entry.intersectionRatio === 'number' ? entry.intersectionRatio >= SHOWN : true);
+    last = 0; draw();
+  }, { threshold: [0, SHOWN] }).observe(frame);
   document.addEventListener('visibilitychange', () => { last = 0; draw(); });
   const tick = (now: number): void => {
     if (stage === 0 && !paused && visible && !document.hidden) {

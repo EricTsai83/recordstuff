@@ -199,9 +199,10 @@ const favicon =
     -webkit-backdrop-filter: blur(14px);
     transition: border-color 0.3s ease, background 0.3s ease;
   }
+  /* Solid once scrolled, so large headings never show through the bar as a clipped second line. */
   .nav.is-scrolled {
     border-bottom-color: var(--border);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    background: var(--bg);
   }
   .nav-inner {
     display: flex;
