@@ -55,7 +55,6 @@ export interface Feature {
 }
 
 export const features: Feature[] = [
-  { title: "Watch it, cut it", body: "Play, rename or cut recordings. Cuts go to a new file." },
   { title: "Your files stay yours", body: "Plain MP4s in Movies → RecordStuff, or any folder you pick." },
   { title: "Keeps what it can", body: "If a recording fails, it tries to save what was written." },
   { title: "English and 繁體中文", body: "Switch any time, even while recording." },
