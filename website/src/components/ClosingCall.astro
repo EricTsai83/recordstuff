@@ -177,14 +177,13 @@
     /* The sun eases up and slows to a stop; at --cross its tip clears the saddle between the two peaks. */
     --sun: calc(var(--p) * (2 - var(--p)));
     --cross: 0.35;
-    /* The sky brightens with the sun itself: it starts as the sun starts and eases off as the sun slows. */
     /* The sky brightens with the sun and keeps brightening to the end, as the sun climbs. */
     --sky: calc(0.55 * var(--sun) + 0.45 * var(--p));
     /* After the light lands on the mountains it keeps growing with the sun, to full at the end. */
     --climb: clamp(0, (var(--p) - var(--cross)) / (1 - var(--cross)), 1);
     /* How far the sky's light reaches: it keeps spreading outward to the very end of the run, after the sun has slowed. */
     --spread: calc(var(--p) * (1.6 - 0.6 * var(--p)));
-    /* Time on the ruler: steady, then slowing into 0:08 (half its starting speed at the end). */
+    /* Time on the ruler: steady, then slowing into 0:08 (a third of its starting speed at the end). */
     --head: calc(var(--p) * (1.5 - 0.5 * var(--p)));
     /* The light on the mountains: a slow first 12% as the sun's tip clears the ridge, a decisive 76% over about half a
        second, then a gentle settle (designed with GPT Sol, 2026-12-04). */
@@ -235,7 +234,7 @@
   .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #e9ecf5; opacity: var(--o); }
   /* They twinkle only once the scene plays (still without scripting), and like everything that keeps moving here they
      pause while the section is off screen. */
-  .closing[data-dawn] .stars i { animation: twinkle var(--t) ease-in-out var(--w) infinite alternate; }
+  .closing[data-dawn="go"] .stars i { animation: twinkle var(--t) ease-in-out var(--w) infinite alternate; }
   .closing[data-offscreen] .stars i, .closing[data-offscreen] .halo { animation-play-state: paused; }
   @keyframes twinkle { from { opacity: var(--o); } to { opacity: calc(var(--o) * 0.25); } }
   .stars i:nth-child(1) { left: 6%; top: 50%; --o: 0.77; --t: 3.2s; --w: -1.1s; }
@@ -317,9 +316,9 @@
       linear-gradient(90deg, rgba(255, 214, 170, 0.75) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 8) 5px repeat-x,
       linear-gradient(90deg, rgba(255, 214, 170, 0.45) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 32) 3px repeat-x;
     /* A feathered edge, so each tick warms gradually as the light slides over it instead of switching on. */
-    /* At the end the feather has moved past the last tick, so every tick is fully lit. */
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--head) * (100% + 48px) - 40px), transparent calc(var(--head) * (100% + 48px) + 8px));
-    mask-image: linear-gradient(90deg, #000 calc(var(--head) * (100% + 48px) - 40px), transparent calc(var(--head) * (100% + 48px) + 8px));
+    /* The feather narrows to nothing at the end, so every tick ends fully lit and none lights ahead of the line. */
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px * (1 - var(--head))), transparent calc(var(--head) * 100% + 8px));
+    mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px * (1 - var(--head))), transparent calc(var(--head) * 100% + 8px));
   }
   /* The light sliding along the ruler's edge: a thin warm line from 0:00 that grows smoothly. */
   .sweep {
