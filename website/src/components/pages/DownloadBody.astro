@@ -112,12 +112,12 @@ const windows = release.windows;
   .platform-section {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.9rem;
   }
   /* The download sits on the page itself, without a card: the button, its file details, the help links, then the fine
      print under a hairline (the maintainer's choice, 2026-12-04). */
   .platform-section[data-only] {
-    gap: 1.25rem;
+    gap: 1.65rem;
   }
   .platform-section[data-only] .platform-fine {
     padding-top: 1.1rem;
@@ -137,7 +137,7 @@ const windows = release.windows;
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
   /* Plain text, not a row: a smaller heading and no closing rule, so only the real disclosure above looks clickable. */
-  section:has(> .platform-header #older-title) { gap: 0.3rem; padding-bottom: 0; }
+  section:has(> .platform-header #older-title) { gap: 0.6rem; padding-bottom: 0; }
   section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
   section:has(> .platform-header #older-title) .platform-name { font-size: 1.05rem; }
   .platform-name {
@@ -184,7 +184,7 @@ const windows = release.windows;
   }
   @media (max-width: 640px) {
     .platforms { gap: 2.75rem; }
-    .platform-section { gap: 1.25rem; }
+    .platform-section { gap: 1.6rem; }
   }
   @media (max-width: 760px) {
     .download-action .btn { width: 100%; }
