@@ -63,7 +63,8 @@ try {
     await p.waitForFunction(() => document.querySelector('[data-cut]').dataset.cut !== 'start');
     await (await p.$('.cut')).screenshot({ path: `${output}/cut-playing.png` });
     await p.waitForFunction(() => document.querySelector('[data-cut]').dataset.cut === 'end', { timeout: 15000 });
-    assert(await p.$eval('.cut-replay', e => !e.hidden), 'Replay did not appear after the demonstration');
+    assert(await p.$eval('[data-cut]', e => 'replay' in e.dataset), 'Replay did not appear after the demonstration');
+    assert.equal(await p.$eval('.cut-replay', e => getComputedStyle(e).visibility), 'visible');
     const widths = await p.$$eval('.cut-frame', frames => frames.map(f => f.getBoundingClientRect().width));
     assert.deepEqual(widths.map(w => w < 1), [false, false, true, true, false, false, false, false]);
     await (await p.$('.cut')).screenshot({ path: `${output}/cut-end.png` });
@@ -88,7 +89,7 @@ try {
     assert.equal(await playing(), 'false');
     assert.equal(await p.$eval('[data-toggle]', e => e.getAttribute('aria-label')), 'Play demo');
     assert.equal(await p.$eval('[data-cut]', e => e.dataset.cut), 'end');
-    assert(await p.$eval('.cut-replay', e => e.hidden));
+    assert.equal(await p.$eval('.cut-replay', e => getComputedStyle(e).visibility), 'hidden');
     console.log('PASS: reduced motion waits for Play and shows the cut\'s result without motion');
     assert.deepEqual(errors, []);
     console.log('PASS: no page errors');
