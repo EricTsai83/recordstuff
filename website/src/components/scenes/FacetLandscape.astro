@@ -1,18 +1,23 @@
 ---
-/** Low-poly: flat triangular facets in indigo, teal and coral; a faceted tent and moon; crisp edges, no gradients except the sky. */
+/**
+ * Low-poly: flat triangular facets in indigo, teal and coral; a faceted tent and moon; crisp edges, no gradients except the sky.
+ * `prefix` names its gradients, so a second copy on the page (the cut demonstration's frames) keeps its ids unique.
+ */
+interface Props { prefix?: string }
+const { prefix = "lf" } = Astro.props;
 ---
 <defs>
-  <linearGradient id="lf-sky" x1="0" y1="0" x2="0" y2="1">
+  <linearGradient id={`${prefix}-sky`} x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#07080c" />
     <stop offset="0.6" stop-color="#141922" />
     <stop offset="1" stop-color="#2b3340" />
   </linearGradient>
-  <radialGradient id="lf-fire" cx="0.5" cy="0.5" r="0.5">
+  <radialGradient id={`${prefix}-fire`} cx="0.5" cy="0.5" r="0.5">
     <stop offset="0" stop-color="#ff8a3d" stop-opacity="0.5" />
     <stop offset="1" stop-color="#ff8a3d" stop-opacity="0" />
   </radialGradient>
 </defs>
-<rect width="1600" height="900" fill="url(#lf-sky)" />
+<rect width="1600" height="900" fill={`url(#${prefix}-sky)`} />
 <slot name="stars" />
 <!-- faceted moon, round with a bite and an angular rim (the closing's sun is the hexagon); facets meet at one point like the hexagon's -->
 <g transform="translate(980 170) rotate(-25)">
@@ -61,7 +66,7 @@
 </g>
 <!-- fire -->
 <g transform="translate(820 806)">
-  <ellipse cx="0" cy="0" rx="220" ry="90" fill="url(#lf-fire)" />
+  <ellipse cx="0" cy="0" rx="220" ry="90" fill={`url(#${prefix}-fire)`} />
   <!-- crossed logs on a ring of stones: faceted, lit from the fire, cut ends showing -->
   <polygon points="-56.5,10 -43.5,10 -45.5,12.7 -54.5,12.7" fill="#1e2230" />
   <polygon points="-56.5,10 -53.2,4 -46.1,4.6 -43.5,10" fill="#3a3844" />

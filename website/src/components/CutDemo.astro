@@ -1,0 +1,308 @@
+---
+/**
+ * "Cut what you don't need": how trimming works, drawn rather than recorded (the maintainer's choice, 2026-12-05, after the
+ * hero's recorded Trim chapter was removed to keep the home page small). Eight frames of the walkthrough's own scene stand
+ * for a recording; two seconds are selected and removed, the timeline closes up, and an edited copy appears beside the
+ * untouched original. It plays once when it comes into view and rests on the result; the markup and CSS alone show that
+ * result, so without scripting or with reduced motion nothing moves.
+ */
+import Landscape from "./scenes/FacetLandscape.astro";
+
+const frames = Array.from({ length: 8 }, (_, i) => i);
+/** Each frame looks a little further along, so the strip reads as time passing (a slow pan, never past the scene's edge). */
+const view = (i: number): string => `${120 + i * 18} ${40 + i * 6} 1360 765`;
+/** The ruler's seconds before the cut and after it: the two removed seconds go, so the later ones move up by two. */
+const before = (i: number): string => `0:0${i}`;
+const after = (i: number): string => (i < 2 ? before(i) : i < 4 ? "" : `0:0${i - 2}`);
+/** Odd seconds are left unlabelled on a phone, where eight labels would touch. */
+const odd = (label: string): string | undefined => (/[13579]$/.test(label) ? "odd" : undefined);
+const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a new file"];
+---
+
+<section class="cut container" aria-labelledby="cut-title" data-reveal data-cut="end">
+  <div class="cut-copy">
+    <h2 id="cut-title" class="cut-title">Cut what you don’t need.</h2>
+    <p class="cut-lede">Trim a mistake out of any recording. The one you made stays exactly as it was.</p>
+    <ol class="cut-steps">
+      {steps.map((step, i) => <li data-step={i}><span class="mono">0{i + 1}</span>{step}</li>)}
+    </ol>
+  </div>
+  <div class="cut-demo">
+    <div class="cut-head">
+      <span class="cut-name-line" aria-hidden="true">Campfire walkthrough</span>
+      <span class="cut-meta">
+        <span class="cut-len mono" aria-hidden="true"><span class="cut-len-word">Length </span><b><span class="was">0:08</span><span class="now">0:06</span></b></span>
+        <button class="cut-replay" type="button" hidden>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.4v2.9h2.9" /></svg>
+          Replay
+        </button>
+      </span>
+    </div>
+    <div class="cut-picture" role="img" aria-label="Animation: two seconds are selected on a recording's timeline and removed; the timeline closes up from 8 to 6 seconds, and an edited copy appears beside the untouched original.">
+    <svg class="cut-defs" width="0" height="0"><symbol id="cut-scene" viewBox="0 0 1600 900"><Landscape prefix="cut" /></symbol></svg>
+    <div class="cut-track">
+      <span class="cut-pill"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>Remove</span>
+      <div class="cut-strip">
+        {frames.map((i) => <svg class="cut-frame" data-cut-frame={i} viewBox={view(i)} preserveAspectRatio="xMidYMid slice"><use href="#cut-scene" /></svg>)}
+      </div>
+      <span class="cut-sel"></span>
+      <div class="cut-ruler mono">
+        {frames.map((i) => <span class="cut-sec" data-cut-frame={i}><span class:list={["was", odd(before(i))]}>{before(i)}</span><span class:list={["now", odd(after(i))]}>{after(i)}</span></span>)}
+        <span class="cut-end"><span class="was">0:08</span><span class="now">0:06</span></span>
+      </div>
+    </div>
+    <div class="cut-files">
+      <div class="cut-file">
+        <svg class="cut-thumb" viewBox="200 60 1300 731" preserveAspectRatio="xMidYMid slice"><use href="#cut-scene" /></svg>
+        <span class="cut-name">Campfire walkthrough.mp4<small>0:08 · original, untouched</small></span>
+      </div>
+      <div class="cut-file cut-new">
+        <svg class="cut-thumb" viewBox="200 60 1300 731" preserveAspectRatio="xMidYMid slice"><use href="#cut-scene" /></svg>
+        <span class="cut-name">Campfire walkthrough (edited).mp4<small>0:06 · new copy</small></span>
+      </div>
+    </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  // The markup rests on the result ("end"). With motion allowed, the block waits at the start until most of it is on
+  // screen, then plays once: select, Remove, close up, the new copy. Replay plays it again.
+  const root = document.querySelector<HTMLElement>("[data-cut]");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (root && !reduced.matches && "IntersectionObserver" in window && "animate" in root) {
+    const $ = <T extends Element>(selector: string): T => root.querySelector<T>(selector)!;
+    const removed = [...root.querySelectorAll<Element>('[data-cut-frame="2"], [data-cut-frame="3"]')];
+    const strip = removed.filter((element) => element.classList.contains("cut-frame"));
+    const replay = $<HTMLButtonElement>(".cut-replay");
+    const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+    const inOut = "cubic-bezier(0.6, 0, 0.2, 1)";
+    let run = 0;
+    const wait = (ms: number, ticket: number): Promise<void> =>
+      new Promise((resolve, reject) => setTimeout(() => (ticket === run ? resolve() : reject(new Error("replaced"))), ms));
+    const move = (element: Element, frames: Keyframe[], duration: number, easing = ease): Promise<unknown> =>
+      element.animate(frames, { duration, easing, fill: "forwards" }).finished;
+    const step = (n: number): void => { root.dataset.step = String(n); };
+    const play = async (): Promise<void> => {
+      const ticket = ++run;
+      root.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+      root.dataset.cut = "start";
+      delete root.dataset.step;
+      // Once shown, Replay stays put so its keyboard focus survives a replay; it ignores presses while playing.
+      replay.setAttribute("aria-disabled", "true");
+      try {
+        await wait(400, ticket);
+        step(0);
+        await move($(".cut-sel"), [{ opacity: 0, transform: "scaleX(0.04)" }, { opacity: 1, transform: "scaleX(1)" }], 850, inOut);
+        await wait(200, ticket);
+        step(1);
+        await move($(".cut-pill"), [{ opacity: 0, transform: "translate(-50%, 6px) scale(0.96)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)" }], 240);
+        await wait(380, ticket);
+        await move($(".cut-pill"), [{ transform: "translate(-50%, 0) scale(1)" }, { transform: "translate(-50%, 0) scale(0.93)" }, { transform: "translate(-50%, 0) scale(1)" }], 200, "ease-out");
+        root.dataset.cut = "removing";
+        move($(".cut-pill"), [{ opacity: 1 }, { opacity: 0 }], 160);
+        await move($(".cut-sel"), [{ opacity: 1 }, { opacity: 0 }], 320);
+        await Promise.all(strip.map((frame) => move(frame, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-8px) scale(0.96)" }], 340)));
+        await Promise.all(removed.map((element) => move(element, [{ flexBasis: "12.5cqw" }, { flexBasis: "0cqw" }], 600, inOut)));
+        root.dataset.cut = "closed";
+        await wait(300, ticket);
+        step(2);
+        await move($(".cut-new"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 400);
+        await wait(900, ticket);
+      } catch {
+        return;
+      }
+      // Hand the result back to the stylesheet, which already draws it.
+      root.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+      root.dataset.cut = "end";
+      delete root.dataset.step;
+      replay.hidden = false;
+      replay.removeAttribute("aria-disabled");
+    };
+    root.dataset.cut = "start";
+    replay.addEventListener("click", () => { if (!replay.hasAttribute("aria-disabled")) void play(); });
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const fills = entry.rootBounds ? entry.intersectionRect.height >= 0.6 * entry.rootBounds.height : false;
+      if (!entry.isIntersecting || (entry.intersectionRatio < 0.6 && !fills)) return;
+      observer.disconnect();
+      void play();
+    }, { threshold: [0, 0.3, 0.6, 1] });
+    observer.observe($(".cut-demo"));
+    // Reduced motion turned on later: settle on the result for good.
+    reduced.addEventListener("change", () => {
+      if (!reduced.matches) return;
+      run++;
+      observer.disconnect();
+      root.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+      root.dataset.cut = "end";
+      delete root.dataset.step;
+      replay.hidden = true;
+    });
+  }
+</script>
+
+<style>
+  .cut {
+    --sel: #f2cf7c;
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: 4rem;
+    align-items: center;
+    padding-block: calc(var(--section-y) * 0.7);
+  }
+  .cut-title {
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  .cut-lede {
+    margin-top: 1rem;
+    max-width: 32ch;
+    color: var(--fg-muted);
+    text-wrap: pretty;
+  }
+  .cut-steps {
+    list-style: none;
+    display: grid;
+    gap: 0.45rem;
+    margin-top: 1.4rem;
+    font-size: 0.85rem;
+    color: var(--fg-dim);
+  }
+  .cut-steps li { display: flex; gap: 0.7rem; align-items: baseline; transition: color 0.35s ease; }
+  .cut-steps .mono { min-width: 1.3rem; font-size: 0.72rem; color: var(--fg-muted); }
+  .cut[data-step="0"] [data-step="0"], .cut[data-step="1"] [data-step="1"], .cut[data-step="2"] [data-step="2"] { color: var(--fg); }
+
+  .cut-demo { position: relative; min-width: 0; }
+  .cut-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .cut-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+  .cut-name-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cut-meta { flex: none; display: inline-flex; align-items: center; gap: 0.9rem; }
+  .cut-len { font-size: 0.72rem; color: var(--fg-dim); }
+  .cut-len b { font-weight: 500; color: var(--fg); }
+  /* The track sizes the frames and the ruler's seconds alike (an eighth of its width each), so both close up together. */
+  .cut-track { position: relative; container-type: inline-size; padding-top: 2.1rem; }
+  .cut-strip {
+    display: flex;
+    width: max-content;
+    height: 6rem;
+    border-radius: 0.7rem;
+    overflow: hidden;
+    background: #000;
+    box-shadow: 0 0 0 1px var(--border-strong), 0 28px 56px -30px rgba(0, 0, 0, 0.9);
+  }
+  .cut-frame { flex: 0 0 12.5cqw; display: block; height: 100%; border-right: 1px solid rgba(0, 0, 0, 0.55); }
+  .cut-frame:last-child { border-right: 0; }
+  /* The removed seconds, hatched as the editor marks a removed range. */
+  .cut[data-cut="removing"] .cut-frame:is([data-cut-frame="2"], [data-cut-frame="3"]) {
+    -webkit-mask-image: repeating-linear-gradient(135deg, #000 0 5px, rgba(0, 0, 0, 0.35) 5px 10px);
+    mask-image: repeating-linear-gradient(135deg, #000 0 5px, rgba(0, 0, 0, 0.35) 5px 10px);
+  }
+  .cut-sel {
+    position: absolute;
+    left: 25cqw;
+    width: 25cqw;
+    top: calc(2.1rem - 4px);
+    height: calc(6rem + 8px);
+    border: 2px solid var(--sel);
+    border-radius: 0.6rem;
+    background: rgba(242, 207, 124, 0.07);
+    box-shadow: 0 0 0 4px rgba(242, 207, 124, 0.1);
+    transform-origin: 0 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cut-sel::before, .cut-sel::after { content: ""; position: absolute; top: 50%; width: 4px; height: 26px; margin-top: -13px; border-radius: 2px; background: var(--sel); }
+  .cut-sel::before { left: -3px; }
+  .cut-sel::after { right: -3px; }
+  .cut-pill {
+    position: absolute;
+    top: 0;
+    left: 37.5cqw;
+    transform: translate(-50%, 0);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.65rem 0.3rem 0.5rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.5rem;
+    background: #1d1d20;
+    box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.7);
+    font-size: 0.72rem;
+    font-weight: 500;
+    white-space: nowrap;
+    opacity: 0;
+  }
+  .cut-pill svg { width: 13px; height: 13px; }
+  .cut-ruler { display: flex; width: max-content; margin-top: 0.55rem; font-size: 0.62rem; color: var(--fg-dim); }
+  .cut-sec { position: relative; flex: 0 0 12.5cqw; height: 1rem; overflow: hidden; border-left: 1px solid var(--border-strong); }
+  .cut-sec > span, .cut-end > span { position: absolute; left: 5px; top: 4px; }
+  /* The end mark: a last tick with its time just inside it, so the ruler never runs past the strip. */
+  .cut-end { position: relative; width: 0; height: 1rem; border-left: 1px solid var(--border-strong); }
+  .cut-end > span { left: auto; right: 5px; }
+  /* Before and after the cut: the stylesheet draws the result; the script sets "start" while it plays. */
+  .cut .was { display: none; }
+  .cut:is([data-cut="start"], [data-cut="removing"]) .was { display: inline; }
+  .cut:is([data-cut="start"], [data-cut="removing"]) .now { display: none; }
+  .cut:not([data-cut="start"], [data-cut="removing"]) :is(.cut-frame, .cut-sec):is([data-cut-frame="2"], [data-cut-frame="3"]) { flex-basis: 0; opacity: 0; border: 0; }
+  .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closed"]) .cut-new { opacity: 0; }
+
+  .cut-files { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 1.4rem; }
+  .cut-file {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.55rem 0.75rem 0.55rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    background: rgba(245, 245, 244, 0.02);
+  }
+  .cut-new { border-color: var(--border-strong); background: rgba(245, 245, 244, 0.045); }
+  .cut-thumb { flex: none; width: 3.2rem; height: 1.8rem; border-radius: 0.3rem; box-shadow: 0 0 0 1px var(--border-strong); }
+  .cut-name { min-width: 0; font-size: 0.78rem; font-weight: 500; overflow-wrap: anywhere; line-height: 1.3; }
+  .cut-name small { display: block; margin-top: 0.15rem; font-size: 0.68rem; font-weight: 400; color: var(--fg-dim); }
+  .cut-new small { color: var(--fg-muted); }
+  .cut-replay {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 44px;
+    margin-block: -13px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: 0.74rem;
+    cursor: pointer;
+  }
+  .cut-replay svg { width: 13px; height: 13px; }
+  .cut-replay:hover { color: var(--fg); }
+  .cut-replay[aria-disabled] { color: var(--fg-dim); opacity: 0.5; cursor: default; }
+  .cut-replay:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
+  .cut-replay[hidden] { display: none; }
+
+  @media (max-width: 900px) {
+    .cut { grid-template-columns: 1fr; gap: 2rem; }
+  }
+  /* Phones: the steps are the sentence above, said again; the picture keeps to a short strip. */
+  @media (max-width: 640px) {
+    .cut-steps { display: none; }
+    .cut-track { padding-top: 2rem; }
+    .cut-strip { height: 3.6rem; border-radius: 0.55rem; }
+    .cut-sel { top: calc(2rem - 4px); height: calc(3.6rem + 8px); }
+    .cut-sel::before, .cut-sel::after { height: 18px; margin-top: -9px; }
+    .cut-files { grid-template-columns: 1fr; }
+    .cut-len-word { display: none; }
+    .cut .cut-ruler span.odd { display: none; }
+  }
+</style>
