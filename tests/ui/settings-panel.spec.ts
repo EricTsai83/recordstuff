@@ -234,6 +234,19 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 one source at a time").not.toHaveAttribute("data-following");
   await expect(page.getByRole("switch", { name: "Follow the primary display" })).not.toBeChecked();
   await expect(row.getByRole("status").filter({ hasText: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Display." })).toHaveCount(1);
+  // A desktop of many windows (desktop round, 2026-12-05): the grid scrolls in place, so the line and the rest of the
+  // section stay near the screens rather than several screens down.
+  await host.evaluate(h => {
+    h.state.cameraContext = { ...h.state.cameraContext!, windows: { ...h.state.cameraContext!.windows!,
+      list: Array.from({ length: 14 }, (_, n) => ({ id: 100 + n, pid: 600 + n, appId: "com.apple.TextEdit", app: "TextEdit", title: `Note ${n + 1}` })) } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await expect(grid.getByRole("radio")).toHaveCount(14);
+  const crowded = () => page.evaluate(() => {
+    const grid = document.querySelector("#setting-screen-row .studio-window-grid")!, line = document.querySelector("#setting-screen-next")!;
+    return { scrolls: grid.scrollHeight > grid.clientHeight, lineBelowGrid: line.getBoundingClientRect().top - grid.getBoundingClientRect().top <= innerHeight * 0.6 };
+  });
+  await expect.poll(crowded, { message: "S156 many windows scroll inside the grid, the line close under it" }).toEqual({ scrolls: true, lineBelowGrid: true });
   // The window closed: main went back to the display and the line says so.
   await host.evaluate(h => {
     const { source: _source, ...rest } = h.state.cameraContext!;
@@ -1658,15 +1671,20 @@ test("S155 in a short window the Source picker's menu lies inside it, its search
       return !!rect && rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom;
     };
     const grid = menu.querySelector(".studio-window-grid")!;
+    // The first card whole, its title and app included (desktop round, 2026-12-05).
+    const card = grid.querySelector(".studio-window-choice")!.getBoundingClientRect(), well = grid.getBoundingClientRect();
     return { inside: box.top >= 0 && box.bottom <= innerHeight, search: seen(menu.querySelector("input[type=search]")),
-      sound: seen([...menu.querySelectorAll("[role=switch]")].at(-1)), gridScrolls: grid.scrollHeight > grid.clientHeight };
+      sound: seen([...menu.querySelectorAll("[role=switch]")].at(-1)), gridScrolls: grid.scrollHeight > grid.clientHeight,
+      firstCardWhole: card.top >= well.top - 0.5 && card.bottom <= well.bottom + 0.5 };
   });
   await expect.poll(inside, { message: "S155 inside the window, the search and the switch seen, the grid scrolling" })
-    .toEqual({ inside: true, search: true, sound: true, gridScrolls: true });
+    .toEqual({ inside: true, search: true, sound: true, gridScrolls: true, firstCardWhole: true });
   // Shorter, the whole menu scrolls, as the others do, and stays inside the window.
   for (const height of [640, 460]) {
     await host.evaluate(async (h, height) => { await h.setSize(1000, height); }, height);
     await expect.poll(async () => (await inside()).inside, { message: `S155 inside a ${height} px window` }).toBe(true);
+    // Scrolled whole, the grid still keeps one row of cards whole.
+    expect((await inside()).firstCardWhole, `S155 one whole row of cards in a ${height} px window`).toBe(true);
   }
   await host.evaluate(async h => { await h.setSize(1000, 720); });
 });

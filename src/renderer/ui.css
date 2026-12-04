@@ -1618,7 +1618,12 @@
   /* The search and the grid's least room are kept, so in a very short window the menu scrolls rather than the grid
      running under the switches below it (review pass 1). */
   .studio-window-menu .studio-window-pane:has(> .studio-window-grid) {
-    min-height: calc(--spacing(9) + --spacing(24));
+    min-height: calc(--spacing(9) + --spacing(42));
+  }
+  /* One whole row of cards, titles included, before the menu scrolls instead (desktop round, 2026-12-05: a grid
+     squeezed to its thumbnails' tops named no window). */
+  .studio-window-menu .studio-window-pane > .studio-window-grid {
+    min-height: --spacing(42);
   }
   .studio-window-pane > .studio-window-grid {
     min-height: --spacing(24);
@@ -2134,6 +2139,15 @@
     font-size: var(--text-2xs);
     line-height: 1.45;
     color: var(--muted-foreground);
+  }
+  /* In Recording settings the windows are smaller cards, as many across as fit, and at most two rows show before the
+     grid scrolls, a strip of the third left in sight to say so (desktop round, 2026-12-05: a dozen windows three across
+     took several screens and pushed the line and the rest of the section out of sight). */
+  .source-picker:not([data-in-menu]) .studio-window-grid {
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    max-height: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   /* In the Studio's Source menu the screens are drawn smaller, so the window grid keeps its room. */
   .source-picker[data-in-menu] .arrangement {
