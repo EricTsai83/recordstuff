@@ -615,6 +615,13 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(group(idle, { ...closed, language: "zh-TW" }, "studioScreen")?.source?.next).toBe("視窗「Google Chrome — Spec」已關閉，下次錄影改回錄「Built-in Retina Display」。");
     const window: AppContext = { ...mac, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
     expect(group(idle, { ...window, language: "zh-TW" }, "screen")?.source?.next).toBe("下次錄影：視窗「Google Chrome — Spec」。這個視窗關掉後，會改回錄「Built-in Retina Display」。");
+    // A chosen display that is not connected is not promised (sol-loop S2).
+    const away: AppContext = { ...mac, display: { kind: "display", id: "9", label: "Studio Display" } };
+    const gone: AppContext = { ...away, closedWindow: { app: "Google Chrome", title: "Spec" } };
+    expect(group(idle, gone, "screen")?.source?.next).toBe("The window Google Chrome — Spec closed, and Studio Display is unavailable. Choose another screen.");
+    expect(group(idle, away, "screen")?.source?.next).toBe("Selected display is unavailable. Choose another screen.");
+    expect(group(idle, { ...away, source: window.source! }, "screen")?.source?.next)
+      .toBe("Next recording: the window Google Chrome — Spec. Once it closes, choose a screen: Studio Display is unavailable.");
   });
 
   it("offers Also record other apps' sound under the window picker, off by default, waiting on System audio (issue #61)", () => {

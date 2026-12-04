@@ -6,7 +6,7 @@ import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
 import type { SettingsStatus, StatusActionId } from "../../../shared/settings-panel";
 import type { RecordingState } from "../../../shared/state";
 import { QUITTING_TEXT, type AppAction, type AppContext } from "../../app/ui-model";
-import { chosenDisplayUnavailable } from "./recording";
+import { chosenDisplayUnavailable } from "./inputs";
 
 /**
  * The status card above the tabs: the same states the tray shows, said as

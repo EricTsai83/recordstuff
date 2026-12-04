@@ -383,8 +383,8 @@ function installPanelHandlers(): void {
       return { view: settingsView(sessionState, state.cameraContext), applied: action !== undefined };
     }
     // The Studio's choices over the preview (plan 097): the same settings as Recording settings', saved as main saves them.
-    // Recording settings' window grid (issue #53) is the same choice as the Studio's.
-    if (["studioType", "studioScreen", "studioWindow", "window", "studioOtherAppsAudio", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
+    // Recording settings' screens and window grid (issue #53) are the same choices as the Studio's.
+    if (["studioType", "studioScreen", "screen", "studioWindow", "window", "studioOtherAppsAudio", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
       const context = state.cameraContext;
       const sessionState: RecordingState = state.cameraState ?? { type: "idle" };
       const action = settingsAction(sessionState, context, group, choice);
@@ -412,7 +412,10 @@ function installPanelHandlers(): void {
         const { device: _device, ...rest } = microphone;
         state.cameraContext = { ...context, microphone: action.setMicrophoneDevice ? { ...rest, device: action.setMicrophoneDevice } : rest };
       }
-      return { view: settingsView(sessionState, state.cameraContext), applied: action !== undefined };
+      const answer = { view: settingsView(sessionState, state.cameraContext), applied: action !== undefined };
+      // A save main has not answered yet, for what the page shows meanwhile (sol-loop S1 on issue #53).
+      if (state.holdSaves) return new Promise(resolve => heldSaves.push(() => resolve(answer)));
+      return answer;
     }
     if ((group.startsWith("camera") || group === "studioCamera" || group === "studioCameraDevice") && state.cameraContext) {
       const context = state.cameraContext;

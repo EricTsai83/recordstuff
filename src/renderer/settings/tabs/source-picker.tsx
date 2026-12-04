@@ -12,6 +12,26 @@ import { Input } from "../../components/ui/input";
 import * as model from "../settings-controller";
 import { DisplayArrangement, FollowPrimary } from "./display-arrangement";
 
+/** The request of a choice of `group` being saved, if one is. */
+const pending = (group: SettingsGroup | undefined): number | undefined => {
+  const saving = group && model.savingOf(group.id);
+  return saving && group.choices.some((choice) => choice.id === saving.choice) ? saving.request : undefined;
+};
+
+/**
+ * Which kind of source the newest choice still being saved is (sol-loop S1): the screens and the windows are one
+ * control, so the latest choice alone is marked until main's answer draws both, whatever order the two saves are in.
+ */
+export function latestChoice(screen: SettingsGroup, windows: SettingsGroup | undefined): "screen" | "window" | undefined {
+  const forScreen = pending(screen), forWindow = pending(windows);
+  if (forWindow !== undefined && (forScreen === undefined || forWindow > forScreen)) return "window";
+  return forScreen !== undefined ? "screen" : undefined;
+}
+
+/** The screen shown chosen, Follow the primary display included: none while a newer window choice saves. */
+export const screenValue = (screen: SettingsGroup, windows: SettingsGroup | undefined): string =>
+  latestChoice(screen, windows) === "window" ? "" : model.committed(screen);
+
 export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
   screen: SettingsGroup;
   windows: SettingsGroup | undefined;
@@ -20,12 +40,14 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
   inMenu?: boolean;
 }) {
   const id = `setting-${screen.id}`;
-  const value = model.committed(screen);
+  const latest = latestChoice(screen, windows);
+  const value = screenValue(screen, windows);
   const search = windows?.actions?.find((action) => action.id === "search");
+  const failure = !inMenu && windows ? model.failureOf(windows.id) : undefined;
   return (
     <div className="source-picker" data-in-menu={inMenu || undefined}>
       {screen.control === "arrangement" ? (<>
-        {inMenu && <FollowPrimary group={screen} value={value} disabled={!screen.enabled} />}
+        {inMenu && <FollowPrimary group={screen} value={value} disabled={!screen.enabled} superseded={latest === "window"} />}
         <DisplayArrangement group={screen} value={value} disabled={!screen.enabled} describedBy={describedBy} inMenu={inMenu} />
       </>) : (
         <div role="radiogroup" aria-label={screen.label} className="grid gap-px" data-disabled={!screen.enabled || undefined}>
@@ -48,12 +70,16 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
             <h3 id={`setting-${windows.id}-label`} className="source-windows-label">{windows.label}</h3>
             {search && (
               <Button id={`setting-${windows.id}-search`} variant="ghost" size="sm" className="studio-picker-action"
-                disabled={!search.enabled || search.busy} onClick={() => void model.choose(windows.id, search.id, `setting-${windows.id}-search`)}>
+                // Waits while anything of the group saves, even a window a refresh has since dropped: they share the group's
+                // one pending choice (sol-loop S1, rounds 4 and 5).
+                disabled={!search.enabled || search.busy || model.savingOf(windows.id) !== undefined} onClick={() => void model.choose(windows.id, search.id, `setting-${windows.id}-search`)}>
                 {search.label}
               </Button>
             )}
           </div>
-          <WindowGrid group={windows} />
+          <WindowGrid group={windows} cleared={latest === "screen"} />
+          {/* Recording settings draw no row of their own for the windows, so their failure is said here (sol-loop S4). */}
+          {failure && <p className="source-failure" role="alert">{failure.text}</p>}
         </div>
       )}
       {screen.source && <p id={`${id}-next`} className="source-next" role="status">{screen.source.next}</p>}
@@ -66,7 +92,7 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
  * title and app the page runs as it is typed. A card without a thumbnail yet keeps its room, so the grid does not move
  * as the thumbnails fill in. Choosing one makes it the source.
  */
-function WindowGrid({ group }: { group: SettingsGroup }) {
+function WindowGrid({ group, cleared }: { group: SettingsGroup; cleared: boolean }) {
   const id = `setting-${group.id}`;
   const [query, setQuery] = useState("");
   const words = query.trim().toLocaleLowerCase();
@@ -79,7 +105,7 @@ function WindowGrid({ group }: { group: SettingsGroup }) {
       {empty ? <p className="studio-note" role="status">{model.text(empty)}</p> : (
         <div role="radiogroup" aria-label={group.label} className="studio-window-grid" data-disabled={!group.enabled || undefined}>
           {shown.map((choice) => {
-            const checked = model.committed(group) === choice.id;
+            const checked = !cleared && model.committed(group) === choice.id;
             return (
               <button key={choice.id} type="button" role="radio" aria-checked={checked} id={`${id}-${choice.id}`}
                 className="studio-window-choice" disabled={!group.enabled || !choice.enabled}

@@ -223,8 +223,36 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   await expect(page.locator("#setting-window-row"), "S156 the windows are no row of their own").toHaveCount(0);
   await expect(row.getByRole("status").filter({ hasText: "Next recording: Built-in Display." })).toHaveCount(1);
   await clearCalls();
+  // Until main answers, the window being chosen is the only mark: no screen stays followed beside it (sol-loop S1).
+  await host.evaluate(h => { h.state.holdSaves = true; });
   await grid.getByRole("radio", { name: "Notes — TextEdit" }).click();
+  await expect(grid.getByRole("radio", { name: "Notes — TextEdit" }), "S156 the window chosen is marked at once").toHaveAttribute("aria-checked", "true");
+  await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 and the screen no longer is").not.toHaveAttribute("data-following");
+  await expect(page.getByRole("switch", { name: "Follow the primary display" }), "S156 nor is the primary display followed").not.toBeChecked();
+  await host.evaluate(h => { h.state.holdSaves = false; h.releaseSave(); });
   await expect.poll(calls, { message: "S156 a window chosen here is the same choice as in the Studio" }).toEqual([["window", "12:502"]]);
+  // Two choices still unanswered, a screen's then a window's: the newer alone is marked (sol-loop S1, round 3).
+  await host.evaluate(h => { h.state.holdSaves = true; });
+  await clearCalls();
+  const follow = page.getByRole("switch", { name: "Follow the primary display" });
+  await follow.click();
+  await expect(follow, "S156 the screen chosen first is marked while it saves").toBeChecked();
+  await grid.getByRole("radio", { name: "Product spec — Google Chrome" }).click();
+  await expect(grid.getByRole("radio", { name: "Product spec — Google Chrome" }), "S156 then the window chosen after it").toHaveAttribute("aria-checked", "true");
+  await expect(follow, "S156 and the screen no longer").not.toBeChecked();
+  await expect(row.getByRole("button", { name: "Search again" }), "S156 Search again waits for the window choice, which it would replace").toBeDisabled();
+  // A refresh that drops the window being chosen leaves Search again waiting all the same (sol-loop S1, round 5).
+  await host.evaluate(h => {
+    const windows = h.state.cameraContext!.windows!;
+    h.push(h.settingsView({ type: "idle" }, { ...h.state.cameraContext!, windows: { ...windows, list: windows.list.filter((entry: { id: number }) => entry.id !== 11) } }));
+  });
+  await expect(grid.getByRole("radio", { name: "Product spec — Google Chrome" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Search again" }), "S156 still waiting once the window is gone").toBeDisabled();
+  await expect.poll(calls).toEqual([["screen", "primary"], ["window", "11:501"]]);
+  await host.evaluate(h => { h.state.holdSaves = false; h.releaseSave(); h.releaseSave(); });
+  // Back to the state the rest of the test expects: TextEdit's window chosen.
+  await grid.getByRole("radio", { name: "Notes — TextEdit" }).click();
+  await expect(grid.getByRole("radio", { name: "Notes — TextEdit" })).toHaveAttribute("aria-checked", "true");
   await host.evaluate(h => {
     h.state.cameraContext = { ...h.state.cameraContext!, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
       windows: { ...h.state.cameraContext!.windows!, chosen: { id: 12, pid: 502 } } };

@@ -7,7 +7,12 @@ import { displayLabel } from "../../../shared/display";
 import { translate as t } from "../../../shared/i18n";
 import type { RecordingState } from "../../../shared/state";
 import type { AppContext } from "../../app/ui-model";
-import { chosenDisplayUnavailable } from "./recording";
+import { displayResolution } from "../../display/display-source";
+
+/** Only a chosen display can be unavailable: Primary display always resolves. The Screen row and the status card both ask. */
+export function chosenDisplayUnavailable(ctx: AppContext): boolean {
+  return ctx.display.kind === "display" && !displayResolution(ctx.displays, ctx.display).ok;
+}
 
 export interface InputProblem {
   text: string;

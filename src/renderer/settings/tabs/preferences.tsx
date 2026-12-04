@@ -13,7 +13,7 @@ import * as model from "../settings-controller";
 import { ShortcutEditor } from "./shortcut-editor";
 import { ShortcutRows } from "./shortcut-list";
 import { DisplayArrangement, FollowPrimary } from "./display-arrangement";
-import { SourcePicker } from "./source-picker";
+import { SourcePicker, latestChoice, screenValue } from "./source-picker";
 import { CameraPreview } from "./camera-preview";
 import { AudioMeter } from "./audio-meter";
 import { DeviceTestStage } from "./device-test";
@@ -122,7 +122,11 @@ function PreferenceRow({ group }: { group: SettingsGroup }) {
           )}
           <Explanation group={group} />
           {/* The Screen row follows the primary display from its title line (2026-10-28, the maintainer's request). */}
-          {group.control === "arrangement" && <FollowPrimary group={group} value={value} disabled={!group.enabled} />}
+          {group.control === "arrangement" && (() => {
+            const windows = group.source ? model.view?.groups.find((each) => each.id === group.source!.windows) : undefined;
+            return <FollowPrimary group={group} disabled={!group.enabled} value={group.source ? screenValue(group, windows) : value}
+              superseded={Boolean(group.source) && latestChoice(group, windows) === "window"} />;
+          })()}
         </div>}
         {group.id !== "log" && <div
           className="controls"

@@ -2136,6 +2136,11 @@
   .source-windows-head > .studio-picker-action {
     margin-inline: 0;
   }
+  .source-failure {
+    margin: 0;
+    font-size: var(--text-2xs);
+    color: var(--destructive-ink);
+  }
   .source-next {
     margin: 0;
     font-size: var(--text-2xs);

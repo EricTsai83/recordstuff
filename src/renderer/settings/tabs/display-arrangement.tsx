@@ -69,13 +69,17 @@ function chooser(group: SettingsGroup, value: string, disabled: boolean) {
 }
 
 /** Follow the primary display, on the Screen row's title line beside its name; nothing when the row cannot follow. */
-export function FollowPrimary({ group, value, disabled }: { group: SettingsGroup; value: string; disabled: boolean }) {
+export function FollowPrimary({ group, value, disabled, superseded = false }: {
+  group: SettingsGroup; value: string; disabled: boolean;
+  /** A newer choice of a window is being saved (source-picker.tsx): this row's own pending choice is not shown. */
+  superseded?: boolean;
+}) {
   const id = `setting-${group.id}`;
   const follow = group.choices.find((choice) => choice.id === "primary");
   const primaryScreen = group.choices.find((choice) => choice.display?.primary);
   if (!follow) return null;
   const { choose, intended } = chooser(group, value, disabled);
-  const followIntended = intended === "primary";
+  const followIntended = (superseded ? value : intended) === "primary";
   return (
     <div className="arrangement-option arrangement-follow">
       <Switch

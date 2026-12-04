@@ -3,7 +3,7 @@
  * menu bar, and the video quality with its size estimate.
  */
 import { displayLabel, displayFailureText, windowName, type DisplayInfo } from "../../../shared/display";
-import { displayResolution, primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
+import { primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
 import { translate as t, type Language, type PlainMessageKey } from "../../../shared/i18n";
 import { FRAME_RATES, RESOLUTION_CAPS, VIDEO_QUALITIES, effectiveQuality, estimatedBytesPerMinute, formatBytes, isFrameRateAvailable, type ResolutionCap, type VideoQuality } from "../../../shared/quality";
 import { COUNTDOWN_CHOICES } from "../../../shared/countdown";
@@ -13,7 +13,7 @@ import type { SettingsChoice } from "../../../shared/settings-panel";
 import { abbreviateHome, type AppAction, type AppContext } from "../../app/ui-model";
 import { recordedSize } from "./camera";
 import { type Group, group, switchChoices } from "./group";
-import { inputNames } from "./inputs";
+import { chosenDisplayUnavailable, inputNames } from "./inputs";
 
 const VIDEO_QUALITY_LABELS: Record<VideoQuality, PlainMessageKey> = {
   economy: "Economy",
@@ -25,11 +25,6 @@ const RESOLUTION_CAP_LABELS: Record<Exclude<ResolutionCap, "source">, string> = 
   "1440p": "1440p",
   "4k": "4K",
 };
-
-/** Only a chosen display can be unavailable: Primary display always resolves. The Screen row and the status card both ask. */
-export function chosenDisplayUnavailable(ctx: AppContext): boolean {
-  return ctx.display.kind === "display" && !displayResolution(ctx.displays, ctx.display).ok;
-}
 
 /** A screen choice's name with its size in pixels, as the display reports it: `Built-in Display · 3024×1964`. */
 function withResolution(label: string, display: DisplayInfo | undefined): string {
@@ -95,10 +90,19 @@ function nextRecording(ctx: AppContext): string {
   const language = ctx.language;
   const display = inputNames(ctx).screen;
   const source = ctx.source ?? ctx.display;
-  if (source.kind === "window") return t("Next recording: the window {window}. Once it closes, recordings go back to {display}.", language,
-    { window: windowName(source.app.name || source.app.id, source.title, language), display });
-  if (ctx.closedWindow) return t("The window {window} closed, so the next recording records {display}.", language,
-    { window: windowName(ctx.closedWindow.app, ctx.closedWindow.title, language), display });
+  // A chosen display that is not connected is never promised as where recordings go (sol-loop S2).
+  const unavailable = chosenDisplayUnavailable(ctx);
+  if (source.kind === "window") {
+    const window = windowName(source.app.name || source.app.id, source.title, language);
+    return unavailable ? t("Next recording: the window {window}. Once it closes, choose a screen: {display} is unavailable.", language, { window, display })
+      : t("Next recording: the window {window}. Once it closes, recordings go back to {display}.", language, { window, display });
+  }
+  if (ctx.closedWindow) {
+    const window = windowName(ctx.closedWindow.app, ctx.closedWindow.title, language);
+    return unavailable ? t("The window {window} closed, and {display} is unavailable. Choose another screen.", language, { window, display })
+      : t("The window {window} closed, so the next recording records {display}.", language, { window, display });
+  }
+  if (unavailable) return t("Selected display is unavailable. Choose another screen.", language);
   return t("Next recording: {source}.", language, { source: display });
 }
 

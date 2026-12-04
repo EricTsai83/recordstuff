@@ -249,6 +249,8 @@ export const ZH_TW = {
   "Next recording: {source}.": "下次錄影：{source}。",
   "Next recording: the window {window}. Once it closes, recordings go back to {display}.": "下次錄影：視窗「{window}」。這個視窗關掉後，會改回錄「{display}」。",
   "The window {window} closed, so the next recording records {display}.": "視窗「{window}」已關閉，下次錄影改回錄「{display}」。",
+  "Next recording: the window {window}. Once it closes, choose a screen: {display} is unavailable.": "下次錄影：視窗「{window}」。這個視窗關掉後請選一個螢幕：「{display}」無法使用。",
+  "The window {window} closed, and {display} is unavailable. Choose another screen.": "視窗「{window}」已關閉，而「{display}」無法使用，請選擇其他螢幕。",
   "Applies to screen recordings only: a window is recorded without the rest of the screen.": "只對錄整個螢幕有作用：錄視窗時本來就不會錄到畫面的其他部分。",
   "System audio is off, so no app's sound is recorded.": "系統聲音已關閉，因此不會錄到任何 App 的聲音。",
   "To record one tab, drag it out into its own window": "想只錄一個分頁？把分頁拖出來成為新視窗",
