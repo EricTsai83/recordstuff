@@ -204,6 +204,46 @@ test("S022a a search that matches nothing keeps to the Recordings tab: another t
   await expect(page.locator("#library-no-match")).toBeVisible();
 });
 
+test("S156 Recording settings' Recording source: the windows under the screens, one source at a time and the line saying what the next recording records (issue #53)", { tag: "@recording-settings" }, async () => {
+  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 720); });
+  await page.locator("#tab-general").click();
+  await host.evaluate(h => {
+    h.state.cameraState = undefined;
+    h.state.cameraContext = { ...h.baseContext(), windows: { searching: false, list: [
+      { id: 11, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Product spec" },
+      { id: 12, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes" },
+    ] } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await page.locator("#tab-recording").click();
+  const row = page.locator("#setting-screen-row");
+  await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 the screens as the desktop arranges them").toHaveAttribute("data-following", "true");
+  const grid = row.getByRole("radiogroup", { name: "Windows" });
+  await expect(grid.getByRole("radio"), "S156 the windows under them").toHaveCount(2);
+  await expect(page.locator("#setting-window-row"), "S156 the windows are no row of their own").toHaveCount(0);
+  await expect(row.getByRole("status").filter({ hasText: "Next recording: Built-in Display." })).toHaveCount(1);
+  await clearCalls();
+  await grid.getByRole("radio", { name: "Notes — TextEdit" }).click();
+  await expect.poll(calls, { message: "S156 a window chosen here is the same choice as in the Studio" }).toEqual([["window", "12:502"]]);
+  await host.evaluate(h => {
+    h.state.cameraContext = { ...h.state.cameraContext!, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
+      windows: { ...h.state.cameraContext!.windows!, chosen: { id: 12, pid: 502 } } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await expect(grid.getByRole("radio", { name: "Notes — TextEdit" })).toHaveAttribute("aria-checked", "true");
+  await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 one source at a time").not.toHaveAttribute("data-following");
+  await expect(page.getByRole("switch", { name: "Follow the primary display" })).not.toBeChecked();
+  await expect(row.getByRole("status").filter({ hasText: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Display." })).toHaveCount(1);
+  // The window closed: main went back to the display and the line says so.
+  await host.evaluate(h => {
+    const { source: _source, ...rest } = h.state.cameraContext!;
+    h.state.cameraContext = { ...rest, closedWindow: { app: "TextEdit", title: "Notes" }, windows: { searching: false, list: [] } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await expect(row.getByRole("radio", { name: /Built-in Display/ })).toHaveAttribute("data-following", "true");
+  await expect(row.getByRole("status").filter({ hasText: "The window TextEdit — Notes closed, so the next recording records Built-in Display." })).toHaveCount(1);
+});
+
 test("S037–S038 countdown sound: a click on the checked switch asks main for off; under countdown Off it is disabled, keeps its value and sends nothing", { tag: "@recording-settings" }, async () => {
   await host.evaluate(async h => { h.theme("light"); await h.setSize(560, 680); });
   await page.locator("#tab-recording").click();
@@ -1338,7 +1378,7 @@ test("S146 the Studio's stage: the largest picture at the display's shape that f
   await host.evaluate(h => h.setSize(h.SNAPSHOT_SIZES.default[0], h.SNAPSHOT_SIZES.default[1]));
   const head = page.locator(".studio-head"), choices = page.locator(".studio-choices"), sources = page.locator(".studio-sources"), live = page.locator(".studio-live-row");
   for (const control of [head.getByRole("combobox", { name: "Preview view" }), head.getByRole("switch", { name: "Live preview" }),
-    sources.getByRole("button", { name: /^Screen:/ }), sources.getByRole("button", { name: /^Camera:/ }), sources.getByRole("button", { name: /^Microphone:/ }),
+    sources.getByRole("button", { name: /^Recording source:/ }), sources.getByRole("button", { name: /^Camera:/ }), sources.getByRole("button", { name: /^Microphone:/ }),
     sources.getByRole("combobox", { name: "Recording type" }),
     live.getByRole("switch", { name: "Record System audio" }), live.getByRole("switch", { name: "Record Microphone" }),
     live.getByRole("meter", { name: "Microphone" }), live.getByRole("switch", { name: "Show camera" })]) {
@@ -1523,7 +1563,7 @@ test("S152 the System audio picker in the Studio: On or Off in its menu, its met
   await expect(live.getByRole("meter", { name: "Microphone" })).toHaveCount(1);
 });
 
-test("S154 the Window picker in the Studio: the windows as a grid of cards a search narrows, one chosen becomes the source and the Screen reads Off, Also record other apps' sound under it, locked while recording (plan 103, D4 and D14)", { tag: "@studio" }, async () => {
+test("S154 the Source picker in the Studio: the screens as the desktop arranges them and the windows as a grid of cards a search narrows, one source at a time, the line under them saying what the next recording records, Also record other apps' sound under it, locked while recording (issue #53; plan 103, D4 and D14)", { tag: "@studio" }, async () => {
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 720); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
@@ -1535,12 +1575,15 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
   await page.locator("#tab-studio").click();
-  const picker = page.locator("#setting-studioWindow");
-  const screen = page.locator("#setting-studioScreen");
-  await expect(picker, "S154 Off while no window is the source").toHaveAccessibleName("Window: Off");
-  await expect(screen, "S154 the Screen is the source").toHaveAccessibleName(/^Screen: /);
+  await expect(page.locator("#setting-studioWindow"), "S154 one picker for screens and windows").toHaveCount(0);
+  const picker = page.locator("#setting-studioScreen");
+  await expect(picker, "S154 the display is the source").toHaveAccessibleName("Recording source: Built-in Display");
   await picker.click();
-  const grid = page.getByRole("radiogroup", { name: "Window" });
+  const menu = page.locator(".studio-picker-menu");
+  await expect(menu.getByRole("radio", { name: /Built-in Display/ }), "S154 the screens in the menu, the one recorded marked").toHaveAttribute("data-following", "true");
+  await expect(menu.getByRole("switch", { name: "Follow the primary display" }), "S154 following the primary display beside them").toBeChecked();
+  await expect(menu.getByRole("status").filter({ hasText: "Next recording: Built-in Display." }), "S154 the line says what the next recording records").toHaveCount(1);
+  const grid = page.getByRole("radiogroup", { name: "Windows" });
   await expect(grid.getByRole("radio"), "S154 each window a card, front to back").toHaveCount(3);
   await expect(grid.getByRole("radio", { name: "Untitled window — Finder" }), "S154 an untitled window said so").toHaveCount(1);
   await expect(page.locator(".studio-window-thumb"), "S154 a card without a thumbnail keeps its room").toHaveCount(3);
@@ -1571,8 +1614,19 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
   await appAudio.click();
   await expect.poll(calls, { message: "S154 the switch is the setting" }).toEqual([["studioOtherAppsAudio", "on"]]);
   await page.keyboard.press("Escape");
-  await expect(picker, "S154 the picker names the window").toHaveAccessibleName("Window: TextEdit — Notes");
-  await expect(screen, "S154 and the Screen reads Off").toHaveAccessibleName("Screen: Off");
+  // Main answers with the window as the source: the picker names it, and no screen is checked.
+  await host.evaluate(h => {
+    h.state.cameraContext = { ...h.state.cameraContext!, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
+      windows: { ...h.state.cameraContext!.windows!, chosen: { id: 12, pid: 502 } } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await expect(picker, "S154 the picker names the window").toHaveAccessibleName("Recording source: TextEdit — Notes");
+  await picker.click();
+  await expect(menu.getByRole("switch", { name: "Follow the primary display" }), "S154 one source at a time: no screen followed").not.toBeChecked();
+  await expect(menu.getByRole("radio", { name: /Built-in Display/ }), "S154 nor checked").toHaveAttribute("aria-checked", "false");
+  await expect(menu.getByRole("status").filter({ hasText: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Display." }),
+    "S154 the line names the window and where recordings go once it closes").toHaveCount(1);
+  await page.keyboard.press("Escape");
   // A recording locks the picker.
   await host.evaluate(h => {
     h.state.cameraState = { type: "recording", startedAt: "2026-12-01T00:00:00Z" };
@@ -1582,9 +1636,11 @@ test("S154 the Window picker in the Studio: the windows as a grid of cards a sea
 });
 
 
-test("S155 in a short window the Window picker's menu lies inside it, its search and Also record other apps' sound in sight, only the grid scrolling (2026-12-02)", { tag: "@studio" }, async () => {
+test("S155 in a short window the Source picker's menu lies inside it, its search and Also record other apps' sound in sight, only the grid scrolling (2026-12-02)", { tag: "@studio" }, async () => {
   // Before, the menu kept its 32rem whatever room it had: opened above its button, it was cut off at the window's top.
-  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 460); });
+  // The screens over the windows (issue #53) take their room too: a window tall enough holds them all with the grid
+  // scrolling; a shorter one scrolls the whole menu, as the other pickers' menus do.
+  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 900); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
     h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false,
@@ -1592,8 +1648,8 @@ test("S155 in a short window the Window picker's menu lies inside it, its search
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
   await page.locator("#tab-studio").click();
-  await page.locator("#setting-studioWindow").click();
-  await expect(page.getByRole("radiogroup", { name: "Window" }).getByRole("radio")).toHaveCount(15);
+  await page.locator("#setting-studioScreen").click();
+  await expect(page.getByRole("radiogroup", { name: "Windows" }).getByRole("radio")).toHaveCount(15);
   const inside = () => page.locator(".studio-window-menu").evaluate(menu => {
     const box = menu.getBoundingClientRect();
     // The search first, the app's sound switch last.
@@ -1607,6 +1663,11 @@ test("S155 in a short window the Window picker's menu lies inside it, its search
   });
   await expect.poll(inside, { message: "S155 inside the window, the search and the switch seen, the grid scrolling" })
     .toEqual({ inside: true, search: true, sound: true, gridScrolls: true });
+  // Shorter, the whole menu scrolls, as the others do, and stays inside the window.
+  for (const height of [640, 460]) {
+    await host.evaluate(async (h, height) => { await h.setSize(1000, height); }, height);
+    await expect.poll(async () => (await inside()).inside, { message: `S155 inside a ${height} px window` }).toBe(true);
+  }
   await host.evaluate(async h => { await h.setSize(1000, 720); });
 });
 test("S153 the Studio at any width: the toolbar's controls never laid over one another or past its edge, Record at its own width, the view named in words; the sources under the preview, one short line each, each named, never laid over one another or cut off, reached by keyboard; in either language and zoomed, and nothing moving as a recording counts down, starts and lasts (2026-10-31)", { tag: "@studio" }, async () => {
@@ -1655,7 +1716,7 @@ test("S153 the Studio at any width: the toolbar's controls never laid over one a
         return most - least <= 1 && (least > 1 || most === 1);
       })() };
   });
-  const fits = { outside: 0, overlaps: 0, recordAcross: false, viewNamed: true, sources: 6, sourcesOverlap: 0, sourcesOutside: 0, sourcesUnderStage: true, sourcesEven: true, liveOverlap: 0, liveOutside: 0, namesCut: 0 };
+  const fits = { outside: 0, overlaps: 0, recordAcross: false, viewNamed: true, sources: 5, sourcesOverlap: 0, sourcesOutside: 0, sourcesUnderStage: true, sourcesEven: true, liveOverlap: 0, liveOutside: 0, namesCut: 0 };
   const sweep = async (label: string): Promise<void> => {
     // 425 and 879: where a line once fit by a fraction of a pixel too little and wrapped (2026-12-03, review S1).
     for (const width of [380, 425, 440, 520, 549, 620, 760, 879, 1000, 1240]) {
@@ -1698,13 +1759,13 @@ test("S153 the Studio at any width: the toolbar's controls never laid over one a
   // state in sight, the whole of it in its accessible name; their heading said to assistive technology alone.
   const sources = page.getByRole("region", { name: "Recording sources" });
   await expect(sources, "S153 the sources' region, named by its heading").toBeVisible();
-  await expect(sources.locator(".studio-source-label"), "S153 each source named").toHaveText(["Plain recording", "Screen", "Window", "Camera", "System audio", "Microphone"]);
-  await expect(sources.locator(".studio-source-state > [data-shown]"), "S153 each input's state in sight").toHaveText(["On", "Off", "On", "On", "On"]);
+  await expect(sources.locator(".studio-source-label"), "S153 each source named").toHaveText(["Plain recording", "Recording source", "Camera", "System audio", "Microphone"]);
+  await expect(sources.locator(".studio-source-state > [data-shown]"), "S153 each input's state in sight").toHaveText(["On", "On", "On", "On"]);
   await expect(sources.getByRole("combobox", { name: "Recording type" }), "S153 the type's menu").toHaveCount(1);
-  await expect(sources.locator("#setting-studioScreen"), "S153 the device's whole name in its accessible name").toHaveAccessibleName(/^Screen: .+/);
+  await expect(sources.locator("#setting-studioScreen"), "S153 the device's whole name in its accessible name").toHaveAccessibleName(/^Recording source: .+/);
   // Reached in order by keyboard, each opening its menu.
   await sources.getByRole("combobox", { name: "Recording type" }).focus();
-  for (const id of ["studioScreen", "studioWindow", "studioCameraDevice", "studioSystemAudio", "studioMicrophoneDevice"]) {
+  for (const id of ["studioScreen", "studioCameraDevice", "studioSystemAudio", "studioMicrophoneDevice"]) {
     await page.keyboard.press("Tab");
     await expect(page.locator(`#setting-${id}`), `S153 ${id} reached by Tab`).toBeFocused();
   }

@@ -99,13 +99,17 @@ export function DisplayArrangement({
   value,
   disabled,
   describedBy,
+  inMenu = false,
 }: {
   group: SettingsGroup;
   value: string;
   disabled: boolean;
   describedBy: string | undefined;
+  /** In the Studio's Source menu (issue #53): the picker's button holds the group's id, and no title line names it. */
+  inMenu?: boolean;
 }) {
   const id = `setting-${group.id}`;
+  const named = inMenu ? { "aria-label": group.label } : { "aria-labelledby": `${id}-label` };
   const placed = group.choices.filter((choice): choice is SettingsChoice & { display: NonNullable<SettingsChoice["display"]> } => Boolean(choice.display));
   // A screen that cannot be placed (an unavailable one still chosen) is listed under the picture.
   const others = group.choices.filter((choice) => !choice.display && choice.id !== "primary");
@@ -161,9 +165,9 @@ export function DisplayArrangement({
     return () => observer.disconnect();
   });
   return (
-    <div id={id} role="group" className="arrangement" aria-labelledby={`${id}-label`} aria-describedby={describedBy}>
+    <div id={inMenu ? undefined : id} role="group" className="arrangement" {...named} aria-describedby={describedBy}>
       <div className="arrangement-stage">
-        <div role="radiogroup" className="arrangement-screens" aria-labelledby={`${id}-label`} onKeyDown={onKeyDown}>
+        <div role="radiogroup" className="arrangement-screens" {...named} onKeyDown={onKeyDown}>
         <div
           ref={desk}
           className="arrangement-desk"

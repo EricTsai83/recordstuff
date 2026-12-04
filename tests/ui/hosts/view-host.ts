@@ -383,7 +383,8 @@ function installPanelHandlers(): void {
       return { view: settingsView(sessionState, state.cameraContext), applied: action !== undefined };
     }
     // The Studio's choices over the preview (plan 097): the same settings as Recording settings', saved as main saves them.
-    if (["studioType", "studioScreen", "studioWindow", "studioOtherAppsAudio", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
+    // Recording settings' window grid (issue #53) is the same choice as the Studio's.
+    if (["studioType", "studioScreen", "studioWindow", "window", "studioOtherAppsAudio", "studioHideMenuBar", "studioHideDock", "studioHideDesktop", "studioSystemAudio", "studioMicrophone", "studioMicrophoneDevice"].includes(group) && state.cameraContext) {
       const context = state.cameraContext;
       const sessionState: RecordingState = state.cameraState ?? { type: "idle" };
       const action = settingsAction(sessionState, context, group, choice);

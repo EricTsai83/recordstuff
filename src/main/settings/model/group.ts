@@ -44,7 +44,7 @@ const TROUBLESHOOTING_SECTIONS = new Set(["diagnostics", "cleanup"]);
 const STUDIO_SECTIONS = new Set(["studioChoices", "studioPreview", "studioLive"]);
 /** Related rows share an inset list; a section's first row carries its heading. */
 const SECTIONS: Record<string, string> = {
-  screen: "source", hideMenuBar: "source", hideDock: "source", hideDesktop: "source", hideTaskbar: "source", outputFolder: "source", fileName: "source", editableRecording: "source",
+  screen: "source", window: "source", hideMenuBar: "source", hideDock: "source", hideDesktop: "source", hideTaskbar: "source", outputFolder: "source", fileName: "source", editableRecording: "source",
   countdown: "countdown", countdownSound: "countdown", studioOnStart: "countdown", raiseWindow: "countdown",
   recordSystemAudio: "audio", microphone: "audio", microphoneDevice: "audio", microphoneLevel: "audio",
   camera: "camera", cameraDevice: "camera", cameraTest: "camera", cameraStudio: "camera",

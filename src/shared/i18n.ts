@@ -228,7 +228,6 @@ export const ZH_TW = {
   "Could not edit the shortcut. Try again.": "無法編輯快捷鍵，請重試。",
 
   "Screen capture ended unexpectedly. Retry or choose another screen.": "螢幕錄影非預期結束，請重試或選擇其他螢幕。",
-  "Screen": "螢幕",
   "Primary display": "主螢幕",
   "Follow the primary display": "跟隨主螢幕",
   "Display {id}": "螢幕 {id}",
@@ -236,7 +235,6 @@ export const ZH_TW = {
   "Esc to cancel": "按 Esc 取消",
   "Untitled window": "未命名視窗",
   // The Studio's window grid (plan 103, step 4, D4 and D14).
-  "Not chosen": "尚未選擇",
   "Search again": "重新搜尋",
   "Search windows": "搜尋視窗",
   "No windows match.": "沒有符合的視窗。",
@@ -245,8 +243,12 @@ export const ZH_TW = {
   // A window's recording ending or not starting (plan 103, D12 and D20).
   "Window closed — recording saved as {file}.": "視窗已關閉，錄影已儲存為 {file}。",
   "Window minimized or closed — recording not started.": "視窗已縮到最小或已關閉，錄影沒有開始。",
-  // Recording settings while a window is the source (plan 103, step 4c, D15).
-  "Recording the window {window}. Choose a screen to record it instead.": "目前錄的是視窗「{window}」。選一個螢幕就會改錄螢幕。",
+  // The one Recording source control (issue #53): the screens, the windows, and what the next recording records.
+  "Recording source": "錄影來源",
+  Windows: "視窗",
+  "Next recording: {source}.": "下次錄影：{source}。",
+  "Next recording: the window {window}. Once it closes, recordings go back to {display}.": "下次錄影：視窗「{window}」。這個視窗關掉後，會改回錄「{display}」。",
+  "The window {window} closed, so the next recording records {display}.": "視窗「{window}」已關閉，下次錄影改回錄「{display}」。",
   "Applies to screen recordings only: a window is recorded without the rest of the screen.": "只對錄整個螢幕有作用：錄視窗時本來就不會錄到畫面的其他部分。",
   "System audio is off, so no app's sound is recorded.": "系統聲音已關閉，因此不會錄到任何 App 的聲音。",
   "To record one tab, drag it out into its own window": "想只錄一個分頁？把分頁拖出來成為新視窗",

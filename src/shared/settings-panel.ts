@@ -113,7 +113,7 @@ export interface SettingsGroup {
    * menu holds the group's own choices, the devices, with the switch and the other groups named in `parts`.
    */
   picker?: {
-    input: "screen" | "window" | "camera" | "system" | "microphone";
+    input: "source" | "camera" | "system" | "microphone";
     name: string;
     off?: boolean;
     problem?: string;
@@ -123,6 +123,11 @@ export interface SettingsGroup {
     /** The groups shown in its menu with the devices: its on/off switch first, then further rows (the bubble's shape). */
     parts?: string[];
   };
+  /**
+   * The Recording source control (issue #53): a screen row that draws, under its screens, the window grid of the group
+   * `windows`, and a line saying what the next recording records. `kind` is what is chosen now; one source at a time.
+   */
+  source?: { windows: string; next: string; kind: "display" | "window" };
   /** The recording type the Studio's live controls follow (plan 097, D6): the session's, or the next recording's. */
   recordingType?: "plain" | "editable";
   /** A device row's problem, in the words the Studio's picker uses (plan 097, D2). */
