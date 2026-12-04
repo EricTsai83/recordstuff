@@ -14,12 +14,17 @@
 </defs>
 <rect width="1600" height="900" fill="url(#lf-sky)" />
 <slot name="stars" />
-<!-- faceted moon -->
-<g transform="translate(980 170)">
-  <polygon points="0,-30 26,-15 26,15 0,30 -26,15 -26,-15" fill="#f3e8c9" />
-  <polygon points="0,-30 26,-15 0,0" fill="#e2d4b0" />
-  <polygon points="26,15 0,30 0,0" fill="#d8c9a4" />
-  <polygon points="-26,15 -26,-15 0,0" fill="#fff6dd" />
+<!-- faceted moon, round with a bite and an angular rim (the closing's sun is the hexagon); facets meet at one point like the hexagon's -->
+<g transform="translate(980 170) rotate(-25)">
+  <polygon points="-4,2 23.8,18.2 2.6,29.9" fill="#d8c9a4" />
+  <polygon points="-4,2 2.6,29.9 -20.3,22.1" fill="#e8dcbc" />
+  <polygon points="-4,2 -20.3,22.1 -30,0" fill="#ece0c2" />
+  <polygon points="-4,2 -30,0 -20.3,-22.1" fill="#fff6dd" />
+  <polygon points="-4,2 -20.3,-22.1 2.6,-29.9" fill="#f8eed3" />
+  <polygon points="-4,2 2.6,-29.9 23.8,-18.2" fill="#f8eed3" />
+  <polygon points="-4,2 23.8,-18.2 13.4,-7.5" fill="#e1d4b2" />
+  <polygon points="-4,2 13.4,-7.5 13.4,7.5" fill="#eadebf" />
+  <polygon points="-4,2 13.4,7.5 23.8,18.2" fill="#d8c9a4" />
 </g>
 <!-- far range -->
 <g>
@@ -57,10 +62,70 @@
 <!-- fire -->
 <g transform="translate(820 806)">
   <ellipse cx="0" cy="0" rx="220" ry="90" fill="url(#lf-fire)" />
-  <polygon points="-48,8 44,-14 46,-6 -46,16" fill="#2a1a12" /><polygon points="-46,-12 48,10 46,18 -48,-4" fill="#3a2418" />
+  <!-- crossed logs on a ring of stones: faceted, lit from the fire, cut ends showing -->
+  <polygon points="-56.5,10 -43.5,10 -45.5,12.7 -54.5,12.7" fill="#1e2230" />
+  <polygon points="-56.5,10 -53.2,4 -46.1,4.6 -43.5,10" fill="#3a3844" />
+  <polygon points="-35.5,2 -24.5,2 -26.1,4.2 -33.9,4.2" fill="#1e2230" />
+  <polygon points="-35.5,2 -32.8,-3 -26.7,-2.5 -24.5,2" fill="#3a3844" />
+  <polygon points="-5.5,-1 5.5,-1 3.8,1.2 -3.8,1.2" fill="#1e2230" />
+  <polygon points="-5.5,-1 -2.8,-6 3.3,-5.5 5.5,-1" fill="#3a3844" />
+  <polygon points="24.5,2 35.5,2 33.9,4.2 26.1,4.2" fill="#1e2230" />
+  <polygon points="24.5,2 27.2,-3 33.3,-2.5 35.5,2" fill="#3a3844" />
+  <polygon points="43.5,10 56.5,10 54.5,12.7 45.5,12.7" fill="#1e2230" />
+  <polygon points="43.5,10 46.8,4 53.9,4.6 56.5,10" fill="#3a3844" />
+  <polygon points="40,14 19,7.4 18.1,10.3 39.1,16.9" fill="#4a2f20" />
+  <polygon points="39.1,16.9 18.1,10.3 17.4,12.6 38.4,19.2" fill="#2a1a12" />
+  <polygon points="19,7.4 -9,-1.4 -9.9,1.5 18.1,10.3" fill="#6e4429" />
+  <polygon points="18.1,10.3 -9.9,1.5 -10.6,3.8 17.4,12.6" fill="#3a2418" />
+  <polygon points="-9,-1.4 -30,-8 -30.9,-5.1 -9.9,1.5" fill="#4a2f20" />
+  <polygon points="-9.9,1.5 -30.9,-5.1 -31.6,-2.8 -10.6,3.8" fill="#2a1a12" />
+  <polygon points="26.4,13.2 22.7,12.9 24.4,14.6" fill="#1f130d" />
+  <polygon points="2.6,5.7 -1.1,5.4 0.6,7.1" fill="#1f130d" />
+  <polygon points="-19.8,-1.3 -23.5,-1.6 -21.8,0.1" fill="#1f130d" />
+  <polygon points="41.6,8.8 20.6,2.2 19,7.4 40,14" fill="#5c3b28" />
+  <polygon points="20.6,2.2 -7.4,-6.6 -9,-1.4 19,7.4" fill="#8a5634" />
+  <polygon points="-7.4,-6.6 -28.4,-13.2 -30,-8 -9,-1.4" fill="#5c3b28" />
+  <polygon points="44.5,17.1 40.1,20.4 35.6,17.3 35.5,10.9 39.9,7.6 44.4,10.7" fill="#c08c58" />
+  <polygon points="42,15.4 40.1,16.9 38,15.5 38,12.6 39.9,11.1 42,12.5" fill="#7a4a2c" />
+  <polygon points="-22,4 0,-3 22,4 0,9" fill="#ff8a3d" opacity="0.55" />
   <g class="ds-flame">
     <polygon points="0,-84 24,-20 0,0 -24,-20" fill="#ff7a59" />
     <polygon points="0,-84 24,-20 0,-30" fill="#d9d4c5" />
     <polygon points="0,-46 10,-12 0,0 -10,-12" fill="#ffe08a" />
+  </g>
+  <polygon points="-40,16 -19,9.4 -18,12.5 -39,19.1" fill="#4a2f20" />
+  <polygon points="-39,19.1 -18,12.5 -17.2,15.1 -38.2,21.7" fill="#2a1a12" />
+  <polygon points="-19,9.4 9,0.6 10,3.7 -18,12.5" fill="#6e4429" />
+  <polygon points="-18,12.5 10,3.7 10.8,6.3 -17.2,15.1" fill="#3a2418" />
+  <polygon points="9,0.6 30,-6 31,-2.9 10,3.7" fill="#4a2f20" />
+  <polygon points="10,3.7 31,-2.9 31.8,-0.3 10.8,6.3" fill="#2a1a12" />
+  <polygon points="-26.3,15.5 -22.6,15.2 -24.3,17" fill="#1f130d" />
+  <polygon points="-2.5,8 1.2,7.8 -0.5,9.6" fill="#1f130d" />
+  <polygon points="19.9,1 23.6,0.7 21.9,2.5" fill="#1f130d" />
+  <polygon points="-41.8,10.3 -20.8,3.7 -19,9.4 -40,16" fill="#5c3b28" />
+  <polygon points="-20.8,3.7 7.2,-5.1 9,0.6 -19,9.4" fill="#8a5634" />
+  <polygon points="7.2,-5.1 28.2,-11.7 30,-6 9,0.6" fill="#5c3b28" />
+  <polygon points="-35.1,19.3 -39.9,23 -44.8,19.6 -44.9,12.7 -40.1,9 -35.2,12.4" fill="#c08c58" />
+  <polygon points="-37.8,17.5 -39.9,19.1 -42.1,17.6 -42.2,14.5 -40.1,12.9 -37.9,14.4" fill="#7a4a2c" />
+  <polygon points="-63,20 -49,20 -51.1,23.1 -60.9,23.1" fill="#1e2230" />
+  <polygon points="-63,20 -59.5,13 -51.8,13.7 -49,20" fill="#45404a" />
+  <polygon points="-37.5,26 -22.5,26 -24.8,29.1 -35.2,29.1" fill="#1e2230" />
+  <polygon points="-37.5,26 -33.8,19 -25.5,19.7 -22.5,26" fill="#45404a" />
+  <polygon points="-7.5,28 7.5,28 5.2,31.1 -5.2,31.1" fill="#1e2230" />
+  <polygon points="-7.5,28 -3.8,21 4.5,21.7 7.5,28" fill="#45404a" />
+  <polygon points="22.5,26 37.5,26 35.2,29.1 24.8,29.1" fill="#1e2230" />
+  <polygon points="22.5,26 26.2,19 34.5,19.7 37.5,26" fill="#45404a" />
+  <polygon points="49,20 63,20 60.9,23.1 51.1,23.1" fill="#1e2230" />
+  <polygon points="49,20 52.5,13 60.2,13.7 63,20" fill="#45404a" />
+  <!-- sparks, as in the closing's campfire: fine, short-lived, each on its own path -->
+  <g class="ds-sparks">
+    <rect class="ds-spark" x="-7.5" y="-40" width="3" height="3" style="--du: 2.6s; --dl: -0.3s; --a: -8px; --b: 6px; --c: 4px; --h: 0.9" fill="#ffc27e" />
+    <rect class="ds-spark" x="3.5" y="-40" width="3" height="3" style="--du: 3.1s; --dl: -1.1s; --a: 7px; --b: -4px; --c: 9px; --h: 0.7" fill="#ffc27e" />
+    <rect class="ds-spark" x="-3.5" y="-40" width="3" height="3" style="--du: 2.2s; --dl: -1.7s; --a: -5px; --b: -9px; --c: -3px; --h: 1" fill="#ffc27e" />
+    <rect class="ds-spark" x="6.5" y="-40" width="3" height="3" style="--du: 3.4s; --dl: -2.3s; --a: 4px; --b: 8px; --c: 12px; --h: 0.6" fill="#ffc27e" />
+    <rect class="ds-spark" x="-10.5" y="-40" width="3" height="3" style="--du: 2.8s; --dl: -0.8s; --a: -10px; --b: -4px; --c: -12px; --h: 0.8" fill="#ffc27e" />
+    <rect class="ds-spark" x="0.5" y="-40" width="3" height="3" style="--du: 3.6s; --dl: -2.9s; --a: 6px; --b: 10px; --c: 2px; --h: 0.75" fill="#ffc27e" />
+    <rect class="ds-spark" x="-5.5" y="-40" width="3" height="3" style="--du: 2.4s; --dl: -1.4s; --a: 3px; --b: -6px; --c: -8px; --h: 0.95" fill="#ffc27e" />
+    <rect class="ds-spark" x="8.5" y="-40" width="3" height="3" style="--du: 3.0s; --dl: -2.0s; --a: -4px; --b: 6px; --c: 9px; --h: 0.65" fill="#ffc27e" />
   </g>
 </g>

@@ -73,6 +73,8 @@ try {
     return animations.length;
   });
   if (seeked === 0) throw new Error("No animations found to seek; the OG frame would not be the recording state.");
+  // The site's pause control sits over the frame's corner; it is page chrome, not part of the picture.
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".workflow-toggle").forEach((el) => { el.style.visibility = "hidden"; }));
   const scene = await page.$(".scene-frame");
   if (!scene) throw new Error("hero scene not found");
   const box = await scene.boundingBox();

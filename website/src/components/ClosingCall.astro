@@ -1,15 +1,17 @@
 ---
 /**
  * The page's last word: what it costs and where to get it. Behind it, the walkthrough's night ends: its low-poly
- * range, the campfire small at the foot, and the editor's timeline as the ground. When the block comes into view the
- * playhead walks the timeline left to right and the sun rises a little behind the range (the maintainer's choice,
+ * range and the editor's timeline as the ground. When the block comes into view the
+ * timeline lights from 0:00 to 0:08 and the sun rises a little behind the range (the maintainer's choice,
  * 2026-12-04). It links to /download rather than to a file, so the platform is chosen there.
  */
 ---
 
 <section class="closing container" aria-labelledby="closing-title" data-reveal data-dawn-scene>
   <div class="closing-bg" aria-hidden="true">
+    <div class="stars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="dawn-sky"></div>
+    <div class="halo"></div>
     <svg class="sun" viewBox="-30 -30 60 60">
       <polygon points="0,-30 26,-15 26,15 0,30 -26,15 -26,-15" fill="#ffcf8f" />
       <polygon points="0,-30 26,-15 0,0" fill="#f7b46e" />
@@ -57,16 +59,10 @@
         <polygon class="n-c" points="960,150 760,178 870,205" fill="#141924" />
       </g>
     </svg>
-    <svg class="fire" viewBox="0 0 120 80">
-      <polygon points="18,72 102,62 104,68 20,78" fill="#3a2a22" />
-      <polygon points="16,62 100,74 98,79 14,68" fill="#2c1f1a" />
-      <polygon points="60,6 78,62 42,62" fill="#ff8a3d" />
-      <polygon points="60,6 78,62 60,62" fill="#e8622a" />
-      <polygon points="60,30 70,62 50,62" fill="#ffd27a" />
-    </svg>
-    <div class="embers"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="timeline">
-      <span class="playhead"></span>
+      <span class="ticks"></span>
+      <span class="ticks played"></span>
+      <span class="sweep"></span>
       <div class="ruler"><span>0:00</span><span>0:01</span><span>0:02</span><span>0:03</span><span>0:04</span><span>0:05</span><span>0:06</span><span>0:07</span><span>0:08</span></div>
     </div>
   </div>
@@ -79,7 +75,7 @@
 
 <script>
   // The dawn plays once, when most of the block is on screen. One number, --progress, runs from 0 to 1 and drives the sun,
-  // every light and the playhead, so they cannot drift apart. Without scripting, with reduced motion, or where a custom
+  // every light and the timeline, so they cannot drift apart. Without scripting, with reduced motion, or where a custom
   // property cannot be animated, the scene simply shows its end (--progress stays 1).
   const scene = document.querySelector<HTMLElement>("[data-dawn-scene]");
   let animatable = false;
@@ -118,26 +114,20 @@
       observer.disconnect();
       measureCross();
       requestAnimationFrame(() => { scene.dataset.dawn = "go"; });
-      // When the dawn's clock ends the sparks fade out, and once faded come back as the still embers.
+      // When the dawn's clock ends the scene stays alive: the sun's light breathes, stars twinkle.
       const bg = scene.querySelector<HTMLElement>(".closing-bg");
-      const embers = scene.querySelector<HTMLElement>(".embers");
       bg?.addEventListener("animationend", (event) => {
-        if (event.target !== bg || event.animationName !== "dawn-clock") return;
-        scene.dataset.sparks = "settle";
-        embers?.addEventListener("transitionend", () => { scene.dataset.sparks = "still"; }, { once: true });
-      });
-      // A clock cancelled rather than finished (reduced motion turned on mid-dawn) ends the sparks at once.
-      bg?.addEventListener("animationcancel", (event) => {
-        if (event.target === bg && event.animationName === "dawn-clock") scene.dataset.sparks = "still";
+        if (event.target === bg && event.animationName === "dawn-clock") scene.dataset.idle = "";
       });
     }, { threshold: Array.from({ length: 101 }, (_, i) => i / 100) });
     observer.observe(scene);
-    // Reduced motion turned on later: the dawn is not played (or stops) and the scene shows its finished, still frame.
-    reduced.addEventListener("change", () => {
-      if (!reduced.matches) return;
-      observer.disconnect();
-      scene.dataset.sparks = "still";
-    });
+    // The scene's ongoing motion pauses while it is off screen.
+    new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry.isIntersecting) delete scene.dataset.offscreen; else scene.dataset.offscreen = "";
+    }).observe(scene);
+    // Reduced motion turned on later: the dawn is not played (or stops), and the CSS shows the finished, still frame.
+    reduced.addEventListener("change", () => { if (reduced.matches) observer.disconnect(); });
   }
 </script>
 
@@ -182,9 +172,14 @@
     --sun: calc(var(--p) * (2 - var(--p)));
     --cross: 0.35;
     /* The sky brightens with the sun itself: it starts as the sun starts and eases off as the sun slows. */
-    --sky: var(--sun);
+    /* The sky brightens with the sun and keeps brightening to the end, as the sun climbs. */
+    --sky: calc(0.55 * var(--sun) + 0.45 * var(--p));
+    /* After the light lands on the mountains it keeps growing with the sun, to full at the end. */
+    --climb: clamp(0, (var(--p) - var(--cross)) / (1 - var(--cross)), 1);
     /* How far the sky's light reaches: it keeps spreading outward to the very end of the run, after the sun has slowed. */
     --spread: calc(var(--p) * (1.6 - 0.6 * var(--p)));
+    /* Time on the ruler: steady, then slowing into 0:08 (half its starting speed at the end). */
+    --head: calc(var(--p) * (1.5 - 0.5 * var(--p)));
     /* The light on the mountains: a slow first 12% as the sun's tip clears the ridge, a decisive 76% over about half a
        second, then a gentle settle (designed with GPT Sol, 2026-12-04). */
     --m1: clamp(0, (var(--p) - var(--cross)) / 0.0533, 1);
@@ -204,7 +199,6 @@
     -webkit-mask-image: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.12) 8%, rgba(0, 0, 0, 0.38) 18%, rgba(0, 0, 0, 0.7) 28%, #000 40%);
     mask-image: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.12) 8%, rgba(0, 0, 0, 0.38) 18%, rgba(0, 0, 0, 0.7) 28%, #000 40%);
     background:
-      radial-gradient(90px 60px at 50% calc(100% - 44px), rgba(255, 140, 60, 0.16), transparent 100%),
       linear-gradient(180deg, transparent, rgba(40, 46, 72, 0.16) 60%, rgba(40, 46, 72, 0.24));
   }
   /* The dawn sky: one light centred on the sun, brightest at its centre and dimming outward to the night on a long, smooth
@@ -218,13 +212,46 @@
     opacity: var(--sky);
     background: radial-gradient(ellipse calc(45% + 95% * var(--spread)) calc(40% + 85% * var(--spread)) at 73.6% var(--sun-y), rgba(255, 196, 132, 0.5), rgba(255, 184, 120, 0.36) 5%, rgba(250, 168, 110, 0.24) 12%, rgba(238, 152, 104, 0.15) 21%, rgba(220, 138, 104, 0.09) 32%, rgba(196, 126, 108, 0.05) 45%, rgba(170, 116, 112, 0.025) 60%, rgba(150, 110, 116, 0.01) 78%, transparent);
   }
+  /* After the dawn the sun's light breathes: a soft light centred on the sun brightens and dims over eight seconds. */
+  .halo {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(ellipse 34% 30% at 73.6% var(--sun-y), rgba(255, 196, 132, 0.16), rgba(255, 180, 120, 0.06) 40%, transparent 75%);
+    transition: opacity 2.5s ease;
+  }
+  .halo { --sun-y: calc(100% - var(--sun-bottom) - var(--sun-h) / 2); }
+  .closing[data-idle] .halo { opacity: 0.5; animation: breathe 8s ease-in-out 2.5s infinite alternate; }
+  @keyframes breathe { from { opacity: 0.5; } to { opacity: 1; } }
+  /* A few faint stars in the upper sky, away from the sun, twinkling slowly; they pale as the dawn comes. */
+  .stars { position: absolute; inset: 0; opacity: calc(1 - 0.45 * var(--sky)); }
+  .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #e9ecf5; opacity: var(--o); }
+  /* They twinkle only once the scene plays (still without scripting), and like everything that keeps moving here they
+     pause while the section is off screen. */
+  .closing[data-dawn] .stars i { animation: twinkle var(--t) ease-in-out var(--w) infinite alternate; }
+  .closing[data-offscreen] .stars i, .closing[data-offscreen] .halo { animation-play-state: paused; }
+  @keyframes twinkle { from { opacity: var(--o); } to { opacity: calc(var(--o) * 0.25); } }
+  .stars i:nth-child(1) { left: 6%; top: 50%; --o: 0.77; --t: 3.2s; --w: -1.1s; }
+  .stars i:nth-child(2) { left: 12%; top: 64%; --o: 0.51; --t: 4.6s; --w: -2.3s; }
+  .stars i:nth-child(3) { left: 18%; top: 56%; --o: 0.85; --t: 3.8s; --w: -0.4s; }
+  .stars i:nth-child(4) { left: 24%; top: 72%; --o: 0.42; --t: 5.2s; --w: -3.0s; }
+  .stars i:nth-child(5) { left: 29%; top: 48%; --o: 0.59; --t: 4.1s; --w: -1.9s; }
+  .stars i:nth-child(6) { left: 34%; top: 67%; --o: 0.68; --t: 3.5s; --w: -2.7s; }
+  .stars i:nth-child(7) { left: 40%; top: 54%; --o: 0.51; --t: 4.9s; --w: -0.8s; }
+  .stars i:nth-child(8) { left: 46%; top: 74%; --o: 0.37; --t: 5.6s; --w: -4.1s; }
+  .stars i:nth-child(9) { left: 53%; top: 58%; --o: 0.59; --t: 3.9s; --w: -2.2s; }
+  .stars i:nth-child(10) { left: 59%; top: 70%; --o: 0.42; --t: 4.4s; --w: -1.5s; }
+  .stars i:nth-child(11) { left: 88%; top: 52%; --o: 0.51; --t: 4.7s; --w: -3.3s; }
+  .stars i:nth-child(12) { left: 93%; top: 66%; --o: 0.68; --t: 3.6s; --w: -0.6s; }
+  .stars i:nth-child(13) { left: 82%; top: 60%; --o: 0.37; --t: 5.1s; --w: -2.8s; }
+  .stars i:nth-child(14) { left: 97%; top: 74%; --o: 0.51; --t: 4.2s; --w: -1.2s; }
   .sun {
     position: absolute;
     left: 73.6%;
     bottom: var(--sun-bottom);
     width: var(--sun-h);
     height: auto;
-    /* Faceted like the walkthrough's moon (the maintainer's request, 2026-12-04), in the fire's warm tones; the only
+    /* Faceted (the maintainer's request, 2026-12-04), in the fire's warm tones; the only
        compact bright thing in the sky. */
     filter: drop-shadow(0 0 6px rgba(255, 180, 100, 0.35));
     transform: translate(-50%, calc((1 - var(--sun)) * 115%));
@@ -237,7 +264,8 @@
     --f2x: clamp(0, (var(--p) - var(--c) - 0.0533) / 0.0733, 1);
     --f2: calc(var(--f2x) * var(--f2x) * (3 - 2 * var(--f2x)));
     --f3: clamp(0, (var(--p) - var(--c) - 0.1267) / 0.08, 1);
-    opacity: calc((0.12 * var(--f1) + 0.76 * var(--f2) + 0.12 * var(--f3)) * var(--k, 1));
+    /* The landing brings it to 60%; the rest comes as the sun climbs. */
+    opacity: calc(((0.12 * var(--f1) + 0.76 * var(--f2) + 0.12 * var(--f3)) * 0.6 + 0.4 * var(--climb)) * var(--k, 1));
   }
   .range .f-a { --k: 0.78; --d: 0.01; }
   .range .f-b { --k: 0.68; --d: 0.014; }
@@ -247,46 +275,13 @@
   .range .n-b { --k: 0.8; --d: 0.01; }
   .range .n-c { --k: 0.6; --d: 0.012; }
   /* The rim appears where the sun's tip meets the ridge, then runs out along it with the decisive part of the light. */
-  .range .rim { fill: none; stroke: url(#rim-fade); stroke-width: 0.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: clamp(0, (var(--p) - var(--cross)) / 0.03, 1); }
+  .range .rim { fill: none; stroke: url(#rim-fade); stroke-width: 0.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: calc(clamp(0, (var(--p) - var(--cross)) / 0.03, 1) * (0.55 + 0.45 * var(--climb))); }
   .range .reach { transform-box: fill-box; transform-origin: center; transform: scaleX(calc(0.05 + 0.1 * var(--m1) + 0.85 * var(--m2))); }
   .range { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 42%; }
   .range .far { fill: #15182a; }
   .range .lit { fill: #1b1f34; }
   .range .near { fill: #0f1119; }
-  .fire { position: absolute; left: 50%; bottom: calc(4% + 22px); width: 64px; transform: translateX(-50%); filter: drop-shadow(0 0 14px rgba(255, 130, 50, 0.55)); }
-  /* Sparks: fine, each on its own short, wandering path, dying out a little above the fire. */
-  .embers { --rise: 95px; position: absolute; left: 50%; bottom: calc(10% + 22px); width: 120px; height: 40%; transform: translateX(-50%); }
-  .embers i { position: absolute; bottom: 0; width: var(--s); height: var(--s); background: #ffc27e; box-shadow: 0 0 4px #ff8a3d; opacity: 0; }
-  /* Still by default (no scripting, reduced motion, before and after the dawn): a few embers hang above the fire. */
-  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i { opacity: 0.5; }
-  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(n + 7) { display: none; }
-  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(odd) { bottom: 30%; }
-  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(3n) { bottom: 55%; }
-  /* They fly only while the dawn plays, already in flight when it starts (each on its own duration, started --dl ago), then
-     fade out with its end and come back still: nothing moves after it. */
-  .closing[data-dawn="go"]:not([data-sparks="still"]) .embers i { animation: ember var(--du) linear var(--dl) infinite; }
-  .embers { transition: opacity 1.1s ease; }
-  .closing[data-sparks="settle"] .embers { opacity: 0; }
-  .embers i:nth-child(1) { left: 48%; --s: 2px; --h: 0.9; --a: 6px; --b: -4px; --c: 8px; --dl: -0.4s; --du: 6s; }
-  .embers i:nth-child(2) { left: 55%; --s: 1.5px; --h: 0.6; --a: -5px; --b: 4px; --c: -2px; --dl: -1.0s; --du: 7s; }
-  .embers i:nth-child(3) { left: 42%; --s: 2px; --h: 0.75; --a: 3px; --b: 9px; --c: 4px; --dl: -1.7s; --du: 5.5s; }
-  .embers i:nth-child(4) { left: 60%; --s: 1.5px; --h: 1; --a: -7px; --b: -2px; --c: -9px; --dl: -2.4s; --du: 8s; }
-  .embers i:nth-child(5) { left: 51%; --s: 2.5px; --h: 0.55; --a: 5px; --b: -3px; --c: 2px; --dl: -3.1s; --du: 6.2s; }
-  .embers i:nth-child(6) { left: 38%; --s: 1.5px; --h: 0.8; --a: -3px; --b: -8px; --c: -4px; --dl: -3.7s; --du: 7.5s; }
-  .embers i:nth-child(7) { left: 63%; --s: 2px; --h: 0.65; --a: 8px; --b: 3px; --c: 10px; --dl: -4.3s; --du: 5.8s; }
-  .embers i:nth-child(8) { left: 46%; --s: 1.5px; --h: 0.95; --a: -6px; --b: 2px; --c: -5px; --dl: -4.9s; --du: 6.5s; }
-  .embers i:nth-child(9) { left: 57%; --s: 2px; --h: 0.7; --a: 2px; --b: -6px; --c: 3px; --dl: -5.5s; --du: 7s; }
-  .embers i:nth-child(10) { left: 44%; --s: 1.5px; --h: 0.85; --a: -2px; --b: 6px; --c: -7px; --dl: -6.0s; --du: 8.5s; }
-  .embers i:nth-child(11) { left: 53%; --s: 1.5px; --h: 0.6; --a: 6px; --b: -5px; --c: 1px; --dl: -2.2s; --du: 9s; }
-  .embers i:nth-child(12) { left: 40%; --s: 2px; --h: 0.75; --a: -4px; --b: 3px; --c: 6px; --dl: -4.5s; --du: 7.2s; }
-  @keyframes ember {
-    0% { transform: translate(0, 0); opacity: 0; }
-    8% { opacity: 0.95; }
-    35% { transform: translate(var(--a), calc(var(--rise) * var(--h) * -0.35)); }
-    65% { transform: translate(var(--b), calc(var(--rise) * var(--h) * -0.7)); opacity: 0.6; }
-    100% { transform: translate(var(--c), calc(var(--rise) * var(--h) * -1)); opacity: 0; }
-  }
-  /* The ground is the editor's timeline: its ticks and seconds, with a playhead marked by a small triangle on its edge. */
+  /* The ground is the editor's timeline: its ticks and seconds, lit as time passes. */
   .timeline {
     position: absolute;
     left: 0;
@@ -294,35 +289,61 @@
     bottom: 0;
     height: 30px;
     border-top: 1px solid rgba(245, 245, 244, 0.1);
-    background: repeating-linear-gradient(90deg, rgba(245, 245, 244, 0.16) 0 1px, transparent 1px 12px) top / 100% 5px no-repeat, #0b0c12;
+    background: #0b0c12;
   }
+  /* Ticks only from 0:00 to 0:08: a taller one each second, three between (one more pixel so 0:08's own tick shows). */
+  .ticks {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: calc(min(1100px, 100% - 64px) + 1px);
+    height: 5px;
+    transform: translateX(-50%);
+    background:
+      linear-gradient(90deg, rgba(245, 245, 244, 0.22) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 8) 5px repeat-x,
+      linear-gradient(90deg, rgba(245, 245, 244, 0.12) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 32) 3px repeat-x;
+  }
+  /* Time passing, without a marker: the ticks light from 0:00 toward 0:08 as the clock runs, and each second's label
+     brightens as the light reaches it (the maintainer's choice, 2026-12-04: no playhead). */
+  .ticks.played {
+    background:
+      linear-gradient(90deg, rgba(255, 214, 170, 0.75) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 8) 5px repeat-x,
+      linear-gradient(90deg, rgba(255, 214, 170, 0.45) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 32) 3px repeat-x;
+    /* A feathered edge, so each tick warms gradually as the light slides over it instead of switching on. */
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px), transparent calc(var(--head) * 100% + 8px));
+    mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px), transparent calc(var(--head) * 100% + 8px));
+  }
+  /* The light sliding along the ruler's edge: a thin warm line from 0:00 that grows smoothly. */
+  .sweep {
+    position: absolute;
+    left: calc(50% - min(1100px, 100% - 64px) / 2);
+    top: -1px;
+    width: calc(min(1100px, 100% - 64px) * var(--head));
+    height: 1px;
+    background: linear-gradient(90deg, rgba(255, 214, 170, 0.3), rgba(255, 214, 170, 0.5) 40%);
+  }
+  /* Brighter toward its leading end while the light travels; once it stops at 0:08 the whole line settles to one tone. */
+  .sweep::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 55%, rgba(255, 226, 190, 0.95));
+    opacity: calc(1 - clamp(0, (var(--head) - 0.96) / 0.04, 1));
+  }
+  /* Each label lights as the light arrives at its mark, over the last fifth of a second before it. */
+  .ruler span { --lit: clamp(0, (var(--head) * 8 - var(--i)) * 5 + 1, 1); opacity: calc(0.55 + 0.45 * var(--lit)); color: color-mix(in srgb, var(--fg-dim), #ffe2c0 calc(var(--lit) * 45%)); }
   /* Each second's label centred on its own mark, 0:00 at the ruler's start and 0:08 at its end. */
   .ruler { position: absolute; left: 50%; top: 9px; width: min(1100px, calc(100% - 64px)); height: 10px; transform: translateX(-50%); font: 500 10px/1 var(--font-mono); color: var(--fg-dim); opacity: 0.7; }
   .ruler span { position: absolute; top: 0; transform: translateX(-50%); }
-  .ruler span:nth-child(1) { left: 0.0%; }
-  .ruler span:nth-child(2) { left: 12.5%; }
-  .ruler span:nth-child(3) { left: 25.0%; }
-  .ruler span:nth-child(4) { left: 37.5%; }
-  .ruler span:nth-child(5) { left: 50.0%; }
-  .ruler span:nth-child(6) { left: 62.5%; }
-  .ruler span:nth-child(7) { left: 75.0%; }
-  .ruler span:nth-child(8) { left: 87.5%; }
-  .ruler span:nth-child(9) { left: 100.0%; }
-  .playhead {
-    position: absolute;
-    z-index: 1;
-    left: 0;
-    /* Only the marker: a small triangle on the ruler's edge, above the labels, so it never covers one (the maintainer's
-       choice, 2026-12-04: no line above it). */
-    bottom: 33px;
-    width: 0;
-    height: 0;
-    opacity: 0.85;
-    /* From 0:00 to 0:08, the ruler's whole width. */
-    --ruler: min(1100px, 100vw - 64px);
-    transform: translateX(calc((100vw - var(--ruler)) / 2 + var(--ruler) * var(--p)));
-  }
-  .playhead::after { content: ""; position: absolute; left: -4px; bottom: -6px; border: 4px solid transparent; border-top: 5px solid var(--rec); border-bottom: 0; }
+  .ruler span:nth-child(1) { left: 0.0%; --i: 0; }
+  .ruler span:nth-child(2) { left: 12.5%; --i: 1; }
+  .ruler span:nth-child(3) { left: 25.0%; --i: 2; }
+  .ruler span:nth-child(4) { left: 37.5%; --i: 3; }
+  .ruler span:nth-child(5) { left: 50.0%; --i: 4; }
+  .ruler span:nth-child(6) { left: 62.5%; --i: 5; }
+  .ruler span:nth-child(7) { left: 75.0%; --i: 6; }
+  .ruler span:nth-child(8) { left: 87.5%; --i: 7; }
+  .ruler span:nth-child(9) { left: 100.0%; --i: 8; }
   /* Before the dawn plays the clock waits at 0 (night); then it runs once, linearly: the curves above give it its shape. */
   .closing[data-dawn="wait"] .closing-bg { --progress: 0; }
   .closing[data-dawn="go"] .closing-bg { animation: dawn-clock var(--run) linear both; }
@@ -334,10 +355,9 @@
     .closing { padding-bottom: calc(var(--section-y) * 3); }
     .range { height: 32%; }
     .closing-bg { --sun-bottom: 14%; }
-    .embers { --rise: 65px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .closing-bg { animation: none !important; --progress: 1 !important; }
-    .embers i { animation: none !important; }
+    :is(.stars i, .halo) { animation: none !important; }
   }
 </style>
