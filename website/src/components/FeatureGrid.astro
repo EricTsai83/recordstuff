@@ -1,12 +1,11 @@
 ---
-/** Four verified behaviours, one line each, above the capture specs in SpecsBand; the click story is in HowItWorks. */
+/** Three verified behaviours, one line each, in SpecsBand ("What you get"); trimming has its own section (CutDemo). */
 import { features } from "../content/site";
 
 /** Chinese in the English copy ("English and 繁體中文") is marked as such, so a screen reader speaks it in a Chinese voice. */
 const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 /** One line icon per feature, drawn like the specs band's icons below them (24-unit grid, 1.6 stroke). */
 const icons = [
-  `<circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4 20 17M8.2 15.6 20 7"/>`,
   `<path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9.5A1.5 1.5 0 0 0 19.5 8h-7.2L10 5.5H4.5A1.5 1.5 0 0 0 3 7v.5Z"/>`,
   `<path d="M12 3.5 19 6v5.5c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.5 10"/>`,
   `<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"/>`,
@@ -27,7 +26,7 @@ const icons = [
   .features {
     list-style: none;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     column-gap: 2rem;
   }
   .feature {
@@ -49,18 +48,12 @@ const icons = [
     color: var(--fg-muted);
     font-size: 0.92rem;
   }
-  @media (max-width: 900px) {
-    .features {
-      grid-template-columns: 1fr 1fr;
-      row-gap: 2rem;
-    }
-  }
-  @media (max-width: 520px) {
+  /* Three columns hold down to a small tablet; below that, one per row with the icon beside the title. */
+  @media (max-width: 640px) {
     .features {
       grid-template-columns: 1fr;
       row-gap: 1.25rem;
     }
-    /* On a phone the icon sits beside the title, so four features take four short rows. */
     .feature {
       display: grid;
       grid-template-columns: 1.6rem minmax(0, 1fr);
