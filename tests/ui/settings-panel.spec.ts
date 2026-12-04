@@ -1653,7 +1653,7 @@ test("S155 in a short window the Source picker's menu lies inside it, its search
   // Before, the menu kept its 32rem whatever room it had: opened above its button, it was cut off at the window's top.
   // The screens over the windows (issue #53) take their room too: a window tall enough holds them all with the grid
   // scrolling; a shorter one scrolls the whole menu, as the other pickers' menus do.
-  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 900); });
+  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 960); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
     h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false,

@@ -1596,7 +1596,7 @@
      menu scrolls as the others do. */
   /* The Source menu holds the screens, the windows and their switches (issue #53): it may take more of a tall window. */
   .studio-picker-menu.studio-window-menu {
-    max-height: min(85vh, 44rem, var(--available-height, 100vh));
+    max-height: min(85vh, 48rem, var(--available-height, 100vh));
   }
   .studio-window-menu > *,
   .studio-window-menu > .source-picker > *,
@@ -2118,11 +2118,13 @@
     gap: --spacing(2);
     min-width: 0;
   }
+  /* Search again wraps under the heading rather than past the card in a narrow, zoomed window (U067-2). */
   .source-windows-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: --spacing(2);
+    gap: 0 --spacing(2);
     min-height: --spacing(7);
   }
   .source-windows-label {
@@ -2132,7 +2134,7 @@
     color: var(--muted-foreground);
   }
   .source-windows-head > .studio-picker-action {
-    margin-inline: 0 --spacing(-2);
+    margin-inline: 0;
   }
   .source-next {
     margin: 0;
