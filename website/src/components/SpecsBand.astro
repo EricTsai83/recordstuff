@@ -39,7 +39,7 @@ const checks = ["Free and MIT licensed.", "Verified on macOS\u00a026, Apple\u00a
     gap: 2.5rem;
   }
   .section-title {
-    margin-bottom: -0.5rem;
+    margin-bottom: 0.75rem;
     font-size: clamp(1.6rem, 3vw, 2.2rem);
     line-height: 1.15;
   }
@@ -114,6 +114,7 @@ const checks = ["Free and MIT licensed.", "Verified on macOS\u00a026, Apple\u00a
      feature icons and titles above, and the value on the right. */
   @media (max-width: 520px) {
     .specs { gap: 1.6rem; padding-top: var(--section-y); }
+    .section-title { margin-bottom: 0.5rem; }
     .cells, .checks { grid-template-columns: 1fr; }
     .cells { row-gap: 0.7rem; }
     /* The checks share the features' and specs' icon slot, so all three groups have one left edge. */

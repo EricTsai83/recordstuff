@@ -112,17 +112,12 @@ const windows = release.windows;
   .platform-section {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.9rem;
   }
-  /* The download itself is the page's focus: one panel holding the button, its
-     file details, the help links and the fine print, set apart from the
-     verification and older-versions sections below. */
+  /* The download sits on the page itself, without a card: the button, its file details, the help links, then the fine
+     print under a hairline (the maintainer's choice, 2026-12-04). */
   .platform-section[data-only] {
-    gap: 1.25rem;
-    padding: 1.75rem 1.75rem 1.6rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    background: radial-gradient(130% 140% at 0% 0%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012) 55%);
+    gap: 1.65rem;
   }
   .platform-section[data-only] .platform-fine {
     padding-top: 1.1rem;
@@ -142,7 +137,7 @@ const windows = release.windows;
   section:has(> .platform-header #older-title) .platform-header { border-bottom: 0; padding-bottom: 0; }
   /* Read as a pair with the Verify row above: the same small, quiet line under the heading. */
   /* Plain text, not a row: a smaller heading and no closing rule, so only the real disclosure above looks clickable. */
-  section:has(> .platform-header #older-title) { gap: 0.3rem; padding-bottom: 0; }
+  section:has(> .platform-header #older-title) { gap: 0.6rem; padding-bottom: 0; }
   section:has(> .platform-header #older-title) > p { font-size: 0.85rem; color: var(--fg-dim); }
   section:has(> .platform-header #older-title) .platform-name { font-size: 1.05rem; }
   .platform-name {
@@ -189,14 +184,12 @@ const windows = release.windows;
   }
   @media (max-width: 640px) {
     .platforms { gap: 2.75rem; }
-    .platform-section { gap: 1.25rem; }
-    .platform-section[data-only] { padding: 1.25rem 1.1rem 1.2rem; border-radius: 16px; }
+    .platform-section { gap: 1.6rem; }
   }
   @media (max-width: 760px) {
     .download-action .btn { width: 100%; }
   }
   @media (max-width: 360px) {
-    .platform-section[data-only] { padding-inline: 0.9rem; }
     .download-action .btn { padding-inline: 0.8rem; gap: 0.5rem; font-size: 0.9rem; }
   }
 </style>
