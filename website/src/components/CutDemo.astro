@@ -3,7 +3,7 @@
  * "Cut what you don't need": how trimming works, drawn rather than recorded (the maintainer's choice, 2026-12-05, after the
  * hero's recorded Trim chapter was removed to keep the home page small). Eight frames of the walkthrough's own scene stand
  * for a recording; two seconds are selected and removed, the timeline closes up, and an edited copy appears beside the
- * untouched original. It plays once when it comes into view and rests on the result; the markup and CSS alone show that
+ * untouched original. It plays once when its timeline comes into view and rests on the result; the markup and CSS alone show that
  * result, so without scripting or with reduced motion nothing moves.
  *
  * Every moving part moves by transform, opacity or clip only, on its own layer, so the frames are drawn once and never
@@ -107,12 +107,17 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     let ticket = 0;
     const live = (): boolean => ticket === run;
     const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-    // Animations settle quietly when cancelled; the caller checks live() after each await instead.
-    const move = (element: Element, frames: Keyframe[], duration: number, easing = ease): Promise<void> =>
-      element.animate(frames, { duration, easing, fill: "both" }).finished.then(() => {}, () => {});
+    // The demonstration's own animations, so a reset cancels only these and never the page's transitions (the section's
+    // reveal, Replay's fade). They settle quietly when cancelled; the caller checks live() after each await instead.
+    const mine = new Set<Animation>();
+    const move = (element: Element, frames: Keyframe[], duration: number, easing = ease): Promise<void> => {
+      const animation = element.animate(frames, { duration, easing, fill: "both" });
+      mine.add(animation);
+      return animation.finished.then(() => {}, () => {});
+    };
     const each = (elements: Element[], frames: Keyframe[], duration: number, easing = ease): Promise<unknown> =>
       Promise.all(elements.map((element) => move(element, frames, duration, easing)));
-    const settle = (): void => { root.getAnimations({ subtree: true }).forEach((animation) => animation.cancel()); };
+    const settle = (): void => { mine.forEach((animation) => animation.cancel()); mine.clear(); };
     const step = (n: number): void => { root.dataset.step = String(n); };
     const gone = $$('[data-part="gone"]');
     const goneFrames = gone.filter((element) => !element.classList.contains("cut-sec"));
@@ -186,15 +191,17 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       replay.removeAttribute("aria-disabled");
     };
     replay.addEventListener("click", () => { if (!replay.hasAttribute("aria-disabled")) void play(); });
-    // Fine thresholds, so a demonstration taller than a short window still reports the moment it fills 60% of it.
+    // It starts once the timeline itself is mostly on screen, from whichever direction the visitor scrolls, so the one
+    // play is never spent with the strip out of view: 80% of the timeline, or, in a window too low for that, a timeline
+    // filling 80% of the window. Fine thresholds report either moment.
     const observer = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
-      const fills = entry.rootBounds ? entry.intersectionRect.height >= 0.6 * entry.rootBounds.height : false;
-      if (!entry.isIntersecting || (entry.intersectionRatio < 0.6 && !fills)) return;
+      const fills = entry.rootBounds ? entry.intersectionRect.height >= 0.8 * entry.rootBounds.height : false;
+      if (!entry.isIntersecting || (entry.intersectionRatio < 0.8 && !fills)) return;
       observer.disconnect();
       void play();
     }, { threshold: Array.from({ length: 41 }, (_, i) => i / 40) });
-    observer.observe($(".cut-demo"));
+    observer.observe($(".cut-track"));
     // Reduced motion turned on later: settle on the result for good, keeping keyboard focus in the section.
     reduced.addEventListener("change", () => {
       if (!reduced.matches) return;
