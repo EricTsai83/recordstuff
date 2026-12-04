@@ -105,7 +105,8 @@
     const s = Math.min(1, Math.max(0, 1 - (saddle - rest.top) / (1.15 * rest.height)));
     bg.style.setProperty("--cross", (1 - Math.sqrt(1 - s)).toFixed(4));
   };
-  if (scene && animatable && !matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (scene && animatable && !reduced.matches && "IntersectionObserver" in window) {
     addEventListener("resize", () => { if (scene.dataset.dawn === "wait") measureCross(); });
     scene.dataset.dawn = "wait";
     // Starts once 60% of the block is on screen, or, when the block is taller than that allows (large text, zoom), once it
@@ -125,8 +126,18 @@
         scene.dataset.sparks = "settle";
         embers?.addEventListener("transitionend", () => { scene.dataset.sparks = "still"; }, { once: true });
       });
+      // A clock cancelled rather than finished (reduced motion turned on mid-dawn) ends the sparks at once.
+      bg?.addEventListener("animationcancel", (event) => {
+        if (event.target === bg && event.animationName === "dawn-clock") scene.dataset.sparks = "still";
+      });
     }, { threshold: Array.from({ length: 101 }, (_, i) => i / 100) });
     observer.observe(scene);
+    // Reduced motion turned on later: the dawn is not played (or stops) and the scene shows its finished, still frame.
+    reduced.addEventListener("change", () => {
+      if (!reduced.matches) return;
+      observer.disconnect();
+      scene.dataset.sparks = "still";
+    });
   }
 </script>
 
@@ -327,5 +338,6 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .closing-bg { animation: none !important; --progress: 1 !important; }
+    .embers i { animation: none !important; }
   }
 </style>
