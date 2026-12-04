@@ -26,7 +26,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
 
 <section class="cut container" aria-labelledby="cut-title" data-reveal data-cut="end">
   <div class="cut-copy">
-    <h2 id="cut-title" class="cut-title">Cut what you don’t need.</h2>
+    <h2 id="cut-title" class="cut-title" tabindex="-1">Cut what you don’t need.</h2>
     <p class="cut-lede">Trim a mistake out of any recording. The one you made stays exactly as it was.</p>
     <ol class="cut-steps">
       {steps.map((step, i) => <li data-step={i}><span class="mono">0{i + 1}</span>{step}</li>)}
@@ -38,7 +38,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       <span class="cut-meta">
         <span class="cut-len mono" aria-hidden="true"><span class="cut-len-word">Length </span><b><span class="was">0:08</span><span class="now">0:06</span></b></span>
         <!-- Always laid out, so its appearing never moves Length; shown once the demonstration has played. -->
-        <button class="cut-replay" type="button">
+        <button class="cut-replay" type="button" aria-label="Replay the cut animation">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.4v2.9h2.9" /></svg>
           Replay
         </button>
@@ -54,8 +54,11 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
         </div>
         <span class="cut-hatch" data-part="gone"></span>
         <span class="cut-sel"></span>
+        <span class="cut-sel-edge"></span>
         <div class="cut-ruler mono">
-          {frames.map((i) => <span class="cut-sec" data-part={part(i)}><span class:list={["was", odd(before(i))]}>{before(i)}</span><span class:list={["now", odd(after(i))]}>{after(i)}</span></span>)}
+          {frames.map((i) => <span class="cut-sec" data-part={part(i)}>{i < 2
+            ? <span class:list={[odd(before(i))]}>{before(i)}</span>
+            : <><span class:list={["was", odd(before(i))]}>{before(i)}</span><span class:list={["now", odd(after(i))]}>{after(i)}</span></>}</span>)}
           <span class="cut-end" data-part="shift"><span class="was">0:08</span><span class="now">0:06</span></span>
         </div>
       </div>
@@ -72,71 +75,110 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     </div>
   </div>
 </section>
+<!-- Before first paint: a visitor who will see it play starts on the uncut strip, never on the result snapping back. -->
+<script is:inline>
+  (() => {
+    const root = document.currentScript?.previousElementSibling;
+    if (root && !matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window && "animate" in root) root.setAttribute("data-cut", "start");
+  })();
+</script>
 
 <script>
-  // The markup rests on the result ("end"). With motion allowed, the block waits at the start until most of it is on
-  // screen, then plays once: select, Remove, lift the two seconds out, close up, the new copy. Replay plays it again.
+  // The markup rests on the result ("end"). With motion allowed, the block starts uncut (set before first paint above),
+  // waits until most of it is on screen, then plays once: select, Remove, lift the two seconds out while the rest closes
+  // up, the new copy. Each phase overlaps the next, so it reads as one movement rather than a series of stops.
   const root = document.querySelector<HTMLElement>("[data-cut]");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   if (root && !reduced.matches && "IntersectionObserver" in window && "animate" in root) {
     const $ = <T extends Element>(selector: string): T => root.querySelector<T>(selector)!;
     const $$ = (selector: string): Element[] => [...root.querySelectorAll(selector)];
     const replay = $<HTMLButtonElement>(".cut-replay");
+    const heading = $<HTMLElement>(".cut-title");
+    const picture = $<HTMLElement>(".cut-picture");
     const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
-    const inOut = "cubic-bezier(0.65, 0, 0.35, 1)";
+    const drag = "cubic-bezier(0.65, 0, 0.35, 1)";
+    const close = "cubic-bezier(0.3, 0.7, 0, 1)";
     let run = 0;
-    const wait = (ms: number, ticket: number): Promise<void> =>
-      new Promise((resolve, reject) => setTimeout(() => (ticket === run ? resolve() : reject(new Error("replaced"))), ms));
-    const move = (element: Element, frames: Keyframe[], duration: number, easing = ease, delay = 0): Promise<unknown> =>
-      element.animate(frames, { duration, easing, delay, fill: "both" }).finished;
-    const all = (elements: Element[], frames: Keyframe[], duration: number, easing = ease): Promise<unknown> =>
+    let ticket = 0;
+    const live = (): boolean => ticket === run;
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    // Animations settle quietly when cancelled; the caller checks live() after each await instead.
+    const move = (element: Element, frames: Keyframe[], duration: number, easing = ease): Promise<void> =>
+      element.animate(frames, { duration, easing, fill: "both" }).finished.then(() => {}, () => {});
+    const each = (elements: Element[], frames: Keyframe[], duration: number, easing = ease): Promise<unknown> =>
       Promise.all(elements.map((element) => move(element, frames, duration, easing)));
     const settle = (): void => { root.getAnimations({ subtree: true }).forEach((animation) => animation.cancel()); };
     const step = (n: number): void => { root.dataset.step = String(n); };
+    const gone = $$('[data-part="gone"]');
+    const goneFrames = gone.filter((element) => !element.classList.contains("cut-sec"));
+    const goneSeconds = gone.filter((element) => element.classList.contains("cut-sec"));
     const play = async (): Promise<void> => {
-      const ticket = ++run;
+      ticket = ++run;
+      // A replay fades the finished picture out and the uncut one in, rather than snapping back.
+      const replaying = root.dataset.cut === "end";
+      if (replaying) {
+        await move(picture, [{ opacity: 1 }, { opacity: 0 }], 160);
+        if (!live()) return;
+      }
       settle();
       root.dataset.cut = "start";
+      root.dataset.anim = "";
       delete root.dataset.step;
       // Replay stays where it is, so its keyboard focus survives a replay; it ignores presses while playing.
       replay.setAttribute("aria-disabled", "true");
-      try {
-        await wait(400, ticket);
-        step(0);
-        // The selection is drawn out from 0:02 to 0:04, as a drag would, without stretching its border or handles.
-        await move($(".cut-sel"), [{ opacity: 1, clipPath: "inset(-8px 100% -8px -8px)" }, { opacity: 1, clipPath: "inset(-8px -8px -8px -8px)" }], 850, inOut);
-        await wait(200, ticket);
-        step(1);
-        await move($(".cut-pill"), [{ opacity: 0, transform: "translate(-50%, 6px) scale(0.96)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)" }], 260);
-        await wait(380, ticket);
-        await move($(".cut-pill"), [{ opacity: 1, transform: "translate(-50%, 0) scale(1)" }, { opacity: 1, transform: "translate(-50%, 0) scale(0.93)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)" }], 200, "ease-out");
-        root.dataset.cut = "removing";
-        move($(".cut-pill"), [{ opacity: 1 }, { opacity: 0 }], 180);
-        move($(".cut-sel"), [{ opacity: 1, clipPath: "inset(-8px -8px -8px -8px)" }, { opacity: 0, clipPath: "inset(-8px -8px -8px -8px)" }], 260);
-        await move($(".cut-hatch"), [{ opacity: 0 }, { opacity: 1 }], 260);
-        await wait(160, ticket);
-        // The two seconds lift out together, then everything after them slides left by their width.
-        const gone = $$('[data-part="gone"]');
-        await all(gone.filter((element) => !element.classList.contains("cut-sec")), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px) scale(0.97)" }], 360);
-        root.dataset.cut = "closing";
-        all(gone.filter((element) => element.classList.contains("cut-sec")), [{ opacity: 1 }, { opacity: 0 }], 200);
-        move($(".cut-shade"), [{ transform: "scaleX(1)" }, { transform: "scaleX(0.75)" }], 640, inOut);
-        await all($$('[data-part="shift"]'), [{ transform: "translateX(0)" }, { transform: "translateX(-25cqw)" }], 640, inOut);
-        await wait(250, ticket);
-        step(2);
-        await move($(".cut-new"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 420);
-        await wait(900, ticket);
-      } catch {
-        return;
-      }
-      // Hand the result back to the stylesheet, which draws the same picture without any transform.
+      if (replaying) await move(picture, [{ opacity: 0 }, { opacity: 1 }], 220);
+      await wait(replaying ? 250 : 400);
+      if (!live()) return;
+      step(0);
+      // The selection is drawn out from 0:02 to 0:04 by its right edge, border and handle included, as a drag would.
+      await Promise.all([
+        move($(".cut-sel"), [{ opacity: 1, clipPath: "inset(-8px calc(100% - 2px) -8px -8px)" }, { opacity: 1, clipPath: "inset(-8px 0 -8px -8px)" }], 800, drag),
+        move($(".cut-sel-edge"), [{ opacity: 1, transform: "translateX(calc(-25cqw + 0.6rem + 2px))" }, { opacity: 1, transform: "translateX(0)" }], 800, drag),
+      ]);
+      await wait(160);
+      if (!live()) return;
+      step(1);
+      await move($(".cut-pill"), [{ opacity: 0, transform: "translate(-50%, 6px) scale(0.96)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)" }], 240);
+      await wait(260);
+      if (!live()) return;
+      await move($(".cut-pill"), [{ opacity: 1, transform: "translate(-50%, 0) scale(1)" }, { opacity: 1, transform: "translate(-50%, 0) scale(0.93)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)" }], 190, "ease-out");
+      if (!live()) return;
+      root.dataset.cut = "removing";
+      await Promise.all([
+        move($(".cut-pill"), [{ opacity: 1 }, { opacity: 0 }], 180),
+        each([$(".cut-sel"), $(".cut-sel-edge")], [{ opacity: 1 }, { opacity: 0 }], 220),
+        move($(".cut-hatch"), [{ opacity: 0 }, { opacity: 1 }], 240),
+      ]);
+      if (!live()) return;
+      // The two seconds lift out as one piece; the rest starts closing in before they are gone and eases into place.
+      const lifting = Promise.all([
+        each(goneFrames, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px) scale(0.97)" }], 360),
+        each(goneSeconds, [{ opacity: 1 }, { opacity: 0 }], 200),
+      ]);
+      await wait(240);
+      if (!live()) return;
+      root.dataset.cut = "closing";
+      const closing = Promise.all([
+        each($$('[data-part="shift"]'), [{ transform: "translateX(0)" }, { transform: "translateX(-25cqw)" }], 520, close),
+        move($(".cut-shade"), [{ transform: "scaleX(1)" }, { transform: "scaleX(0.75)" }], 520, close),
+      ]);
+      await wait(360);
+      if (!live()) return;
+      step(2);
+      const copy = move($(".cut-new"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 420);
+      await wait(160);
+      if (!live()) return;
+      // The gap has shut: the times change now, the old digits out before the new ones in.
+      root.dataset.cut = "closed";
+      await Promise.all([lifting, closing, copy, wait(320)]);
+      if (!live()) return;
+      // Hand the result back to the stylesheet, which draws the same picture with the same transforms.
       root.dataset.cut = "end";
       settle();
       delete root.dataset.step;
       root.dataset.replay = "";
       replay.removeAttribute("aria-disabled");
     };
-    root.dataset.cut = "start";
     replay.addEventListener("click", () => { if (!replay.hasAttribute("aria-disabled")) void play(); });
     const observer = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
@@ -146,7 +188,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       void play();
     }, { threshold: [0, 0.3, 0.6, 1] });
     observer.observe($(".cut-demo"));
-    // Reduced motion turned on later: settle on the result for good.
+    // Reduced motion turned on later: settle on the result for good, keeping keyboard focus in the section.
     reduced.addEventListener("change", () => {
       if (!reduced.matches) return;
       run++;
@@ -154,6 +196,8 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       root.dataset.cut = "end";
       settle();
       delete root.dataset.step;
+      delete root.dataset.anim;
+      if (document.activeElement === replay) heading.focus();
       delete root.dataset.replay;
     });
   }
@@ -222,6 +266,9 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   .cut-frame:first-child::after { border-left: 1px solid var(--border-strong); }
   .cut-frame:last-child, .cut-frame:last-child::after { border-radius: 0 0.7rem 0.7rem 0; }
   .cut-frame:last-child::after { border-right-color: var(--border-strong); }
+  /* The two removed frames and their hatching shrink about one point, their shared edge, so they lift out as one piece. */
+  .cut-frame:nth-child(3) { transform-origin: 100% 50%; }
+  .cut-frame:nth-child(4) { transform-origin: 0 50%; }
   /* The strip's shadow, a layer of its own that narrows with it. */
   .cut-shade { position: absolute; left: 0; top: var(--pill-room); width: 100cqw; height: var(--strip-h); border-radius: 0.7rem; box-shadow: 0 28px 56px -30px rgba(0, 0, 0, 0.9); transform-origin: 0 50%; }
   /* The removed seconds, hatched as the editor marks a removed range. */
@@ -235,22 +282,23 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     opacity: 0;
     pointer-events: none;
   }
-  .cut-sel {
+  /* The selection in two pieces: its body, revealed from the left, and its right edge with the handle, which travels
+     with the reveal, so the box is whole at every moment of the drag. */
+  .cut-sel, .cut-sel-edge {
     position: absolute;
-    left: 25cqw;
-    width: 25cqw;
     top: calc(var(--pill-room) - 4px);
     height: calc(var(--strip-h) + 8px);
     border: 2px solid var(--sel);
-    border-radius: 0.6rem;
     background: rgba(242, 207, 124, 0.07);
     box-shadow: 0 0 0 4px rgba(242, 207, 124, 0.1);
     opacity: 0;
     pointer-events: none;
   }
-  .cut-sel::before, .cut-sel::after { content: ""; position: absolute; top: 50%; width: 4px; height: 26px; margin-top: -13px; border-radius: 2px; background: var(--sel); }
+  .cut-sel { left: 25cqw; width: calc(25cqw - 0.6rem); border-right: 0; border-radius: 0.6rem 0 0 0.6rem; clip-path: inset(-8px 0 -8px -8px); }
+  .cut-sel-edge { left: calc(50cqw - 0.6rem); width: 0.6rem; border-left: 0; border-radius: 0 0.6rem 0.6rem 0; clip-path: inset(-8px -8px -8px 0); }
+  .cut-sel::before, .cut-sel-edge::after { content: ""; position: absolute; top: 50%; width: 4px; height: 26px; margin-top: -13px; border-radius: 2px; background: var(--sel); }
   .cut-sel::before { left: -3px; }
-  .cut-sel::after { right: -3px; }
+  .cut-sel-edge::after { right: -3px; }
   .cut-pill {
     position: absolute;
     top: 0;
@@ -277,16 +325,20 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   .cut-end { position: relative; width: 0; height: 1rem; border-left: 1px solid var(--border-strong); }
   .cut-end > span { left: auto; right: 5px; }
 
-  /* Moving parts get their own layers while the demonstration can play, so sliding them repaints nothing. */
-  .cut:not([data-cut="end"]) :is(.cut-frame, .cut-sec, .cut-end, .cut-shade, .cut-hatch, .cut-sel, .cut-pill, .cut-new) { will-change: transform, opacity; }
+  /* Moving parts get their own layers from the first play on, and keep them, so sliding repaints nothing and the end
+     hands over without redrawing. */
+  .cut[data-anim] :is([data-part], .cut-shade, .cut-hatch, .cut-sel, .cut-sel-edge, .cut-pill, .cut-new) { will-change: transform, opacity; }
 
-  /* Before and after the cut. The stylesheet draws the result ("end", also without scripting); while the script plays,
-     the removed seconds stay in place until it lifts them out, and the later labels fade to their new times as they slide. */
+  /* Before and after the cut. The stylesheet draws the result ("end", also without scripting) with the same opacity and
+     transforms the animation ends on, so handing over changes nothing on screen or in layout. While the script plays, the
+     removed seconds stay until it lifts them out, and the times change once the gap has shut: old digits out, then new in. */
   .cut .was { opacity: 0; }
-  .cut:is([data-cut="start"], [data-cut="removing"]) .was { opacity: 1; }
-  .cut:is([data-cut="start"], [data-cut="removing"]) .now { opacity: 0; }
-  .cut:is([data-cut="closing"]) :is(.was, .now) { transition: opacity 0.45s ease; }
-  .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) :is(.cut-frame, .cut-sec)[data-part="gone"] { display: none; }
+  .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .was { opacity: 1; }
+  .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .now { opacity: 0; }
+  .cut:is([data-cut="closed"], [data-cut="end"]) .was { transition: opacity 0.12s ease-in; }
+  .cut:is([data-cut="closed"], [data-cut="end"]) .now { transition: opacity 0.2s ease-out 0.1s; }
+  .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) [data-part="gone"] { opacity: 0; }
+  .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) [data-part="shift"] { transform: translateX(-25cqw); }
   .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .cut-shade { transform: scaleX(0.75); }
   .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .cut-new { opacity: 0; }
 
@@ -339,12 +391,12 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     .cut-frame:first-child, .cut-frame:first-child::after { border-radius: 0.55rem 0 0 0.55rem; }
     .cut-frame:last-child, .cut-frame:last-child::after { border-radius: 0 0.55rem 0.55rem 0; }
     .cut-shade { border-radius: 0.55rem; }
-    .cut-sel::before, .cut-sel::after { height: 18px; margin-top: -9px; }
+    .cut-sel::before, .cut-sel-edge::after { height: 18px; margin-top: -9px; }
     .cut-files { grid-template-columns: 1fr; }
     .cut-len-word { display: none; }
     .cut .cut-ruler span.odd { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cut-steps li, .cut-replay, .cut :is(.was, .now) { transition: none; }
+    .cut-steps li, .cut-replay, .cut[data-cut] :is(.was, .now) { transition: none; }
   }
 </style>

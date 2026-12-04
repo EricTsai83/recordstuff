@@ -65,11 +65,17 @@ try {
     await p.waitForFunction(() => document.querySelector('[data-cut]').dataset.cut === 'end', { timeout: 15000 });
     assert(await p.$eval('[data-cut]', e => 'replay' in e.dataset), 'Replay did not appear after the demonstration');
     assert.equal(await p.$eval('.cut-replay', e => getComputedStyle(e).visibility), 'visible');
-    const widths = await p.$$eval('.cut-frame', frames => frames.map(f => f.getBoundingClientRect().width));
-    assert.deepEqual(widths.map(w => w < 1), [false, false, true, true, false, false, false, false]);
+    const shown = await p.$$eval('.cut-frame', frames => frames.map(f => getComputedStyle(f).opacity !== '0'));
+    assert.deepEqual(shown, [true, true, false, false, true, true, true, true]);
+    // The later frames sit right after the first two: the gap is closed.
+    const edges = await p.$$eval('.cut-frame', frames => frames.map(f => { const r = f.getBoundingClientRect(); return { left: r.left, right: r.right }; }));
+    assert(Math.abs(edges[4].left - edges[1].right) < 1, 'the gap between 0:01 and 0:04 did not close');
+    // Only Replay's own fade-in may still be running: the script's animations have handed over to the stylesheet.
+    assert.equal(await p.$eval('[data-cut]', e => e.getAnimations({ subtree: true }).filter(a => !(a instanceof CSSTransition)).length), 0, 'animations left running at the end');
     await (await p.$('.cut')).screenshot({ path: `${output}/cut-end.png` });
     await p.click('.cut-replay');
-    assert.equal(await p.$eval('[data-cut]', e => e.dataset.cut), 'start');
+    // Replay fades the result out, then starts from the uncut strip.
+    await p.waitForFunction(() => document.querySelector('[data-cut]').dataset.cut === 'start', { timeout: 2000 });
     await p.waitForFunction(() => document.querySelector('[data-cut]').dataset.cut === 'end', { timeout: 15000 });
     console.log('PASS: the cut demonstration plays once to its result, and Replay plays it again');
     for (const width of [320, 390]) {
