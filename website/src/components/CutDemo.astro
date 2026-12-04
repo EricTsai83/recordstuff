@@ -124,7 +124,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       // A replay fades the finished picture and its length out and the uncut ones in, rather than snapping back.
       const replaying = root.dataset.cut === "end";
       if (replaying) {
-        await each([picture, length], [{ opacity: 1 }, { opacity: 0 }], 160);
+        await each([picture, length], [{ opacity: 1 }, { opacity: 0 }], 160, "cubic-bezier(0.4, 0, 1, 1)");
         if (!live()) return;
       }
       settle();
@@ -186,13 +186,14 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       replay.removeAttribute("aria-disabled");
     };
     replay.addEventListener("click", () => { if (!replay.hasAttribute("aria-disabled")) void play(); });
+    // Fine thresholds, so a demonstration taller than a short window still reports the moment it fills 60% of it.
     const observer = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
       const fills = entry.rootBounds ? entry.intersectionRect.height >= 0.6 * entry.rootBounds.height : false;
       if (!entry.isIntersecting || (entry.intersectionRatio < 0.6 && !fills)) return;
       observer.disconnect();
       void play();
-    }, { threshold: [0, 0.3, 0.6, 1] });
+    }, { threshold: Array.from({ length: 41 }, (_, i) => i / 40) });
     observer.observe($(".cut-demo"));
     // Reduced motion turned on later: settle on the result for good, keeping keyboard focus in the section.
     reduced.addEventListener("change", () => {
@@ -203,6 +204,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       settle();
       delete root.dataset.step;
       delete root.dataset.anim;
+      replay.removeAttribute("aria-disabled");
       if (document.activeElement === replay) heading.focus({ preventScroll: true });
       delete root.dataset.replay;
     });
