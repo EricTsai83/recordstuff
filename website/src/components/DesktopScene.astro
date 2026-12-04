@@ -444,6 +444,18 @@ const savedFile = "2026-09-20 21-14-33.mp4";
     70.19%, 93.70% { opacity: 1; transform: translate(1176px, 66px); }
     95.19%, 100% { opacity: 0; transform: translate(1176px, 40px); }
   }
+  /* Sparks over the fire: each flares, drifts up on its own path and is gone a little past half its cycle. */
+  .ds :global(.ds-spark) {
+    opacity: 0;
+    animation: ds-spark var(--du) linear var(--dl) infinite;
+  }
+  @keyframes ds-spark {
+    0% { transform: translate(0, 0); opacity: 0; }
+    5% { opacity: 0.95; }
+    28% { transform: translate(var(--a), calc(-40px * var(--h))); opacity: 0.6; }
+    55% { transform: translate(var(--b), calc(-75px * var(--h))); opacity: 0; }
+    100% { transform: translate(var(--b), calc(-75px * var(--h))); opacity: 0; }
+  }
   @keyframes ds-flicker {
     from { transform: scale(1, 1); }
     to { transform: scale(0.94, 1.08); }
@@ -456,6 +468,7 @@ const savedFile = "2026-09-20 21-14-33.mp4";
   @media (prefers-reduced-motion: reduce) {
     .ds-camera,
     .ds :global(.ds-flame),
+    .ds :global(.ds-spark),
     .ds-rs,
     .ds-rs-ring,
     .ds-rs-title,

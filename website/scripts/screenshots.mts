@@ -63,6 +63,9 @@ try {
   await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
   await page.goto(`${ORIGIN}/`, { waitUntil: "networkidle0" });
   await page.evaluate(() => document.fonts.ready);
+  // Pause the walkthrough through its own control first: while it plays, its next frame resumes the animations seeked below.
+  await page.evaluate(() => document.querySelector<HTMLElement>("[data-workflow] .workflow-toggle")?.click());
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const seeked = await page.evaluate(() => {
     const animations = document.getAnimations();
     animations.forEach((animation) => {
@@ -73,6 +76,8 @@ try {
     return animations.length;
   });
   if (seeked === 0) throw new Error("No animations found to seek; the OG frame would not be the recording state.");
+  // The site's pause control sits over the frame's corner; it is page chrome, not part of the picture.
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".workflow-toggle").forEach((el) => { el.style.visibility = "hidden"; }));
   const scene = await page.$(".scene-frame");
   if (!scene) throw new Error("hero scene not found");
   const box = await scene.boundingBox();
