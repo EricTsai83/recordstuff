@@ -1,12 +1,14 @@
 ---
 import Section from "../Section.astro";
 import SpecsBand from "../SpecsBand.astro";
+import CutDemo from "../CutDemo.astro";
 import InstallFlow from "../InstallFlow.astro";
 import ClosingCall from "../ClosingCall.astro";
 ---
 
 <slot />
 <SpecsBand />
+<CutDemo />
 <Section id="get" title="Ready in five steps on macOS">
   <InstallFlow />
 </Section>
@@ -18,7 +20,7 @@ import ClosingCall from "../ClosingCall.astro";
      as far under the title as the feature icons do under theirs. */
   :global(#get) {
     --section-head-gap: calc(3rem - 52px);
-    /* The checks row above already ends the specs block; match the other section gaps. */
+    /* The cut demonstration above ends its own block; match the other section gaps. */
     padding-top: calc(var(--section-y) * 0.7);
   }
   @media (max-width: 900px) {
