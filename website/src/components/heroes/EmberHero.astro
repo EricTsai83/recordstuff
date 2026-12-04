@@ -37,8 +37,6 @@ const chapters = [
         const system = navigator.userAgentData?.platform || navigator.userAgent;
         if (!/Windows/i.test(system) || !document.querySelector('[data-download-os="windows"]')) return;
         document.querySelectorAll("[data-download-os]").forEach((el) => { el.hidden = el.dataset.downloadOs !== "windows"; });
-        // Read by CSS further down the page, which this early script cannot reach: the walkthrough's caption names macOS.
-        document.documentElement.dataset.visitorOs = "windows";
       })();
     </script>
     <div class="workflow" data-workflow data-stage="0">
@@ -189,8 +187,8 @@ const chapters = [
     max-width: 820px;
     margin-top: 0;
   }
-  /* On a tablet or desktop window the hero's spacing, headline and walkthrough all follow the window's height, continuously, so the whole walkthrough (Trim's 1096:696 frame is the taller), and its control
-     are in the first view at any height; a Windows visitor's warning line is counted in. */
+  /* On a tablet or desktop window the hero's spacing and headline follow the window's height; the walkthrough follows its
+     width (below). */
   @media (min-width: 641px) {
     .hero { padding-top: clamp(2rem, calc((100vh - 640px) * 0.2), 5.5rem); }
     .hero-inner { gap: clamp(1.4rem, calc((100vh - 600px) * 0.05), 2.2rem); }

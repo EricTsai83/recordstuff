@@ -113,7 +113,7 @@
       if (!entry.isIntersecting || (entry.intersectionRatio < 0.6 && !window60)) return;
       observer.disconnect();
       measureCross();
-      requestAnimationFrame(() => { scene.dataset.dawn = "go"; });
+      requestAnimationFrame(() => { if (!reduced.matches) scene.dataset.dawn = "go"; });
       // When the dawn's clock ends the scene stays alive: the sun's light breathes, stars twinkle.
       const bg = scene.querySelector<HTMLElement>(".closing-bg");
       bg?.addEventListener("animationend", (event) => {
@@ -126,8 +126,14 @@
       const entry = entries[entries.length - 1];
       if (entry.isIntersecting) delete scene.dataset.offscreen; else scene.dataset.offscreen = "";
     }).observe(scene);
-    // Reduced motion turned on later: the dawn is not played (or stops), and the CSS shows the finished, still frame.
-    reduced.addEventListener("change", () => { if (reduced.matches) observer.disconnect(); });
+    // Reduced motion turned on later: the scene goes to its finished, still frame for good (no clock, no idle motion), so
+    // turning it off again neither strands it at night nor replays the dawn.
+    reduced.addEventListener("change", () => {
+      if (!reduced.matches) return;
+      observer.disconnect();
+      delete scene.dataset.dawn;
+      delete scene.dataset.idle;
+    });
   }
 </script>
 
@@ -212,17 +218,18 @@
     opacity: var(--sky);
     background: radial-gradient(ellipse calc(45% + 95% * var(--spread)) calc(40% + 85% * var(--spread)) at 73.6% var(--sun-y), rgba(255, 196, 132, 0.5), rgba(255, 184, 120, 0.36) 5%, rgba(250, 168, 110, 0.24) 12%, rgba(238, 152, 104, 0.15) 21%, rgba(220, 138, 104, 0.09) 32%, rgba(196, 126, 108, 0.05) 45%, rgba(170, 116, 112, 0.025) 60%, rgba(150, 110, 116, 0.01) 78%, transparent);
   }
-  /* After the dawn the sun's light breathes: a soft light centred on the sun brightens and dims over eight seconds. */
+  /* After the dawn the sun's light breathes: a soft light centred on the sun fades in, then brightens and dims once every
+     eight seconds; both are keyframes, so they pause off screen with the rest. */
   .halo {
     position: absolute;
     inset: 0;
     opacity: 0;
     background: radial-gradient(ellipse 34% 30% at 73.6% var(--sun-y), rgba(255, 196, 132, 0.16), rgba(255, 180, 120, 0.06) 40%, transparent 75%);
-    transition: opacity 2.5s ease;
   }
   .halo { --sun-y: calc(100% - var(--sun-bottom) - var(--sun-h) / 2); }
-  .closing[data-idle] .halo { opacity: 0.5; animation: breathe 8s ease-in-out 2.5s infinite alternate; }
-  @keyframes breathe { from { opacity: 0.5; } to { opacity: 1; } }
+  .closing[data-idle] .halo { opacity: 0.5; animation: halo-in 2.5s ease both, breathe 8s ease-in-out 2.5s infinite; }
+  @keyframes halo-in { from { opacity: 0; } to { opacity: 0.5; } }
+  @keyframes breathe { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
   /* A few faint stars in the upper sky, away from the sun, twinkling slowly; they pale as the dawn comes. */
   .stars { position: absolute; inset: 0; opacity: calc(1 - 0.45 * var(--sky)); }
   .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #e9ecf5; opacity: var(--o); }
@@ -310,8 +317,9 @@
       linear-gradient(90deg, rgba(255, 214, 170, 0.75) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 8) 5px repeat-x,
       linear-gradient(90deg, rgba(255, 214, 170, 0.45) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 32) 3px repeat-x;
     /* A feathered edge, so each tick warms gradually as the light slides over it instead of switching on. */
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px), transparent calc(var(--head) * 100% + 8px));
-    mask-image: linear-gradient(90deg, #000 calc(var(--head) * 100% - 40px), transparent calc(var(--head) * 100% + 8px));
+    /* At the end the feather has moved past the last tick, so every tick is fully lit. */
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--head) * (100% + 48px) - 40px), transparent calc(var(--head) * (100% + 48px) + 8px));
+    mask-image: linear-gradient(90deg, #000 calc(var(--head) * (100% + 48px) - 40px), transparent calc(var(--head) * (100% + 48px) + 8px));
   }
   /* The light sliding along the ruler's edge: a thin warm line from 0:00 that grows smoothly. */
   .sweep {
@@ -320,7 +328,7 @@
     top: -1px;
     width: calc(min(1100px, 100% - 64px) * var(--head));
     height: 1px;
-    background: linear-gradient(90deg, rgba(255, 214, 170, 0.3), rgba(255, 214, 170, 0.5) 40%);
+    background: rgba(255, 214, 170, 0.5);
   }
   /* Brighter toward its leading end while the light travels; once it stops at 0:08 the whole line settles to one tone. */
   .sweep::after {

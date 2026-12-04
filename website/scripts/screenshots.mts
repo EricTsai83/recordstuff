@@ -63,6 +63,9 @@ try {
   await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
   await page.goto(`${ORIGIN}/`, { waitUntil: "networkidle0" });
   await page.evaluate(() => document.fonts.ready);
+  // Pause the walkthrough through its own control first: while it plays, its next frame resumes the animations seeked below.
+  await page.evaluate(() => document.querySelector<HTMLElement>("[data-workflow] .workflow-toggle")?.click());
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const seeked = await page.evaluate(() => {
     const animations = document.getAnimations();
     animations.forEach((animation) => {
