@@ -79,7 +79,10 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
 <script is:inline>
   (() => {
     const root = document.currentScript?.previousElementSibling;
-    if (root && !matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window && "animate" in root) root.setAttribute("data-cut", "start");
+    if (!root || matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window) || !("animate" in root)) return;
+    root.setAttribute("data-cut", "start");
+    // Should the page's script never run, show the result rather than an uncut strip for good.
+    addEventListener("load", () => { if (!root.hasAttribute("data-cut-ready")) root.setAttribute("data-cut", "end"); });
   })();
 </script>
 
@@ -95,6 +98,8 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     const replay = $<HTMLButtonElement>(".cut-replay");
     const heading = $<HTMLElement>(".cut-title");
     const picture = $<HTMLElement>(".cut-picture");
+    const length = $<HTMLElement>(".cut-len b");
+    root.dataset.cutReady = "";
     const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
     const drag = "cubic-bezier(0.65, 0, 0.35, 1)";
     const close = "cubic-bezier(0.3, 0.7, 0, 1)";
@@ -114,26 +119,27 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     const goneSeconds = gone.filter((element) => element.classList.contains("cut-sec"));
     const play = async (): Promise<void> => {
       ticket = ++run;
-      // A replay fades the finished picture out and the uncut one in, rather than snapping back.
+      // Replay stays where it is, so its keyboard focus survives a replay; from the first press it ignores more.
+      replay.setAttribute("aria-disabled", "true");
+      // A replay fades the finished picture and its length out and the uncut ones in, rather than snapping back.
       const replaying = root.dataset.cut === "end";
       if (replaying) {
-        await move(picture, [{ opacity: 1 }, { opacity: 0 }], 160);
+        await each([picture, length], [{ opacity: 1 }, { opacity: 0 }], 160);
         if (!live()) return;
       }
       settle();
       root.dataset.cut = "start";
       root.dataset.anim = "";
       delete root.dataset.step;
-      // Replay stays where it is, so its keyboard focus survives a replay; it ignores presses while playing.
-      replay.setAttribute("aria-disabled", "true");
-      if (replaying) await move(picture, [{ opacity: 0 }, { opacity: 1 }], 220);
+      if (replaying) await each([picture, length], [{ opacity: 0 }, { opacity: 1 }], 220);
       await wait(replaying ? 250 : 400);
       if (!live()) return;
       step(0);
       // The selection is drawn out from 0:02 to 0:04 by its right edge, border and handle included, as a drag would.
       await Promise.all([
-        move($(".cut-sel"), [{ opacity: 1, clipPath: "inset(-8px calc(100% - 2px) -8px -8px)" }, { opacity: 1, clipPath: "inset(-8px 0 -8px -8px)" }], 800, drag),
-        move($(".cut-sel-edge"), [{ opacity: 1, transform: "translateX(calc(-25cqw + 0.6rem + 2px))" }, { opacity: 1, transform: "translateX(0)" }], 800, drag),
+        // Its handles fade in over the first moments of the drag instead of appearing in one frame.
+        move($(".cut-sel"), [{ opacity: 0, clipPath: "inset(-8px calc(100% - 2px) -8px -8px)" }, { opacity: 1, offset: 0.15 }, { opacity: 1, clipPath: "inset(-8px 0 -8px -8px)" }], 800, drag),
+        move($(".cut-sel-edge"), [{ opacity: 0, transform: "translateX(calc(-25cqw + 0.6rem + 2px))" }, { opacity: 1, offset: 0.15 }, { opacity: 1, transform: "translateX(0)" }], 800, drag),
       ]);
       await wait(160);
       if (!live()) return;
@@ -197,7 +203,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
       settle();
       delete root.dataset.step;
       delete root.dataset.anim;
-      if (document.activeElement === replay) heading.focus();
+      if (document.activeElement === replay) heading.focus({ preventScroll: true });
       delete root.dataset.replay;
     });
   }
@@ -394,6 +400,9 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     .cut-sel::before, .cut-sel-edge::after { height: 18px; margin-top: -9px; }
     .cut-files { grid-template-columns: 1fr; }
     .cut-len-word { display: none; }
+  }
+  /* Odd seconds go unlabelled whenever the strip is too narrow for eight labels, whatever the window's width. */
+  @container (max-width: 34rem) {
     .cut .cut-ruler span.odd { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
