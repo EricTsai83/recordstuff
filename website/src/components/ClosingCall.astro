@@ -106,14 +106,21 @@
     bg.style.setProperty("--cross", (1 - Math.sqrt(1 - s)).toFixed(4));
   };
   if (scene && animatable && !matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
-    measureCross();
     addEventListener("resize", () => { if (scene.dataset.dawn === "wait") measureCross(); });
     scene.dataset.dawn = "wait";
+    // Starts once 60% of the block is on screen, or, when the block is taller than that allows (large text, zoom), once it
+    // fills 60% of the window. The crossing is measured right then, after fonts and wrapping have settled.
     const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
+      const entry = entries[entries.length - 1];
+      const window60 = entry.rootBounds ? entry.intersectionRect.height >= 0.6 * entry.rootBounds.height : false;
+      if (!entry.isIntersecting || (entry.intersectionRatio < 0.6 && !window60)) return;
       observer.disconnect();
+      measureCross();
       requestAnimationFrame(() => { scene.dataset.dawn = "go"; });
-    }, { threshold: 0.6 });
+      // The sparks fly with the dawn and two seconds after, fade out, and come back as the still embers.
+      setTimeout(() => { scene.dataset.sparks = "settle"; }, 9500);
+      setTimeout(() => { scene.dataset.sparks = "still"; }, 10700);
+    }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
     observer.observe(scene);
   }
 </script>
@@ -151,6 +158,8 @@
   /* The scene spans the window's width behind the centred text; it is a picture, so it takes no pointer. */
   .closing-bg {
     --run: 7.5s;
+    --sun-h: clamp(40px, 4.4vw, 64px);
+    --sun-bottom: 18.5%;
     /* The dawn's clock, 0 to 1 (see the script). Everything below is derived from it. */
     --p: var(--progress, 1);
     /* The sun eases up and slows to a stop; at --cross its tip clears the saddle between the two peaks. */
@@ -186,7 +195,8 @@
      fall-off with no visible edge (the maintainer's direction, 2026-12-04). Its strength follows the sun; its reach keeps
      growing outward through the whole run. */
   .dawn-sky {
-    --sun-y: calc(100% - 18.5% - clamp(20px, 2.2vw, 32px));
+    /* Centred on the sun wherever it is in its rise: its resting centre plus the same offset the sun takes. */
+    --sun-y: calc(100% - var(--sun-bottom) - var(--sun-h) / 2 + (1 - var(--sun)) * 1.15 * var(--sun-h));
     position: absolute;
     inset: 0;
     opacity: var(--sky);
@@ -195,8 +205,8 @@
   .sun {
     position: absolute;
     left: 73.6%;
-    bottom: 18.5%;
-    width: clamp(40px, 4.4vw, 64px);
+    bottom: var(--sun-bottom);
+    width: var(--sun-h);
     height: auto;
     /* Faceted like the walkthrough's moon (the maintainer's request, 2026-12-04), in the fire's warm tones; the only
        compact bright thing in the sky. */
@@ -230,7 +240,16 @@
   .fire { position: absolute; left: 50%; bottom: calc(4% + 22px); width: 64px; transform: translateX(-50%); filter: drop-shadow(0 0 14px rgba(255, 130, 50, 0.55)); }
   /* Sparks: fine, each on its own short, wandering path, dying out a little above the fire. */
   .embers { --rise: 95px; position: absolute; left: 50%; bottom: calc(10% + 22px); width: 120px; height: 40%; transform: translateX(-50%); }
-  .embers i { position: absolute; bottom: 0; width: var(--s); height: var(--s); background: #ffc27e; box-shadow: 0 0 4px #ff8a3d; opacity: 0; animation: ember 6s linear infinite; }
+  .embers i { position: absolute; bottom: 0; width: var(--s); height: var(--s); background: #ffc27e; box-shadow: 0 0 4px #ff8a3d; opacity: 0; }
+  /* Still by default (no scripting, reduced motion, before and after the dawn): a few embers hang above the fire. */
+  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i { opacity: 0.5; }
+  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(n + 7) { display: none; }
+  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(odd) { bottom: 30%; }
+  .closing:is(:not([data-dawn="go"]), [data-sparks="still"]) .embers i:nth-child(3n) { bottom: 55%; }
+  /* They fly only with the dawn and a little after (no endless motion), then fade out and come back still. */
+  .closing[data-dawn="go"]:not([data-sparks="still"]) .embers i { animation: ember 6s linear infinite; }
+  .embers { transition: opacity 1.1s ease; }
+  .closing[data-sparks="settle"] .embers { opacity: 0; }
   .embers i:nth-child(1) { left: 48%; --s: 2px; --h: 0.9; --a: 6px; --b: -4px; --c: 8px; animation-delay: 0s; animation-duration: 6s; }
   .embers i:nth-child(2) { left: 55%; --s: 1.5px; --h: 0.6; --a: -5px; --b: 4px; --c: -2px; animation-delay: 0.6s; animation-duration: 7s; }
   .embers i:nth-child(3) { left: 42%; --s: 2px; --h: 0.75; --a: 3px; --b: 9px; --c: 4px; animation-delay: 1.3s; animation-duration: 5.5s; }
@@ -297,15 +316,10 @@
   @media (max-width: 640px) {
     .closing { padding-bottom: calc(var(--section-y) * 3); }
     .range { height: 32%; }
-    .sun { bottom: 14%; }
-    .dawn-sky { --sun-y: calc(100% - 14% - 20px); }
+    .closing-bg { --sun-bottom: 14%; }
     .embers { --rise: 65px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .closing-bg { animation: none !important; --progress: 1 !important; }
-    .embers i { animation: none; opacity: 0.5; }
-    .embers i:nth-child(n + 7) { display: none; }
-    .embers i:nth-child(odd) { bottom: 30%; }
-    .embers i:nth-child(3n) { bottom: 55%; }
   }
 </style>

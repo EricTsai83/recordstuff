@@ -261,16 +261,16 @@ const favicon =
   .mobile-nav-links .nav-link { display: flex; padding: 0.65rem 0.75rem; }
   .nav-link {
     font-size: 0.9rem;
-    color: var(--fg-muted);
+    color: var(--fg-dim);
     transition: color 0.2s ease;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
   }
-  .nav-link:hover,
-  .nav-link[aria-current="page"] {
-    color: var(--fg);
-  }
+  /* Three steps of the same text: the other pages dim, a hovered one lighter, the current page brightest (3.2:1 against
+     the others), so the current page reads by brightness alone and hover never looks like it. */
+  .nav-link:hover { color: var(--fg-muted); }
+  .nav-link[aria-current="page"] { color: var(--fg); }
   .nav-cta {
     display: inline-flex;
     align-items: center;
