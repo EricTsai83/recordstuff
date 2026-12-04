@@ -269,13 +269,17 @@ const favicon =
   }
   /* Three steps of the same text: the other pages dim, a hovered one lighter, the current page brightest (3.2:1 against
      the others), so the current page reads by brightness alone and hover never looks like it. */
+  /* Geist sets its capitals above the middle of the line, so text centred by its box reads high in the bar; these lift it
+     back to the optical centre (measured at 1.75 px for the links and 0.9 px in the pill, 2026-12-05). The phone menu's
+     rows are left as they are. */
+  .nav-right .nav-link { position: relative; top: 0.08rem; }
   .nav-link:hover { color: var(--fg-muted); }
   .nav-link[aria-current="page"] { color: var(--fg); }
   .nav-cta {
     display: inline-flex;
     align-items: center;
     height: 1.65rem;
-    padding: 0 0.9rem;
+    padding: 2px 0.9rem 0;
     border-radius: 999px;
     background: var(--fg);
     color: var(--bg);
@@ -291,7 +295,7 @@ const favicon =
     /* A wrapped second row keeps Download and Menu at the right edge, where the menu button is expected. */
     .nav-inner { gap: 0.25rem 0.5rem; flex-wrap: wrap; justify-content: flex-end; padding-block: 0.15rem; }
     .nav-brand { min-height: 44px; }
-    .nav-cta { position: relative; height: 1.6rem; padding: 0 0.8rem; font-size: 0.8rem; }
+    .nav-cta { position: relative; height: 1.6rem; padding-inline: 0.8rem; font-size: 0.8rem; }
     /* A 44 px tall touch target around the compact pill. */
     .nav-cta::after { content: ""; position: absolute; inset: -8px -2px; }
     .mobile-nav summary { padding-inline: 0.6rem 0.25rem; min-width: 0; }
@@ -301,7 +305,7 @@ const favicon =
   @media (max-width: 360px) {
     .nav-brand { gap: 0.45rem; }
     .nav-brand-name { font-size: 0.85rem; }
-    .nav-cta { padding: 0 0.65rem; }
+    .nav-cta { padding-inline: 0.65rem; }
   }
   /* Phones: Menu is one icon at every width (hamburger, a close mark while open); its label stays for assistive technology. */
   @media (max-width: 640px) {
