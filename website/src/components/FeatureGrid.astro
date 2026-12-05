@@ -12,7 +12,7 @@ const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
  */
 const C = {
   lit: "#f8eed3", cream: "#e8dcbc", tan: "#cbbd99", n1: "#9aa4b8", n2: "#7c879d", n3: "#626d84", ink: "#232833",
-  
+
 };
 const tri = (points: string, fill: string) => `<polygon points="${points}" fill="${fill}"/>`;
 /** A video file standing in the folder: a tiny frame of the night, its sky, a ridge and the moon. */
@@ -26,8 +26,7 @@ const file = (x: number, y: number, turn: number, n: Night, moon: [number, numbe
   tri(`${x + 10},${y + 10} ${x + 17},${y + 5} ${x + 17},${y + 18} ${x + 11},${y + 18}`, n.shade) +
   tri(`${moon[0]},${moon[1]} ${moon[0] + 3},${moon[1]} ${moon[0] + 3},${moon[1] + 3} ${moon[0]},${moon[1] + 3}`, C.lit) +
   `<polygon points="${x},${y} ${x + 17},${y} ${x + 17},${y + 18} ${x},${y + 18}" fill="none" stroke="${n.edge}" stroke-width="0.8"/></g>`;
-/** The crystal ball of the campsite island, small, on a cream stand. */
-const ball = crystal(24, 20, 17, { rings: 4, around: 6, line: 0.7, fill: 0.4, edge: 0.55 });
+
 const icons = [
   // Your files: a folder seen as a solid. The back panel and tab in slate with a shaded right side and a dark inside,
   // two MP4s standing in it, and the front leaf tipped toward you: wider at its lit top edge than at its foot, split on a
@@ -39,10 +38,10 @@ const icons = [
    tri("3,24 45,24 6,42", C.cream), tri("45,24 42,42 6,42", C.tan),
    tri("3,24 45,24 44.6,25.6 3.4,25.6", "#fffaf0"), tri("6,42 42,42 41.7,43.6 6.3,43.6", "#a8996f")].join(""),
   // Keeps what it can: the island's crystal ball, holding an MP4, on a cream stand.
-  [tri("13,36 35,36 39,44 9,44", C.tan), tri("13,36 35,36 34.4,37.6 13.6,37.6", C.lit), tri("9,44 39,44 38.6,45.6 9.4,45.6", "#a8996f"),
-   ball.back,
-   file(15.5, 11, 0, fore, [27, 13]),
-   ball.front, tri("12,15 16,8 18,9.5 14,16.5", "rgba(255, 255, 255, 0.6)")].join(""),
+  [tri("14,36 34,36 38,44 10,44", C.tan), tri("14,36 34,36 33.4,37.6 14.6,37.6", C.lit), tri("10,44 38,44 37.6,45.6 10.4,45.6", "#a8996f"),
+   tri("16,36 32,36 30,34.4 18,34.4", "#8f8162"),
+   file(15.5, 10.5, 0, fore, [27, 12.5]),
+   crystal(24, 19.5, 16.5, { id: "keep", sides: 12, facets: false })].join(""),
   // Two languages: two speech bubbles, 文 in slate behind, A in cream in front, each lit on its upper-left facet.
   [tri("16,5 44,5 44,25 38,25 40,31 32,25 16,25", C.n2), tri("16,5 44,5 16,19", C.n1),
    `<text x="31" y="20" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12" font-weight="700" fill="${C.ink}">文</text>`,

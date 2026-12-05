@@ -7,13 +7,13 @@
  * assistive technology. It floats inside a crystal ball, which stands for "keeps what it can" (the maintainer's idea,
  * 2026-12-05) and is the same ball as that item's glyph.
  */
-import { crystal } from "./crystal";
+import { crystal, ground } from "./crystal";
 interface Props { class?: string }
 const { class: className } = Astro.props;
-const ball = crystal(170, 176, 160);
+
 ---
-<svg class={className} viewBox="0 0 340 352" aria-hidden="true">
-  <Fragment set:html={ball.back} />
+<svg class={className} viewBox="0 0 340 360" aria-hidden="true">
+  <Fragment set:html={ground(170, 172, 156, "island")} />
   <g transform="translate(232 84) rotate(-25)"><polygon points="-3,2 16,15 2,22" fill="#d8c9a4"/>
   <polygon points="-3,2 2,22 -15,16" fill="#e8dcbc"/>
   <polygon points="-3,2 -15,16 -22,0" fill="#ece0c2"/>
@@ -63,7 +63,5 @@ const ball = crystal(170, 176, 160);
     <polygon points="2,-21 26,-21 32,-15 26,-9 2,-9" fill="#7c879d" /><polygon points="2,-21 26,-21 32,-15 2,-17" fill="#9aa4b8" />
     <text x="15" y="-11.4" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="9.5" font-weight="700" fill="#232833">文</text>
   </g>
-  <Fragment set:html={ball.front} />
-  <!-- the glass's glints, on the side the light comes from -->
-  <polygon points="52,112 80,70 90,77 64,120" fill="rgba(255,255,255,0.26)" /><polygon points="70,136 75,126 80,129 75,140" fill="rgba(255,255,255,0.2)" />
+  <Fragment set:html={crystal(170, 172, 156, { id: "island" })} />
 </svg>
