@@ -308,7 +308,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
 
   /* The track sizes the frames and the ruler's seconds alike (an eighth of its width each). */
   .cut-track { position: relative; container-type: inline-size; padding-top: var(--pill-room); }
-  .cut-strip { position: relative; display: flex; width: max-content; height: var(--strip-h); }
+  .cut-strip { position: relative; display: flex; width: 100%; height: var(--strip-h); }
   /* Each frame carries its own piece of the outline, so the strip's rounded end travels with its last frame. */
   .cut-frame { position: relative; flex: 0 0 12.5cqw; height: 100%; overflow: hidden; background: #000; }
   .cut-frame svg { display: block; width: 100%; height: 100%; }
