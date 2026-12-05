@@ -8,11 +8,20 @@
  */
 import { BrowserWindow, app, screen, type Menu } from "electron";
 
-/** Where the menu's top left sits, from the work area's top centre: about its width to the left, a quarter down. */
-const MENU_HALF_WIDTH = 120;
+/** How far down the work area the menu's top sits. */
 const DOWN_FRACTION = 0.22;
 
-export function popUpCentered(build: (chosen: () => void) => Menu, log: (message: string) => void): void {
+/**
+ * About how wide a native menu draws `labels`, in points: the widest line at the system menu font, with its margins. A
+ * menu reports no width before it opens, so its left edge is placed from this to centre it (the desktop round of
+ * 2026-12-05: placed from a fixed width, a long heading pushed it right of centre).
+ */
+export function menuWidth(labels: readonly string[]): number {
+  const units = (label: string): number => [...label].reduce((sum, char) => sum + (/[\u1100-\uFFFF]/u.test(char) ? 2 : 1), 0);
+  return Math.max(160, Math.max(0, ...labels.map(units)) * 7 + 48);
+}
+
+export function popUpCentered(build: (chosen: () => void) => Menu, labels: readonly string[], log: (message: string) => void): void {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const inSight = BrowserWindow.getAllWindows().some((window) => !window.isDestroyed() && window.isVisible());
   let chose = false;
@@ -26,7 +35,7 @@ export function popUpCentered(build: (chosen: () => void) => Menu, log: (message
   if (process.platform === "darwin") app.focus({ steal: true });
   anchor.show();
   log("sources popup: opened at the top centre of the screen");
-  menu.popup({ window: anchor, x: -MENU_HALF_WIDTH, y: 0, callback: () => {
+  menu.popup({ window: anchor, x: -Math.round(menuWidth(labels) / 2), y: 0, callback: () => {
     if (!anchor.isDestroyed()) anchor.destroy();
     // An item's click arrives just after the menu closes.
     setTimeout(() => {

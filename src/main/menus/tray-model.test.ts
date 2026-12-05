@@ -789,10 +789,11 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     // Something went: the heading says what, and the default stays marked while recordings go back to it.
     const lost: AppContext = { ...none, returnToDefaultScreen: true, lost: { kind: "window", app: "Chrome", title: "Spec" } };
     const lostMenu = trayModel({ type: "idle" }, lost).menu;
-    expect(lostMenu[0]).toMatchObject({ label: "“Chrome — Spec” is no longer open. Choose a source to start recording", header: true });
-    expect(labels(lostMenu).slice(1, 3)).toEqual(["Built-in — Default", "BenQ"]);
+    expect(lostMenu.slice(0, 2)).toEqual([expect.objectContaining({ label: "“Chrome — Spec” is no longer open.", header: true }),
+      expect.objectContaining({ label: "Choose a source to start recording", header: true })]);
+    expect(labels(lostMenu).slice(2, 4)).toEqual(["Built-in — Default", "BenQ"]);
     // The shortcut's popup shows the same heading and sources.
-    expect(labels(sourcesPopup(lost))).toEqual(["“Chrome — Spec” is no longer open. Choose a source to start recording", "Built-in — Default", "BenQ", "Record a window…"]);
+    expect(labels(sourcesPopup(lost))).toEqual(["“Chrome — Spec” is no longer open.", "Choose a source to start recording", "Built-in — Default", "BenQ", "Record a window…"]);
   });
 
   it("keeps Stop first while a window records, the window and its time under it, which brings it forward (D9, D10)", () => {

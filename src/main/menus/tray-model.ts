@@ -219,7 +219,7 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
       // Nothing chosen (issue #53, 2026-12-05: the setting off, or the chosen source went): the sources themselves start,
       // under a heading that says so, and what went if anything did; editable recording offers the same list.
       if (ctx.sourceChoice === "none") {
-        const actions: TrayMenuItem[] = [{ kind: "item", label: chooseHeading(ctx), enabled: false, header: true }, ...sourceItems(ctx, "menu")];
+        const actions: TrayMenuItem[] = [...chooseHeadings(ctx), ...sourceItems(ctx, "menu")];
         if (offerEditable) actions.push({ kind: "item", label: text("Start editable recording"), enabled: true, toolTip: editableTip, submenu: sourceItems(ctx, "editable") });
         if (state.outputDirUnavailable) actions.push(item(text("Change output folder…"), "changeOutputDir", ctx.outputDir));
         return model("idle", "", status, [...actions, ...inputItems()], lines, false, inputAlerts());
@@ -348,10 +348,13 @@ function sourceItems(ctx: AppContext, entry: "menu" | "editable"): TrayMenuItem[
     t("Click the window to record. Esc cancels.", ctx.language))];
 }
 
-/** The heading over the sources when nothing is chosen, saying what went if anything did (issue #53). */
-export function chooseHeading(ctx: AppContext): string {
-  const choose = t("Choose a source to start recording", ctx.language);
-  return ctx.lost ? `${lostText(ctx, ctx.lost)} ${choose}` : choose;
+/**
+ * The heading over the sources when nothing is chosen (issue #53), under a line saying what went if anything did: two
+ * short lines keep the menu narrow (the desktop round of 2026-12-05).
+ */
+function chooseHeadings(ctx: AppContext): TrayMenuItem[] {
+  const heading = (label: string): TrayMenuItem => ({ kind: "item", label, enabled: false, header: true });
+  return [...(ctx.lost ? [heading(lostText(ctx, ctx.lost))] : []), heading(t("Choose a source to start recording", ctx.language))];
 }
 
 /**
@@ -359,7 +362,7 @@ export function chooseHeading(ctx: AppContext): string {
  * sources as the menu's nothing-chosen layout, at the top centre of the screen.
  */
 export function sourcesPopup(ctx: AppContext): TrayMenuItem[] {
-  return [{ kind: "item", label: chooseHeading(ctx), enabled: false, header: true }, ...sourceItems(ctx, "menu")];
+  return [...chooseHeadings(ctx), ...sourceItems(ctx, "menu")];
 }
 
 /**

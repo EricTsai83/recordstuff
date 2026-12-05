@@ -22,10 +22,12 @@ body,
 }
 
 /* What to do without a pointer, and why picking opened when it was not asked for (issue #53): a small panel at the top
-   centre of each display, on the card's colours, out of the pointer's way. */
+   centre of each display, on the card's colours, out of the pointer's way. The overlay covers the whole display, so it
+   sits below the menu bar's strip, a notched Mac's included (the desktop round of 2026-12-05: at 1rem it lay over the
+   menu bar). */
 .picker-banner {
   position: absolute;
-  top: 1rem;
+  top: 3rem;
   left: 50%;
   display: grid;
   justify-items: center;
