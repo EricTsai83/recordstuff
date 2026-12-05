@@ -12,7 +12,7 @@ import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioG
 import { cameraGroups, cameraPreviewGroup, cameraShapeGroups } from "./camera";
 import { type Group, group, switchChoices } from "./group";
 import { inputNames, inputProblems, type InputProblem, type InputProblems } from "./inputs";
-import { systemUiGroups, screenGroup } from "./recording";
+import { systemUiGroups, screenGroup, windowGroup } from "./recording";
 import { DEFAULT_STUDIO_PREVIEW, STUDIO_PREVIEW_RATES, STUDIO_VIEWS, type StudioPreviewRate, type StudioView } from "../../../shared/studio-port";
 
 const VIEW_LABELS: Record<StudioView, [PlainMessageKey, PlainMessageKey]> = {
@@ -92,58 +92,42 @@ function studioTypeGroup(ctx: AppContext, unlocked: boolean): Group {
 const pickerProblem = (problem: InputProblem | undefined): { problem?: string; waiting?: boolean } =>
   problem ? { problem: problem.text, ...(problem.waiting ? { waiting: true } : {}) } : {};
 
-/** The screen's picker: the displays, as Recording settings lists them, and its switches to hide the menu bar, the Dock and the desktop (plan 099), or the taskbar's. */
+/**
+ * The Source picker (issue #53, the maintainer's decision of 2026-12-03): one picker for what is recorded, its menu the
+ * same Recording source control as Recording settings (the screens as the desktop arranges them, the window grid under
+ * them, and the line saying what the next recording records), with the switches to hide the menu bar, the Dock and the
+ * desktop (plan 099), or the taskbar's, and Also record other apps' sound (issue #61).
+ */
 function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputProblems): Group[] {
-  const screen = screenGroup(ctx, unlocked);
+  const language = ctx.language;
+  const screen = screenGroup(ctx, unlocked, "studioWindow");
   // `hideMenuBar` is `studioHideMenuBar` here, and so on: the same rows under the picker.
   const hides = systemUiGroups(ctx, unlocked).map((hide) => {
     const id = `studio${hide.id[0]!.toUpperCase()}${hide.id.slice(1)}`;
     return { ...hide, ...group(id, hide.label, hide.enabled, hide.choices), control: "switch" as const,
       ...(hide.note ? { note: hide.note } : {}), ...(hide.info ? { info: hide.info } : {}) };
   });
-  // A window as the source (plan 103): no display is chosen and the Screen picker reads Off, the Window picker On.
-  const window = (ctx.source ?? ctx.display).kind === "window";
+  const source = ctx.source ?? ctx.display;
+  const name = source.kind === "window" ? windowName(source.app.name || source.app.id, source.title, language) : inputNames(ctx).screen;
   return [
-    { ...group("studioScreen", screen.label, unlocked, screen.choices),
-      picker: { input: "screen", name: inputNames(ctx).screen, ...(window ? { off: true } : pickerProblem(problems.screen)), locked: !unlocked,
-        parts: hides.map((hide) => hide.id) },
+    { ...group("studioScreen", t("Recording source", language), unlocked, screen.choices), ...(screen.control ? { control: screen.control } : {}),
+      ...(screen.source ? { source: screen.source } : {}),
+      picker: { input: "source", name, ...(source.kind === "window" ? {} : pickerProblem(problems.screen)), locked: !unlocked,
+        parts: [...hides.map((hide) => hide.id), "studioOtherAppsAudio"] },
       ...(screen.recovery ? { recovery: screen.recovery } : {}) },
     ...hides,
   ];
 }
 
-/**
- * The window's picker (plan 103, D4): the windows on screen as a grid of thumbnails, covered ones included and minimized
- * ones not (D18), with a search the page runs and Search again; choosing one makes it the source, and Also record
- * other apps' sound (issue #61) sits under it. The chosen window is the one checked.
- */
+/** The Source picker's windows and the switch that goes with them: a window records its app's sound alone unless it is on (issue #61). */
 function studioWindowGroups(ctx: AppContext, unlocked: boolean): Group[] {
   const language = ctx.language;
-  const source = ctx.source ?? ctx.display;
-  const chosen = source.kind === "window" ? source : undefined;
-  const gallery = ctx.windows;
-  // The chosen window while it is listed, by its id (issue #53): two windows may share a title.
-  const picked = gallery?.chosen;
-  const checked = chosen && picked ? gallery?.list.find((entry) => entry.id === picked.id && entry.pid === picked.pid) : undefined;
-  const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
-    id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,
-    ...(entry.thumbnail ? { thumbnail: entry.thumbnail } : {}),
-    enabled: true, checked: entry === checked,
-    action: { chooseWindow: { id: entry.id, pid: entry.pid } },
-  }));
   const systemAudio = ctx.systemAudio ?? true;
   // A window records its app's sound alone unless this is on (2026-12-03, the maintainer's decision on issue #61).
   const appAudio: Group = { ...group("studioOtherAppsAudio", t("Also record other apps' sound", language), unlocked && systemAudio,
     switchChoices(language, ctx.otherAppsAudio ?? false, (value) => ({ setOtherAppsAudio: value }))), control: "switch",
     ...(systemAudio ? {} : { note: t("System audio is off, so no app's sound is recorded.", language), noteKind: "status" as const }) };
-  return [
-    { ...group("studioWindow", t("Window", language), unlocked, choices),
-      actions: [{ id: "search", label: t(gallery?.searching ? "Searching…" : "Search again", language), enabled: unlocked && !gallery?.searching,
-        checked: false, action: "searchWindows" }],
-      picker: { input: "window", name: chosen ? windowName(chosen.app.name || chosen.app.id, chosen.title, language) : t("Not chosen", language),
-        ...(chosen ? {} : { off: true }), locked: !unlocked, parts: ["studioOtherAppsAudio"] } },
-    appAudio,
-  ];
+  return [windowGroup(ctx, unlocked, "studioWindow"), appAudio];
 }
 
 /**

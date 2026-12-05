@@ -138,4 +138,27 @@ describe("SourceResolver (issue #53: the chosen window is followed while it exis
     expect(await failing.resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
     expect(failing.logs).toContain("source: the windows could not be listed: engine gone");
   });
+
+  it("says which chosen window closed until another source is chosen, so the picker can say recordings went back (issue #53)", async () => {
+    const { resolver, watches, list } = setup();
+    resolver.choose(chrome(7, "Spec"));
+    expect(resolver.closedWindow).toBeUndefined();
+    watches[0]!.gone();
+    expect(resolver.closedWindow).toEqual({ app: "Google Chrome", title: "Spec" });
+    // A display chosen clears it, though no window was chosen any more.
+    expect(resolver.forget("a display was chosen")).toBe(false);
+    expect(resolver.closedWindow).toBeUndefined();
+    // Found closed at a start: the same.
+    resolver.choose(chrome(8, "Docs"));
+    list([]);
+    watches[1]!.exists = false;
+    expect(await resolver.resolve()).toEqual({ kind: "display", display: benq });
+    expect(resolver.closedWindow).toEqual({ app: "Google Chrome", title: "Docs" });
+    // Choosing another window clears it too.
+    resolver.choose(chrome(9, "Mail"));
+    expect(resolver.closedWindow).toBeUndefined();
+    // Forgotten because a display was chosen: nothing closed.
+    resolver.forget("a display was chosen");
+    expect(resolver.closedWindow).toBeUndefined();
+  });
 });

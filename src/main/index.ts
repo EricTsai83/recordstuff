@@ -895,7 +895,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, source: sources.source, systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
+    displays: displays(), display: settings.display, source: sources.source, ...(sources.closedWindow ? { closedWindow: sources.closedWindow } : {}), systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
     windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
       app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
     ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),
@@ -1010,6 +1010,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // The output folder's watch (plan 100) starts again too, if a folder away until now is back.
     activated: () => {
       library.watch(); void library.refresh(); devices.refresh(); folderWatch.start();
+      // The windows on screen, which Recording settings' Recording source lists as the Studio does (issue #53); never
+      // while a session runs.
+      void gallery.refresh();
       // Accessibility is granted in System Settings with no event to hear (2026-12-02): read again as the user comes
       // back, so Bring the recorded window to the front stops saying what to allow once it is allowed.
       if (settings.raiseWindow) {

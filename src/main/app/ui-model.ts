@@ -207,6 +207,8 @@ export interface AppContext {
   display: DisplayPreference;
   /** What the next start records (plan 103): a display, or the window settings remember; absent is `display`. */
   source?: RecordingSource;
+  /** The chosen window that closed, so recordings went back to the display (source-resolver.ts `closedWindow`). */
+  closedWindow?: { app: string; title: string };
   /**
    * The window the recording in progress records (plan 103, D9), named by the menu bar's first line, and the time it
    * has recorded when the menu opened; absent while a display records.

@@ -69,13 +69,17 @@ function chooser(group: SettingsGroup, value: string, disabled: boolean) {
 }
 
 /** Follow the primary display, on the Screen row's title line beside its name; nothing when the row cannot follow. */
-export function FollowPrimary({ group, value, disabled }: { group: SettingsGroup; value: string; disabled: boolean }) {
+export function FollowPrimary({ group, value, disabled, confirmedOnly = false }: {
+  group: SettingsGroup; value: string; disabled: boolean;
+  /** The Recording source control (source-picker.tsx) shows only what main confirmed, not a choice still saving. */
+  confirmedOnly?: boolean;
+}) {
   const id = `setting-${group.id}`;
   const follow = group.choices.find((choice) => choice.id === "primary");
   const primaryScreen = group.choices.find((choice) => choice.display?.primary);
   if (!follow) return null;
   const { choose, intended } = chooser(group, value, disabled);
-  const followIntended = intended === "primary";
+  const followIntended = (confirmedOnly ? value : intended) === "primary";
   return (
     <div className="arrangement-option arrangement-follow">
       <Switch
@@ -99,13 +103,17 @@ export function DisplayArrangement({
   value,
   disabled,
   describedBy,
+  inMenu = false,
 }: {
   group: SettingsGroup;
   value: string;
   disabled: boolean;
   describedBy: string | undefined;
+  /** In the Studio's Source menu (issue #53): the picker's button holds the group's id, and no title line names it. */
+  inMenu?: boolean;
 }) {
   const id = `setting-${group.id}`;
+  const named = inMenu ? { "aria-label": group.label } : { "aria-labelledby": `${id}-label` };
   const placed = group.choices.filter((choice): choice is SettingsChoice & { display: NonNullable<SettingsChoice["display"]> } => Boolean(choice.display));
   // A screen that cannot be placed (an unavailable one still chosen) is listed under the picture.
   const others = group.choices.filter((choice) => !choice.display && choice.id !== "primary");
@@ -161,9 +169,9 @@ export function DisplayArrangement({
     return () => observer.disconnect();
   });
   return (
-    <div id={id} role="group" className="arrangement" aria-labelledby={`${id}-label`} aria-describedby={describedBy}>
+    <div id={inMenu ? undefined : id} role="group" className="arrangement" {...named} aria-describedby={describedBy}>
       <div className="arrangement-stage">
-        <div role="radiogroup" className="arrangement-screens" aria-labelledby={`${id}-label`} onKeyDown={onKeyDown}>
+        <div role="radiogroup" className="arrangement-screens" {...named} onKeyDown={onKeyDown}>
         <div
           ref={desk}
           className="arrangement-desk"

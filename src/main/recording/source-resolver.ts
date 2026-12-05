@@ -47,6 +47,8 @@ interface Selection {
  */
 export class SourceResolver {
   private selection: Selection | undefined;
+  /** The window that closed and sent recordings back to the display, until another source is chosen (the picker says so). */
+  private closed: { app: string; title: string } | undefined;
 
   constructor(private readonly deps: SourceResolverDeps) {}
 
@@ -60,6 +62,11 @@ export class SourceResolver {
   get chosenWindow(): { id: number; pid: number } | undefined {
     const chosen = this.selection?.window;
     return chosen ? { id: chosen.id, pid: chosen.pid } : undefined;
+  }
+
+  /** The chosen window that closed, so recordings went back to the display; cleared once a source is chosen. */
+  get closedWindow(): { app: string; title: string } | undefined {
+    return this.closed;
   }
 
   async resolve(): Promise<ResolvedSource> {
@@ -87,7 +94,7 @@ export class SourceResolver {
     const exists = await selection.following?.check();
     if (this.selection !== selection) return this.resolve();
     if (exists === false) {
-      this.forget("it closed or its app quit");
+      this.forget("it closed or its app quit", true);
       this.deps.changed();
       return this.resolve();
     }
@@ -98,17 +105,23 @@ export class SourceResolver {
   /** A window chosen in the picker or the Studio: recorded until it closes or a display is chosen. Nothing is saved. */
   choose(window: WindowInfo): void {
     this.stopFollowing();
+    this.closed = undefined;
     const selection: Selection = { window, following: undefined, restarted: false };
     this.selection = selection;
     this.follow(selection);
   }
 
-  /** Back to the display, once one is chosen or the window went; true when a window was chosen. */
-  forget(reason: string): boolean {
+  /**
+   * Back to the display, once one is chosen or the window went (`closed`, which the picker then says); true when a window
+   * was chosen. Choosing a display also clears what a closed window left said.
+   */
+  forget(reason: string, closed = false): boolean {
     const chosen = this.selection?.window;
+    this.closed = undefined;
     if (!chosen) return false;
     this.stopFollowing();
     this.selection = undefined;
+    if (closed) this.closed = { app: chosen.app.name || chosen.app.id, title: chosen.title };
     this.deps.log(`source: ${chosen.app.name || chosen.app.id}'s window forgotten (${reason}); recordings go back to the display`);
     return true;
   }
@@ -123,7 +136,7 @@ export class SourceResolver {
     const watch = this.deps.watch(selection.window.id, () => {
       if (this.selection !== selection) return;
       selection.following = undefined;
-      this.forget("it closed or its app quit");
+      this.forget("it closed or its app quit", true);
       this.deps.changed();
     }, (detail) => {
       if (this.selection !== selection || selection.following !== watch) return;

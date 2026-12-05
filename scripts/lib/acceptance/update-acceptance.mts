@@ -64,7 +64,8 @@ export function safeCaptureShortcut(pid: number, runningPids: number[], hotkey: 
  */
 export type BusyPolicy = "locked" | "available" | "session" | { lockedChoices: readonly string[]; session?: true };
 export const BUSY_SETTINGS_POLICY: Readonly<Record<string, BusyPolicy>> = {
-  screen: "locked", outputFolder: { lockedChoices: ["change"] }, fileName: "locked", countdown: "locked", countdownSound: "locked", studioOnStart: "locked", raiseWindow: "locked", hideMenuBar: "locked", hideDock: "locked", hideDesktop: "locked", hideTaskbar: "locked", editableRecording: "locked", recordSystemAudio: "locked", microphone: "locked", videoQuality: "locked", resolutionCap: "locked", frameRate: "locked", hotkey: "locked",
+  // The Recording source control's screens and windows (issue #53), locked together.
+  screen: "locked", window: "locked", outputFolder: { lockedChoices: ["change"] }, fileName: "locked", countdown: "locked", countdownSound: "locked", studioOnStart: "locked", raiseWindow: "locked", hideMenuBar: "locked", hideDock: "locked", hideDesktop: "locked", hideTaskbar: "locked", editableRecording: "locked", recordSystemAudio: "locked", microphone: "locked", videoQuality: "locked", resolutionCap: "locked", frameRate: "locked", hotkey: "locked",
   notifications: "locked", updateChecks: "locked", updates: "locked", localData: "locked", versionCache: "locked", keptEdits: "locked",
   language: "available", appearance: "available", trayClick: "available", log: "available", about: "available",
   // The first-launch guide's way back (2026-10-26): opening it changes nothing a recording holds; its inputs lock in it.
@@ -79,7 +80,7 @@ export const BUSY_SETTINGS_POLICY: Readonly<Record<string, BusyPolicy>> = {
   // 101) and the microphone's switch, the same settings as Recording settings', locked with them.
   studioType: "locked", studioScreen: "locked", studioSystemAudio: "locked", studioMicrophone: "locked",
   studioHideMenuBar: "locked", studioHideDock: "locked", studioHideDesktop: "locked", studioHideTaskbar: "locked",
-  // The window picker beside the screen's and the app's sound alone (plan 103, D4 and D14): sources, locked with them.
+  // The Source picker's windows and the app's sound alone (plan 103, D4 and D14; issue #53): sources, locked with them.
   studioWindow: "locked", studioOtherAppsAudio: "locked",
   // The input's level between recordings (plan 079, D1): at rest while busy.
   microphoneLevel: "locked",

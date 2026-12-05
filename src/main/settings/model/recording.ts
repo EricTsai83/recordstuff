@@ -3,7 +3,7 @@
  * menu bar, and the video quality with its size estimate.
  */
 import { displayLabel, displayFailureText, windowName, type DisplayInfo } from "../../../shared/display";
-import { displayResolution, primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
+import { primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
 import { translate as t, type Language, type PlainMessageKey } from "../../../shared/i18n";
 import { FRAME_RATES, RESOLUTION_CAPS, VIDEO_QUALITIES, effectiveQuality, estimatedBytesPerMinute, formatBytes, isFrameRateAvailable, type ResolutionCap, type VideoQuality } from "../../../shared/quality";
 import { COUNTDOWN_CHOICES } from "../../../shared/countdown";
@@ -13,6 +13,7 @@ import type { SettingsChoice } from "../../../shared/settings-panel";
 import { abbreviateHome, type AppAction, type AppContext } from "../../app/ui-model";
 import { recordedSize } from "./camera";
 import { type Group, group, switchChoices } from "./group";
+import { chosenDisplayUnavailable, inputNames } from "./inputs";
 
 const VIDEO_QUALITY_LABELS: Record<VideoQuality, PlainMessageKey> = {
   economy: "Economy",
@@ -24,11 +25,6 @@ const RESOLUTION_CAP_LABELS: Record<Exclude<ResolutionCap, "source">, string> = 
   "1440p": "1440p",
   "4k": "4K",
 };
-
-/** Only a chosen display can be unavailable: Primary display always resolves. The Screen row and the status card both ask. */
-export function chosenDisplayUnavailable(ctx: AppContext): boolean {
-  return ctx.display.kind === "display" && !displayResolution(ctx.displays, ctx.display).ok;
-}
 
 /** A screen choice's name with its size in pixels, as the display reports it: `Built-in Display · 3024×1964`. */
 function withResolution(label: string, display: DisplayInfo | undefined): string {
@@ -44,7 +40,12 @@ function displayFrame(display: DisplayInfo, language: Language): SettingsChoice[
     name: displayLabel({ id: display.id, label: display.label }, language), pixels: pixels(display) };
 }
 
-export function screenGroup(ctx: AppContext, enabled: boolean): Group {
+/**
+ * The Recording source control's screens (issue #53, the maintainer's decision of 2026-12-03): the displays as the desktop
+ * arranges them, with the window grid of group `windows` under them and a line saying what the next recording records.
+ * One source at a time: while a window is chosen no screen is checked.
+ */
+export function screenGroup(ctx: AppContext, enabled: boolean, windows = "window"): Group {
   const preference = ctx.display;
   // An id two displays share cannot be chosen.
   const unique = (display: DisplayInfo): boolean => uniqueDisplay(ctx.displays, display.id) !== undefined;
@@ -60,14 +61,10 @@ export function screenGroup(ctx: AppContext, enabled: boolean): Group {
   const missing = preference.kind === "display" && chosenDisplayUnavailable(ctx) ? preference : undefined;
   if (missing) choices.push({ id: missing.id,
     label: t("{label} — Unavailable", ctx.language, { label: displayLabel(missing, ctx.language) }), enabled: false, checked: true, action: { setDisplay: missing } });
-  // A window as the source (plan 103, step 4c): no display is checked, and the row says which window is recorded.
+  // A window as the source: no display is checked, and the line under the control names the window.
   const source = ctx.source ?? ctx.display;
-  const result = group("screen", t("Screen", ctx.language), enabled, source.kind === "window" ? choices.map((choice) => ({ ...choice, checked: false })) : choices);
-  if (source.kind === "window") {
-    result.note = t("Recording the window {window}. Choose a screen to record it instead.", ctx.language,
-      { window: windowName(source.app.name || source.app.id, source.title, ctx.language) });
-    result.noteKind = "status";
-  }
+  const result = group("screen", t("Recording source", ctx.language), enabled, source.kind === "window" ? choices.map((choice) => ({ ...choice, checked: false })) : choices);
+  result.source = { windows, next: nextRecording(ctx), kind: source.kind === "window" ? "window" : "display" };
   // Drawn as the desktop's arrangement once every screen that can be chosen knows its place; otherwise a menu.
   const placed = choices.filter((choice) => choice.id !== "primary" && choice.enabled);
   if (placed.length > 0 && placed.every((choice) => choice.display)) result.control = "arrangement";
@@ -83,6 +80,53 @@ export function screenGroup(ctx: AppContext, enabled: boolean): Group {
     // The reason already says what to do next.
     reason: displayFailureText(ctx.displayFailure, ctx.language), guidance: "" });
   return result;
+}
+
+/**
+ * What the next recording records, as the line under the Recording source control says it (issue #53): the display, the
+ * chosen window and where recordings go once it closes, or that the chosen window closed and recordings went back.
+ */
+function nextRecording(ctx: AppContext): string {
+  const language = ctx.language;
+  const display = inputNames(ctx).screen;
+  const source = ctx.source ?? ctx.display;
+  // A chosen display that is not connected is never promised as where recordings go (sol-loop S2).
+  const unavailable = chosenDisplayUnavailable(ctx);
+  if (source.kind === "window") {
+    const window = windowName(source.app.name || source.app.id, source.title, language);
+    return unavailable ? t("Next recording: the window {window}. Once it closes, choose a screen: {display} is unavailable.", language, { window, display })
+      : t("Next recording: the window {window}. Once it closes, recordings go back to {display}.", language, { window, display });
+  }
+  if (ctx.closedWindow) {
+    const window = windowName(ctx.closedWindow.app, ctx.closedWindow.title, language);
+    return unavailable ? t("The window {window} closed, and {display} is unavailable. Choose another screen.", language, { window, display })
+      : t("The window {window} closed, so the next recording records {display}.", language, { window, display });
+  }
+  if (unavailable) return t("Selected display is unavailable. Choose another screen.", language);
+  return t("Next recording: {source}.", language, { source: display });
+}
+
+/**
+ * The Recording source control's windows (plan 103, D4; issue #53): the windows on screen as a grid of thumbnails,
+ * covered ones included and minimized ones not (D18), with a search the page runs and Search again. Choosing one makes
+ * it the source; the chosen window is the one checked, by its id while it is listed, as two windows may share a title.
+ * Settings shows it as `window`, the Studio as `studioWindow`.
+ */
+export function windowGroup(ctx: AppContext, enabled: boolean, id: "window" | "studioWindow"): Group {
+  const language = ctx.language;
+  const source = ctx.source ?? ctx.display;
+  const gallery = ctx.windows;
+  const picked = source.kind === "window" ? gallery?.chosen : undefined;
+  const checked = picked ? gallery?.list.find((entry) => entry.id === picked.id && entry.pid === picked.pid) : undefined;
+  const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
+    id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,
+    ...(entry.thumbnail ? { thumbnail: entry.thumbnail } : {}),
+    enabled: true, checked: entry === checked,
+    action: { chooseWindow: { id: entry.id, pid: entry.pid } },
+  }));
+  return { ...group(id, t("Windows", language), enabled, choices),
+    actions: [{ id: "search", label: t(gallery?.searching ? "Searching…" : "Search again", language), enabled: enabled && !gallery?.searching,
+      checked: false, action: "searchWindows" }] };
 }
 
 /**

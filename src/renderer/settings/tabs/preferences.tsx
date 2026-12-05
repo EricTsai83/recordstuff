@@ -13,6 +13,7 @@ import * as model from "../settings-controller";
 import { ShortcutEditor } from "./shortcut-editor";
 import { ShortcutRows } from "./shortcut-list";
 import { DisplayArrangement, FollowPrimary } from "./display-arrangement";
+import { SourcePicker } from "./source-picker";
 import { CameraPreview } from "./camera-preview";
 import { AudioMeter } from "./audio-meter";
 import { DeviceTestStage } from "./device-test";
@@ -101,7 +102,7 @@ function PreferenceRow({ group }: { group: SettingsGroup }) {
           </div>
         ) : <div className="group-title">
           <GroupIcon id={group.id} />
-          {group.kind === "actions" || group.control === "segmented" || group.control === "arrangement" || group.control === "cameraPreview" || group.control === "meter" ? (
+          {group.kind === "actions" || group.control === "segmented" || group.control === "arrangement" || group.source || group.control === "cameraPreview" || group.control === "meter" ? (
             <FieldTitle
               id={`${id}-label`}
               className="group-label text-xs leading-[1.35]"
@@ -121,7 +122,8 @@ function PreferenceRow({ group }: { group: SettingsGroup }) {
           )}
           <Explanation group={group} />
           {/* The Screen row follows the primary display from its title line (2026-10-28, the maintainer's request). */}
-          {group.control === "arrangement" && <FollowPrimary group={group} value={value} disabled={!group.enabled} />}
+          {group.control === "arrangement" && <FollowPrimary group={group} disabled={!group.enabled}
+            value={group.source ? model.confirmed(group) : value} confirmedOnly={Boolean(group.source)} />}
         </div>}
         {group.id !== "log" && <div
           className="controls"
@@ -157,6 +159,9 @@ function PreferenceRow({ group }: { group: SettingsGroup }) {
             />
           ) : group.control === "text" ? (
             <TextSetting group={group} description={description} />
+          ) : group.source ? (
+            // The Recording source control (issue #53): the screens, the window grid under them and what the next recording records.
+            <SourcePicker screen={group} windows={model.view?.groups.find((each) => each.id === group.source!.windows)} describedBy={description || undefined} />
           ) : group.control === "arrangement" ? (
             <DisplayArrangement group={group} value={value} disabled={!group.enabled} describedBy={description || undefined} />
           ) : group.control === "meter" && group.meter ? (
@@ -392,8 +397,10 @@ function CleanupSection({ groups }: { groups: SettingsGroup[] }) {
 }
 
 export function Preferences() {
+  // A Recording source control draws its window grid itself (issue #53), so that group is no row of its own.
+  const drawnWithin = new Set(model.view?.groups.flatMap((group) => group.source ? [group.source.windows] : []));
   const groups =
-    model.view?.groups.filter((group) => group.tab === model.selectedTab) ?? [];
+    model.view?.groups.filter((group) => group.tab === model.selectedTab && !drawnWithin.has(group.id)) ?? [];
   const sections: Array<{ id: string; groups: SettingsGroup[] }> = [];
   for (const group of groups) {
     const id = group.section ?? group.id,

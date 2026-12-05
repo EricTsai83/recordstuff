@@ -1591,22 +1591,39 @@
     overflow-x: hidden;
     overflow-y: auto;
   }
-  /* In the Window menu only the grid scrolls, so the search above it and Search again and Also record other apps' sound
+  /* In the Source menu only the window grid scrolls, so the screens and the search above it and the switches
      below it stay in sight however short the window (2026-12-02); a few rows' room is kept, below which the whole
      menu scrolls as the others do. */
-  .studio-window-menu > * {
+  /* The Source menu holds the screens, the windows and their switches (issue #53): it may take more of a tall window. */
+  .studio-picker-menu.studio-window-menu {
+    max-height: min(85vh, 48rem, var(--available-height, 100vh));
+  }
+  .studio-window-menu > *,
+  .studio-window-menu > .source-picker > *,
+  .studio-window-menu > .source-picker > .source-windows > :not(.studio-window-pane) {
     flex-shrink: 0;
   }
-  .studio-window-menu > .studio-window-pane {
+  /* The Recording source control's wrappers step aside in the menu, so its parts are the menu's own rows and only the
+     window grid gives up room (issue #53). */
+  .studio-window-menu > .source-picker,
+  .studio-window-menu > .source-picker > .source-windows {
+    display: contents;
+  }
+  .studio-window-menu .studio-window-pane {
     display: flex;
     flex-direction: column;
     flex-shrink: 1;
     min-height: 0;
   }
   /* The search and the grid's least room are kept, so in a very short window the menu scrolls rather than the grid
-     running under Search again and the switch (review pass 1). */
-  .studio-window-menu > .studio-window-pane:has(> .studio-window-grid) {
-    min-height: calc(--spacing(9) + --spacing(24));
+     running under the switches below it (review pass 1). */
+  .studio-window-menu .studio-window-pane:has(> .studio-window-grid) {
+    min-height: calc(--spacing(9) + --spacing(42));
+  }
+  /* One whole row of cards, titles included, before the menu scrolls instead (desktop round, 2026-12-05: a grid
+     squeezed to its thumbnails' tops named no window). */
+  .studio-window-menu .studio-window-pane > .studio-window-grid {
+    min-height: --spacing(42);
   }
   .studio-window-pane > .studio-window-grid {
     min-height: --spacing(24);
@@ -2076,14 +2093,75 @@
   .row-line:has(> .controls > .text-field) > .group-title {
     min-height: --spacing(7);
   }
-  /* The Screen row's arrangement takes the row's full width under its label. */
-  .row-line:has(> .controls > .arrangement) {
+  /* The Screen row's arrangement, and the Recording source control around it (issue #53), take the row's full width
+     under its label. */
+  .row-line:has(> .controls > :is(.arrangement, .source-picker)) {
     flex-direction: column;
     align-items: stretch;
     gap: --spacing(2.5);
   }
-  .controls:has(> .arrangement) {
+  .controls:has(> :is(.arrangement, .source-picker)) {
     max-width: 100%;
+  }
+  /* The Recording source control (issue #53): the screens, the windows under them, and the line on what the next
+     recording records, which keeps two lines' room so a longer one moves nothing below it. */
+  .source-picker {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(3);
+  }
+  .source-windows {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(2);
+    min-width: 0;
+  }
+  /* Search again wraps under the heading rather than past the card in a narrow, zoomed window (U067-2). */
+  .source-windows-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 --spacing(2);
+    min-height: --spacing(7);
+  }
+  .source-windows-label {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .source-windows-head > .studio-picker-action {
+    margin-inline: 0;
+  }
+  .source-failure {
+    margin: 0;
+    font-size: var(--text-2xs);
+    color: var(--destructive-ink);
+  }
+  .source-next {
+    margin: 0;
+    font-size: var(--text-2xs);
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+  /* In Recording settings the windows are smaller cards, as many across as fit, and at most two rows show before the
+     grid scrolls, a strip of the third left in sight to say so (desktop round, 2026-12-05: a dozen windows three across
+     took several screens and pushed the line and the rest of the section out of sight). */
+  .source-picker:not([data-in-menu]) .studio-window-grid {
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    max-height: 22rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* In the Studio's Source menu the screens are drawn smaller, so the window grid keeps its room. */
+  .source-picker[data-in-menu] .arrangement {
+    --arrangement-scale: 0.85;
+  }
+  .source-picker[data-in-menu] .arrangement-follow {
+    align-self: flex-start;
   }
   /* Everything drawn inside the stage scales by one factor (2026-10-28, the maintainer's request: the screens, their
      labels and the room between them a little larger), the stage itself as it was. */

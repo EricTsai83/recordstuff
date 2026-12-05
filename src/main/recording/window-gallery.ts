@@ -30,7 +30,8 @@ export interface GalleryWindow {
 /**
  * The Recording Studio's windows (plan 103, step 4, D4): the windows on screen, covered ones included and minimized
  * ones not (D18), each with a thumbnail that fills in as the engine takes them, one at a time. Refreshed when the
- * Studio comes into sight and by its Search again, never while a session runs; one refresh at a time, a second one
+ * Studio comes into sight, when the Settings window comes forward (issue #53: Recording settings list them too) and by
+ * Search again, never while a session runs; one refresh at a time, a second one
  * asked meanwhile running once the first ends. A thumbnail is served by its address until the next refresh drops it.
  */
 export class WindowGallery {
