@@ -1662,7 +1662,7 @@ test("S155 in a short window the Source picker's menu lies inside it, its search
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 960); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
-    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false,
+    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: {
       list: Array.from({ length: 15 }, (_, n) => ({ id: 100 + n, pid: 600 + n, appId: "com.apple.TextEdit", app: "TextEdit", title: `Note ${n + 1}` })) } };
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
