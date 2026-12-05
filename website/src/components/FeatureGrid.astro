@@ -4,18 +4,32 @@ import { features } from "../content/site";
 
 /** Chinese in the English copy ("English and 繁體中文") is marked as such, so a screen reader speaks it in a Chinese voice. */
 const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
-/** One line icon per feature, drawn like the specs band's icons below them (24-unit grid, 1.6 stroke). */
+/**
+ * One low-poly glyph per feature, cut like the demo's moon: flat facets lit from the upper left, the lit faces in the
+ * moon's cream and the shaded ones in slate, light enough to stand off the page's dark background (48-unit grid).
+ */
+const C = { lit: "#f8eed3", cream: "#e8dcbc", tan: "#cbbd99", n1: "#9aa4b8", n2: "#7c879d", n3: "#626d84", n4: "#232833" };
+const tri = (points: string, fill: string) => `<polygon points="${points}" fill="${fill}"/>`;
 const icons = [
-  `<path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9.5A1.5 1.5 0 0 0 19.5 8h-7.2L10 5.5H4.5A1.5 1.5 0 0 0 3 7v.5Z"/>`,
-  `<path d="M12 3.5 19 6v5.5c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.5 10"/>`,
-  `<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"/>`,
+  // A folder: the tab and back panel in shade, the front leaf split on a diagonal into a lit and a shaded facet.
+  [tri("4,6 18,6 22,11 44,11 44,18 4,18", C.n3), tri("4,6 18,6 22,11 4,11", C.n2),
+   tri("4,18 44,18 4,44", C.cream), tri("44,18 44,44 4,44", C.tan)].join(""),
+  // A shield cut like a gem, with a check across it.
+  [tri("24,4 8,10 24,22", C.lit), tri("24,4 40,10 24,22", C.cream), tri("8,10 8,25 24,22", C.cream),
+   tri("40,10 40,25 24,22", C.n1), tri("8,25 24,44 24,22", C.tan), tri("40,25 24,44 24,22", C.n2),
+   `<polyline points="16,23 22,29 33,17" fill="none" stroke="${C.n4}" stroke-width="3.2" stroke-linejoin="miter"/>`].join(""),
+  // A globe: flat facets only, split along a meridian and an equator into lit and shaded bands.
+  [tri("17,4 24,4 24,24 4,24 4,17", C.lit), tri("24,4 31,4 44,17 44,24 24,24", C.n1),
+   tri("4,24 24,24 24,44 17,44 4,31", C.cream), tri("24,24 44,24 44,31 31,44 24,44", C.n3),
+   tri("24,4 17,24 24,44 17,44 10,24 17,4", C.cream), tri("24,4 31,24 24,44 31,44 38,24 31,4", C.n2),
+   tri("4,22 44,22 44,26 4,26", C.tan)].join(""),
 ];
 ---
 
 <ul class="features">
   {features.map((feature, index) => (
     <li class="feature">
-      <svg class="feature-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><Fragment set:html={icons[index]} /></svg>
+      <svg class="feature-icon" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><Fragment set:html={icons[index]} /></svg>
       <h3>{runs(feature.title).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</h3>
       <p>{runs(feature.body).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</p>
     </li>
@@ -34,8 +48,7 @@ const icons = [
     border-top: 1px solid var(--border-strong);
   }
   .feature-icon {
-    margin-bottom: 1rem;
-    color: var(--fg);
+    margin-bottom: 1.1rem;
   }
   .feature h3 {
     font-size: 1.1rem;
@@ -56,13 +69,15 @@ const icons = [
     }
     .feature {
       display: grid;
-      grid-template-columns: 1.6rem minmax(0, 1fr);
-      column-gap: 0.75rem;
+      grid-template-columns: 2.4rem minmax(0, 1fr);
+      column-gap: 0.9rem;
       padding-top: 1.1rem;
     }
     .feature-icon {
       grid-row: span 2;
-      margin: 0.1rem 0 0;
+      width: 2.4rem;
+      height: 2.4rem;
+      margin: 0.15rem 0 0;
     }
   }
 </style>
