@@ -9,5 +9,31 @@ import { notFound } from "../content/site";
     <ul class="prose">
       {notFound.links.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
     </ul>
+    <!-- A recording's timeline with this page's part cut out: the editor's hatching where the frames were, like the cut
+         demonstration on the home page. The page is the part that was removed. -->
+    <figure class="lost-cut" aria-hidden="true">
+      <svg viewBox="-2 -2 484 92">
+        <defs>
+          <pattern id="lost-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#0a0a0c" /><rect width="5" height="10" fill="#3a3a40" /></pattern>
+        </defs>
+      <g transform="translate(0 0)"><rect width="80" height="56" fill="#141824" /><polygon points="0,40 20,30 40,38 62,26 80,34 80,56 0,56" fill="#2a3142" /><polygon points="40,38 62,26 80,34 80,56 50,56" fill="#1c2232" /><polygon points="58,9 62,9 62,13 58,13" fill="#f8eed3" /><rect width="80" height="56" fill="none" stroke="#000" stroke-opacity="0.55" /></g>
+      <g transform="translate(80 0)"><rect width="80" height="56" fill="#141824" /><polygon points="0,40 20,30 40,38 62,26 80,34 80,56 0,56" fill="#262d3e" /><polygon points="40,38 62,26 80,34 80,56 50,56" fill="#1c2232" /><polygon points="55,10 59,10 59,14 55,14" fill="#f8eed3" /><rect width="80" height="56" fill="none" stroke="#000" stroke-opacity="0.55" /></g>
+      <g transform="translate(320 0)"><rect width="80" height="56" fill="#141824" /><polygon points="0,40 20,30 40,38 62,26 80,34 80,56 0,56" fill="#2a3142" /><polygon points="40,38 62,26 80,34 80,56 50,56" fill="#1c2232" /><polygon points="46,13 50,13 50,17 46,17" fill="#f8eed3" /><rect width="80" height="56" fill="none" stroke="#000" stroke-opacity="0.55" /></g>
+      <g transform="translate(400 0)"><rect width="80" height="56" fill="#141824" /><polygon points="0,40 20,30 40,38 62,26 80,34 80,56 0,56" fill="#262d3e" /><polygon points="40,38 62,26 80,34 80,56 50,56" fill="#1c2232" /><polygon points="43,14 47,14 47,18 43,18" fill="#f8eed3" /><rect width="80" height="56" fill="none" stroke="#000" stroke-opacity="0.55" /></g>
+        <rect x="160" width="160" height="56" fill="url(#lost-hatch)" opacity="0.9" />
+        <rect x="160" width="160" height="56" fill="none" stroke="#f2cf7c" stroke-width="2" />
+        <text x="240" y="34" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" font-weight="500" fill="#f2cf7c">404</text>
+        <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="#8a8a87">
+          <text x="0" y="78">0:00</text><text x="80" y="78">0:01</text><text x="160" y="78">0:02</text><text x="320" y="78">0:04</text><text x="400" y="78">0:05</text>
+        </g>
+      </svg>
+      <figcaption>This part was cut.</figcaption>
+    </figure>
   </TextPage>
 </Layout>
+
+<style>
+  .lost-cut { margin: 3.5rem 0 0; }
+  .lost-cut svg { display: block; width: 100%; height: auto; }
+  .lost-cut figcaption { margin-top: 0.6rem; font-family: var(--font-mono); font-size: 0.8rem; color: var(--fg-dim); }
+</style>

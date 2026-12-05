@@ -1,8 +1,10 @@
 ---
 /**
- * The walkthrough's campsite as a small floating island: a faceted rock, its pine, tent and campfire under the moon, lit
- * from the upper left like everything else. It fills the empty column beside "What you get" on a wide screen (the
- * maintainer's request, 2026-12-05); a picture only, so hidden from assistive technology.
+ * The walkthrough's campsite as a small floating island, lit from the upper left like everything else: what you get, kept
+ * at your own camp. Its props stand for the list beside it: a crate holding two MP4s (your files stay yours), the tent
+ * (shelter: it keeps what it can), and a signpost with an A board and a 文 board (English and 繁體中文). It fills the empty
+ * column beside "What you get" on a wide screen (the maintainer's request, 2026-12-05); a picture only, so hidden from
+ * assistive technology.
  */
 interface Props { class?: string }
 const { class: className } = Astro.props;
@@ -42,5 +44,19 @@ const { class: className } = Astro.props;
   <polygon points="-12,-4 12,0 -12,0" fill="#6b4630"/>
   <polygon points="-6,-2 0,-22 6,-2" fill="#ff8a3d"/>
   <polygon points="-3,-2 0,-14 3,-2" fill="#ffd27a"/>
+  </g>
+  <!-- a crate of two MP4s, each a tiny frame of the night, in front of the tent -->
+  <g transform="translate(130 190)">
+    <polygon points="2,-14 15,-14 15,-2 2,-2" fill="#141824" transform="rotate(-8 8 -8)" /><polygon points="4,-11 6,-11 6,-9 4,-9" fill="#f8eed3" transform="rotate(-8 8 -8)" />
+    <polygon points="13,-15 26,-15 26,-3 13,-3" fill="#141824" transform="rotate(7 19 -9)" /><polygon points="21,-12 23,-12 23,-10 21,-10" fill="#f8eed3" transform="rotate(7 19 -9)" />
+    <polygon points="0,-6 28,-6 28,8 0,8" fill="#cbbd99" /><polygon points="0,-6 28,-6 0,4" fill="#e8dcbc" />
+  </g>
+  <!-- a signpost: one board says A, the other 文 -->
+  <g transform="translate(282 186)">
+    <polygon points="-2,-38 2,-38 2,0 -2,0" fill="#4a3a2c" />
+    <polygon points="-30,-36 -2,-36 -2,-24 -30,-24 -36,-30" fill="#e8dcbc" /><polygon points="-36,-30 -30,-36 -2,-36 -2,-32" fill="#f8eed3" />
+    <text x="-17" y="-26.6" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#232833">A</text>
+    <polygon points="2,-21 26,-21 32,-15 26,-9 2,-9" fill="#7c879d" /><polygon points="2,-21 26,-21 32,-15 2,-17" fill="#9aa4b8" />
+    <text x="15" y="-11.4" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="9.5" font-weight="700" fill="#232833">文</text>
   </g>
 </svg>
