@@ -20,8 +20,8 @@
     </svg>
     <svg class="range" viewBox="0 0 1440 220" preserveAspectRatio="none">
       <polygon class="far" points="0,150 140,96 260,128 400,58 520,118 660,74 780,124 920,46 1060,108 1180,70 1300,116 1440,84 1440,220 0,220" />
-      <polygon class="lit" points="400,58 470,128 330,128" />
-      <polygon class="lit" points="920,46 1000,120 840,120" />
+      <polygon class="lit" points="400,58 520,118 450,165" />
+      <polygon class="lit" points="140,96 260,128 200,160" />
       <!-- With the sun behind the range its near side stays in shadow; the light spilling over the ridge lifts its facets
            unevenly, most beside the sun, and the ridge takes a thin rim that fades with distance. -->
       <g class="sunlit">
@@ -62,7 +62,6 @@
   </div>
   <div class="closing-panel">
     <h2 id="closing-title" class="closing-title display"><span>Catch what’s</span> <span>worth sharing.</span></h2>
-    <p class="closing-copy">Recordings, settings and logs stay on your computer.</p>
     <a class="btn btn-primary btn-lg" href="/download">Download RecordStuff</a>
   </div>
 </section>
@@ -144,19 +143,17 @@
     gap: 0.9rem;
     text-align: center;
   }
+  /* The closing line is the page's last word, set large (the maintainer's request, 2026-12-05); its second half catches
+     the dawn's light, the colour of the ridge's rim. */
   .closing-title {
-    font-size: clamp(1.5rem, 3vw, 2.1rem);
-    line-height: 1.05;
+    font-size: clamp(2.3rem, 5.4vw, 4.2rem);
+    line-height: 1.02;
+    letter-spacing: -0.045em;
     text-wrap: balance;
   }
   .closing-title span { white-space: nowrap; }
-  .closing-copy {
-    margin-top: 0.4rem;
-    max-width: 44ch;
-    color: var(--fg-muted);
-    text-wrap: balance;
-  }
-  .closing .btn { margin-top: 0.6rem; }
+  .closing-title span + span { color: #f7c994; }
+  .closing .btn { margin-top: 1.4rem; }
   @media (max-width: 360px) {
     .closing .btn { padding-inline: 1.1rem; }
   }
@@ -279,6 +276,16 @@
   .range .far { fill: #15182a; }
   .range .lit { fill: #1b1f34; }
   .range .near { fill: #0f1119; }
+  /* The footer has no band of its own under the range (the maintainer's request, 2026-12-05): it takes the near range's
+     colour, loses its rule and rises into the range's solid foot, so its line reads as written on the ground. */
+  :global(.page:has(.closing) .footer) {
+    position: relative;
+    z-index: 1;
+    margin-top: -2rem;
+    padding-top: 0;
+    border-top: 0;
+    background: #0f1119;
+  }
   /* Before the dawn plays the clock waits at 0 (night); then it runs once, linearly: the curves above give it its shape. */
   .closing[data-dawn="wait"] .closing-bg { --progress: 0; }
   .closing[data-dawn="go"] .closing-bg { animation: dawn-clock var(--run) linear both; }

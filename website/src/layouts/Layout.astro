@@ -126,10 +126,6 @@ const favicon =
             <span>&copy; {year} {footer.author} · <a class="footer-license" href={links.license} target="_blank" rel="noopener noreferrer">{footer.license}</a></span>
             {!reverified && <span class="footer-warn">Preview build: release manifest not re-verified</span>}
           </div>
-          <div class="footer-links">
-            <a href={links.repository} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href="/download">Download</a>
-          </div>
         </div>
       </footer>
     </div>
@@ -329,15 +325,18 @@ const favicon =
     color: var(--fg-dim);
     font-size: 0.85rem;
   }
+  /* The footer holds only the brand line, set to the right (the maintainer's choice, 2026-12-05; GitHub and Download
+     are in the nav). */
   .footer-inner {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.75rem 1.5rem;
     flex-wrap: wrap;
   }
   .footer-brand {
     display: flex;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.6rem;
     flex-wrap: wrap;
@@ -356,16 +355,6 @@ const favicon =
     color: var(--warn);
     font-family: var(--font-mono);
     font-size: 0.75rem;
-  }
-  .footer-links {
-    display: flex;
-    gap: 1.25rem;
-  }
-  .footer-links a {
-    transition: color 0.2s ease;
-  }
-  .footer-links a:hover {
-    color: var(--fg);
   }
   /* Centre the mark on the cap band of the word beside it. Plain flex centring
      aligns it to the line box, whose descender space leaves the mark sitting
