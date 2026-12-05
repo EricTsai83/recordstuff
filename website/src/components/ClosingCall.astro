@@ -120,14 +120,17 @@
     const sway = peakMark.querySelector<HTMLElement>("[data-peak-sway]")!;
     const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
-    peakHit.addEventListener("pointerenter", () => {
-      if (finePointer.matches && !calm.matches && peakScene.dataset.peak === "hidden") sway.dataset.playing = "";
+    peakHit.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse" && finePointer.matches && !calm.matches && peakScene.dataset.peak === "hidden") sway.dataset.playing = "";
     });
+    calm.addEventListener("change", () => { if (calm.matches) delete sway.dataset.playing; });
     sway.addEventListener("animationend", () => {
       if (!sway.getAnimations({ subtree: true }).some((animation) => animation.playState === "running")) delete sway.dataset.playing;
     });
     peakHit.addEventListener("click", () => {
       if (peakScene.dataset.peak !== "hidden") return;
+      // The rise takes over from any dance in progress, so the landing waits only for the rise.
+      delete sway.dataset.playing;
       land();
       peakScene.dataset.peak = "rising";
       peakMark.removeAttribute("tabindex");

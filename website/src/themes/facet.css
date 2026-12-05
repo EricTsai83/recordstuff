@@ -175,8 +175,9 @@ html[data-theme="ember"] :is(.cut-pill, .copy, .platform-switch) { --c: 7px; --b
 html[data-theme="ember"] :is(kbd, .prose code) { --c: 4px; --bw: 1px; }
 /* The new copy catches a little more light than the original. */
 html[data-theme="ember"] .cut-new { --bevel-top: color-mix(in oklch, var(--card-top) 82%, white); --bevel-left: color-mix(in oklch, var(--card-left) 85%, white); }
-/* The element keeps a 1px transparent border for its size; the solid drawn on ::before reaches 1px past it with its own
-   2px rim (the --bw a pseudo-element gets from the shapes rule above), the look the maintainer approved. */
+/* The element keeps a 1px transparent border for its size. The solid on ::before is placed from the padding edge, so its
+   inset of -1px puts its outer edge on the element's border edge; its own rim is 2px (the --bw a pseudo-element gets from
+   the shapes rule above), the look the maintainer approved. */
 html[data-theme="ember"] :is(.copy, .platform-switch) {
   position: relative;
   isolation: isolate;
