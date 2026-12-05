@@ -339,11 +339,26 @@
   /* Once the dawn has settled it peeks out a little further now and then, and under the pointer. */
   .closing[data-peak="hidden"][data-idle] .peak-mark { animation: peak-hint 5s ease-in-out 1s infinite; }
   .closing[data-peak="hidden"][data-offscreen] .peak-mark { animation-play-state: paused; }
-  .closing[data-peak="hidden"]:has(.peak-hit:hover) .peak-mark { animation: none; translate: 0 -6px; transition: translate 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+  /* Under the pointer it bounces like a ball in the notch, each hop lower than the last, again and again while hovered:
+     it rises easing out, falls easing in, and lands on its rest. */
+  .closing[data-peak="hidden"]:has(.peak-hit:hover) .peak-mark { animation: peak-bounce 1.3s infinite; }
+  @keyframes peak-bounce {
+    0% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
+    18% { translate: 0 -20px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    36% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
+    48% { translate: 0 -9px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    60% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
+    68% { translate: 0 -3px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    76%, 100% { translate: 0 0; }
+  }
+  /* The idle hint: the same bounce, smaller, once every few seconds. */
   @keyframes peak-hint {
     0%, 80%, 100% { translate: 0 0; }
-    86% { translate: 0 -9px; }
-    92% { translate: 0 1px; }
+    80% { animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
+    85% { translate: 0 -10px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    90% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
+    93.5% { translate: 0 -3px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    97% { translate: 0 0; }
   }
   .closing[data-peak="hidden"] .peak-label { opacity: 0; }
   /* Pressed: it spins once as it leaps up past the summit, overshoots a touch and settles; its label follows. */
