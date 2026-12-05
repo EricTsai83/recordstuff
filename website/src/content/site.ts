@@ -22,11 +22,11 @@ export const meta = {
 
 export const hero = {
   title: "Record it. Trim it. Share it.",
-  /** Under the headline: what the app is, for a visitor who has never heard of it, in one sentence (trimming is in the
-      headline and has a section of its own). */
-  lede: "A free, open-source menu bar app that records your Mac's screen and sound to a plain MP4.",
-  /** The lede for a Windows visitor, shown with the Windows button: the same facts without the Mac's menu bar. */
-  ledeWindows: "A free, open-source app that records your screen and sound to a plain MP4.",
+  /** Under the headline: what the app is, for a visitor who has never heard of it, on one line on a desktop: free, open
+      source, records and trims, on either platform (the maintainer's wording brief, 2026-12-05). */
+  lede: "A free, open-source screen recorder with trimming built in.",
+  /** The lede for a Windows visitor, shown with the Windows button (the same words since the lede names no platform). */
+  ledeWindows: "A free, open-source screen recorder with trimming built in.",
   primaryCta: "Download for macOS",
   /** Replaces the macOS button for Windows visitors, only while the release carries the installer. */
   windowsCta: "Download for Windows",
