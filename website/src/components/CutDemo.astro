@@ -8,15 +8,17 @@
  *
  * Every moving part moves by transform, opacity or clip only, on its own layer, so the frames are drawn once and never
  * relaid out or repainted while they slide (closing up by flex-basis repainted all six landscapes on every frame).
+ * The ruler is the time axis and stays still, as an editor's does: the strip closes up under it, so 0:00-0:06 keep their
+ * places and only the last second's tick and the old end fade away (labels that slid and then changed their digits read
+ * as a jolt, the maintainer's note of 2026-12-05). The removal is one glide on one curve, and the length rolls from 0:08
+ * to 0:06 with it.
  */
 import Landscape from "./scenes/FacetLandscape.astro";
 
 const frames = Array.from({ length: 8 }, (_, i) => i);
 /** Each frame looks a little further along, so the strip reads as time passing (a slow pan, never past the scene's edge). */
 const view = (i: number): string => `${120 + i * 18} ${40 + i * 6} 1360 765`;
-/** The ruler's seconds before the cut and after it: the two removed seconds go, so the later ones move up by two. */
-const before = (i: number): string => `0:0${i}`;
-const after = (i: number): string => (i < 2 ? before(i) : i < 4 ? "" : `0:0${i - 2}`);
+const label = (i: number): string => `0:0${i}`;
 /** Odd seconds are left unlabelled on a phone, where eight labels would touch. */
 const odd = (label: string): string | undefined => (/[13579]$/.test(label) ? "odd" : undefined);
 /** The removed seconds, and the ones after them that slide left to close the gap. */
@@ -56,10 +58,8 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
         <span class="cut-sel"></span>
         <span class="cut-sel-edge"></span>
         <div class="cut-ruler mono">
-          {frames.map((i) => <span class="cut-sec" data-part={part(i)}>{i < 2
-            ? <span class:list={[odd(before(i))]}>{before(i)}</span>
-            : <><span class:list={["was", odd(before(i))]}>{before(i)}</span><span class:list={["now", odd(after(i))]}>{after(i)}</span></>}</span>)}
-          <span class="cut-end" data-part="shift"><span class="was">0:08</span><span class="now">0:06</span></span>
+          {frames.map((i) => <span class="cut-sec" data-part={i === 7 ? "tail" : undefined}><span class:list={[odd(label(i))]}>{label(i)}</span></span>)}
+          <span class="cut-end" data-part="tail"><span>0:08</span></span>
         </div>
       </div>
       <div class="cut-files">
@@ -102,7 +102,6 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     root.dataset.cutReady = "";
     const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
     const drag = "cubic-bezier(0.65, 0, 0.35, 1)";
-    const close = "cubic-bezier(0.3, 0.7, 0, 1)";
     let run = 0;
     let ticket = 0;
     const live = (): boolean => ticket === run;
@@ -120,8 +119,10 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     const settle = (): void => { mine.forEach((animation) => animation.cancel()); mine.clear(); };
     const step = (n: number): void => { root.dataset.step = String(n); };
     const gone = $$('[data-part="gone"]');
-    const goneFrames = gone.filter((element) => !element.classList.contains("cut-sec"));
-    const goneSeconds = gone.filter((element) => element.classList.contains("cut-sec"));
+    const shifting = $$('[data-part="shift"]');
+    const tail = $$('[data-part="tail"]');
+    const lengthWas = $<HTMLElement>(".cut-len .was");
+    const lengthNow = $<HTMLElement>(".cut-len .now");
     const play = async (): Promise<void> => {
       ticket = ++run;
       // Replay stays where it is, so its keyboard focus survives a replay; from the first press it ignores more.
@@ -163,28 +164,27 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
         each([$(".cut-sel"), $(".cut-sel-edge")], [{ opacity: 1 }, { opacity: 0 }], 220),
         move($(".cut-hatch"), [{ opacity: 0 }, { opacity: 1 }], 240),
       ]);
+      await wait(200);
       if (!live()) return;
-      // The two seconds lift out as one piece; the rest starts closing in before they are gone and eases into place.
-      const lifting = Promise.all([
-        each(goneFrames, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px) scale(0.97)" }], 360),
-        each(goneSeconds, [{ opacity: 1 }, { opacity: 0 }], 200),
-      ]);
-      await wait(240);
-      if (!live()) return;
+      // One glide on one curve: the later seconds slide over the removed ones as these fade, the shadow narrows with the
+      // strip, the ruler's last tick and old end fade as the strip's end passes them, and the length rolls to 0:06.
       root.dataset.cut = "closing";
+      const glide = "cubic-bezier(0.45, 0, 0.15, 1)";
+      const span = 760;
       const closing = Promise.all([
-        each($$('[data-part="shift"]'), [{ transform: "translateX(0)" }, { transform: "translateX(-25cqw)" }], 520, close),
-        move($(".cut-shade"), [{ transform: "scaleX(1)" }, { transform: "scaleX(0.75)" }], 520, close),
+        each(shifting, [{ transform: "translateX(0)" }, { transform: "translateX(-25cqw)" }], span, glide),
+        move($(".cut-shade"), [{ transform: "scaleX(1)" }, { transform: "scaleX(0.75)" }], span, glide),
+        // The removed seconds stay until the sliding ones have covered them, so no gap ever opens in the strip.
+        each(gone, [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], span, "linear"),
+        each(tail, [{ opacity: 1 }, { opacity: 0, offset: 0.6 }, { opacity: 0 }], span, "ease-out"),
+        move(lengthWas, [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-0.9em)" }], span, glide),
+        move(lengthNow, [{ opacity: 0, transform: "translateY(0.9em)" }, { opacity: 1, transform: "translateY(0)" }], span, glide),
       ]);
-      await wait(360);
+      await wait(span * 0.6);
       if (!live()) return;
       step(2);
       const copy = move($(".cut-new"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 420);
-      await wait(160);
-      if (!live()) return;
-      // The gap has shut: the times change now, the old digits out before the new ones in.
-      root.dataset.cut = "closed";
-      await Promise.all([lifting, closing, copy, wait(320)]);
+      await Promise.all([closing, copy]);
       if (!live()) return;
       // Hand the result back to the stylesheet, which draws the same picture with the same transforms.
       root.dataset.cut = "end";
@@ -261,7 +261,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     --pill-room: 2.1rem;
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-    gap: 4rem;
+    gap: 5rem;
     align-items: center;
     padding-block: calc(var(--section-y) * 0.7);
   }
@@ -271,7 +271,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     text-wrap: balance;
   }
   .cut-lede {
-    margin-top: 1rem;
+    margin-top: 1.5rem;
     max-width: 32ch;
     color: var(--fg-muted);
     text-wrap: pretty;
@@ -302,8 +302,8 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   .cut-name-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cut-meta { flex: none; display: inline-flex; align-items: center; gap: 0.9rem; }
   .cut-len { font-size: 0.72rem; color: var(--fg-dim); }
-  /* The two lengths share one place and cross-fade, so the line never reflows. */
-  .cut-len b { display: inline-grid; font-weight: 500; color: var(--fg); }
+  /* The two lengths share one place and roll past each other, so the line never reflows. */
+  .cut-len b { display: inline-grid; overflow: hidden; font-weight: 500; color: var(--fg); }
   .cut-len b > span { grid-area: 1 / 1; }
 
   /* The track sizes the frames and the ruler's seconds alike (an eighth of its width each). */
@@ -312,14 +312,13 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   /* Each frame carries its own piece of the outline, so the strip's rounded end travels with its last frame. */
   .cut-frame { position: relative; flex: 0 0 12.5cqw; height: 100%; overflow: hidden; background: #000; }
   .cut-frame svg { display: block; width: 100%; height: 100%; }
+  /* The later seconds pass over the removed ones and their hatching as they close up. */
+  .cut-frame[data-part="shift"] { z-index: 2; }
   .cut-frame::after { content: ""; position: absolute; inset: 0; border-block: 1px solid var(--border-strong); border-right: 1px solid rgba(0, 0, 0, 0.55); pointer-events: none; }
   .cut-frame:first-child, .cut-frame:first-child::after { border-radius: 0.7rem 0 0 0.7rem; }
   .cut-frame:first-child::after { border-left: 1px solid var(--border-strong); }
   .cut-frame:last-child, .cut-frame:last-child::after { border-radius: 0 0.7rem 0.7rem 0; }
   .cut-frame:last-child::after { border-right-color: var(--border-strong); }
-  /* The two removed frames and their hatching shrink about one point, their shared edge, so they lift out as one piece. */
-  .cut-frame:nth-child(3) { transform-origin: 100% 50%; }
-  .cut-frame:nth-child(4) { transform-origin: 0 50%; }
   /* The strip's shadow, a layer of its own that narrows with it. */
   .cut-shade { position: absolute; left: 0; top: var(--pill-room); width: 100cqw; height: var(--strip-h); border-radius: 0.7rem; box-shadow: 0 28px 56px -30px rgba(0, 0, 0, 0.9); transform-origin: 0 50%; }
   /* The removed seconds, hatched as the editor marks a removed range. */
@@ -332,6 +331,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     background: repeating-linear-gradient(135deg, rgba(10, 10, 12, 0.72) 0 5px, rgba(70, 70, 76, 0.55) 5px 10px);
     opacity: 0;
     pointer-events: none;
+    z-index: 1;
   }
   /* The selection in two pieces: its body, revealed from the left, and its right edge with the handle, which travels
      with the reveal, so the box is whole at every moment of the drag. */
@@ -344,6 +344,7 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
     box-shadow: 0 0 0 4px rgba(242, 207, 124, 0.1);
     opacity: 0;
     pointer-events: none;
+    z-index: 3;
   }
   .cut-sel { left: 25cqw; width: calc(25cqw - 0.6rem); border-right: 0; border-radius: 0.6rem 0 0 0.6rem; clip-path: inset(-8px 0 -8px -8px); }
   .cut-sel-edge { left: calc(50cqw - 0.6rem); width: 0.6rem; border-left: 0; border-radius: 0 0.6rem 0.6rem 0; clip-path: inset(-8px -8px -8px 0); }
@@ -378,22 +379,19 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
 
   /* Moving parts get their own layers from the first play on, and keep them, so sliding repaints nothing and the end
      hands over without redrawing. */
-  .cut[data-anim] :is([data-part], .cut-shade, .cut-hatch, .cut-sel, .cut-sel-edge, .cut-pill, .cut-new) { will-change: transform, opacity; }
+  .cut[data-anim] :is([data-part], .cut-shade, .cut-hatch, .cut-sel, .cut-sel-edge, .cut-pill, .cut-new, .cut-len b > span) { will-change: transform, opacity; }
 
   /* Before and after the cut. The stylesheet draws the result ("end", also without scripting) with the same opacity and
-     transforms the animation ends on, so handing over changes nothing on screen or in layout. While the script plays, the
-     removed seconds stay until it lifts them out, and the times change once the gap has shut: old digits out, then new in. */
+     transforms the animation ends on, so handing over changes nothing on screen or in layout. */
   .cut .was { opacity: 0; }
   .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .was { opacity: 1; }
   .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .now { opacity: 0; }
-  .cut:is([data-cut="closed"], [data-cut="end"]) .was { transition: opacity 0.12s ease-in; }
-  .cut:is([data-cut="closed"], [data-cut="end"]) .now { transition: opacity 0.2s ease-out 0.1s; }
-  .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) [data-part="gone"] { opacity: 0; }
+  .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) :is([data-part="gone"], [data-part="tail"]) { opacity: 0; }
   .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) [data-part="shift"] { transform: translateX(-25cqw); }
   .cut:not([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .cut-shade { transform: scaleX(0.75); }
   .cut:is([data-cut="start"], [data-cut="removing"], [data-cut="closing"]) .cut-new { opacity: 0; }
 
-  .cut-files { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 1.4rem; }
+  .cut-files { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.4rem; }
   .cut-file {
     display: flex;
     align-items: center;
@@ -432,8 +430,13 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   .cut-replay:not([aria-disabled]):hover { color: var(--fg); }
   .cut-replay:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
 
+  /* Wide screens: the demonstration on the left and the words on the right, the mirror of "What you get" above. */
+  @media (min-width: 901px) {
+    .cut { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
+    .cut-copy { order: 2; }
+  }
   @media (max-width: 900px) {
-    .cut { grid-template-columns: 1fr; gap: 2rem; }
+    .cut { grid-template-columns: 1fr; gap: 3rem; }
   }
   /* Phones: the steps are the sentence above, said again; the picture keeps to a short strip. */
   @media (max-width: 640px) {

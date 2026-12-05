@@ -5,10 +5,14 @@
  * already say them, and trimming has its own section below (CutDemo).
  */
 import FeatureGrid from "./FeatureGrid.astro";
+import CampIsland from "./scenes/CampIsland.astro";
 ---
 
 <section class="specs container" aria-labelledby="specs-title" data-reveal>
-  <h2 id="specs-title" class="section-title">What you get</h2>
+  <div class="specs-side">
+    <h2 id="specs-title" class="section-title">What you get</h2>
+    <CampIsland class="specs-art" />
+  </div>
   <FeatureGrid />
 </section>
 
@@ -17,15 +21,24 @@ import FeatureGrid from "./FeatureGrid.astro";
     padding-block: calc(var(--section-y) * 0.8) calc(var(--section-y) * 0.7);
     display: flex;
     flex-direction: column;
-    gap: 2.5rem;
+    gap: 4rem;
   }
+  /* The island shows only beside the list, on a wide screen (:global: it is drawn by CampIsland, outside this scope). */
+  .specs :global(.specs-art) { display: none; }
   .section-title {
     margin-bottom: 0.75rem;
     font-size: clamp(1.6rem, 3vw, 2.2rem);
     line-height: 1.15;
   }
+  /* Wide screens: the heading and the island in a left column, held in view while the list beside it scrolls by. */
+  @media (min-width: 901px) {
+    .specs { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); column-gap: 5rem; align-items: start; }
+    .specs-side { position: sticky; top: calc(var(--nav-h) + 2rem); }
+    .section-title { margin: 0; }
+    .specs :global(.specs-art) { display: block; width: min(100%, 300px); height: auto; margin-top: 1.5rem; }
+  }
   @media (max-width: 520px) {
-    .specs { gap: 1.6rem; padding-top: var(--section-y); }
+    .specs { gap: 2.5rem; padding-top: var(--section-y); }
     .section-title { margin-bottom: 0.5rem; }
   }
 </style>

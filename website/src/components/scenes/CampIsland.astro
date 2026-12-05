@@ -1,0 +1,67 @@
+---
+/**
+ * The walkthrough's campsite as a small floating island, lit from the upper left like everything else: what you get, kept
+ * at your own camp. Its props stand for the list beside it: a crate holding two MP4s (your files stay yours), the tent
+ * (shelter: safe when things go wrong), and a signpost with an A board and a 文 board (English and 繁體中文). It fills the empty
+ * column beside "What you get" on a wide screen (the maintainer's request, 2026-12-05); a picture only, so hidden from
+ * assistive technology. It floats inside a crystal ball, which stands for "safe when things go wrong" (the maintainer's idea,
+ * 2026-12-05) and is the same ball as that item's glyph.
+ */
+import { crystal, ground } from "./crystal";
+import { backFile, frontFile, mp4 } from "./mp4";
+interface Props { class?: string }
+const { class: className } = Astro.props;
+
+---
+<svg class={className} viewBox="0 0 340 360" aria-hidden="true">
+  <Fragment set:html={ground(170, 172, 156, "island")} />
+  <g transform="translate(232 84) rotate(-25)"><polygon points="-3,2 16,15 2,22" fill="#d8c9a4"/>
+  <polygon points="-3,2 2,22 -15,16" fill="#e8dcbc"/>
+  <polygon points="-3,2 -15,16 -22,0" fill="#ece0c2"/>
+  <polygon points="-3,2 -22,0 -15,-16" fill="#fff6dd"/>
+  <polygon points="-3,2 -15,-16 2,-22" fill="#f8eed3"/>
+  <polygon points="-3,2 2,-22 16,-15" fill="#f8eed3"/>
+  <polygon points="-3,2 16,-15 5,-7" fill="#e1d4b2"/>
+  <polygon points="-3,2 5,-7 5,7" fill="#eadebf"/>
+  <polygon points="-3,2 5,7 16,15" fill="#d8c9a4"/>
+  </g>
+  <polygon points="40,190 120,168 210,172 300,186 250,206 110,210" fill="#3d4558"/>
+  <polygon points="40,190 120,168 110,210" fill="#4a5468"/>
+  <polygon points="210,172 300,186 250,206" fill="#323a4c"/>
+  <polygon points="40,190 110,210 150,262" fill="#2a3142"/>
+  <polygon points="110,210 250,206 150,262" fill="#222838"/>
+  <polygon points="250,206 300,186 196,250" fill="#1b2030"/>
+  <polygon points="150,262 250,206 196,250" fill="#181c28"/>
+  <polygon points="150,262 196,250 172,292" fill="#12151e"/>
+  <g transform="translate(92 190)"><polygon points="0,-78 18,-34 -18,-34" fill="#1c2230"/>
+  <polygon points="0,-78 18,-34 0,-34" fill="#262d3e"/>
+  <polygon points="0,-54 26,-4 -26,-4" fill="#181d2a"/>
+  <polygon points="0,-54 26,-4 0,-4" fill="#222838"/>
+  <rect x="-3" y="-4" width="6" height="10" fill="#10131b"/>
+  </g>
+  <g transform="translate(176 186)"><polygon points="-52,0 0,-56 -12,0" fill="#d9d4c5"/>
+  <polygon points="-12,0 0,-56 48,0" fill="#8f8a7a"/>
+  <polygon points="-12,0 0,-56 16,0" fill="#b5b0a0"/>
+  <polygon points="-8,0 0,-22 8,0" fill="#2a2620"/>
+  </g>
+  <polygon points="236,164 254,176 248,190 224,190 218,176" fill="#ff8a3d" opacity="0.10"/>
+  <g transform="translate(236 186)"><polygon points="-12,0 12,-4 12,0" fill="#5a3a26"/>
+  <polygon points="-12,-4 12,0 -12,0" fill="#6b4630"/>
+  <polygon points="-6,-2 0,-22 6,-2" fill="#ff8a3d"/>
+  <polygon points="-3,-2 0,-14 3,-2" fill="#ffd27a"/>
+  </g>
+  <!-- a crate of two MP4s in front of the tent, the same files as the folder glyph's (scenes/mp4.ts) -->
+  <g transform="translate(130 190)">
+    <g transform="translate(1 -15) scale(0.72)"><Fragment set:html={mp4(0, 0, -9, backFile, [10, 2])} /><Fragment set:html={mp4(15, 1, 8, frontFile, [18, 3])} /></g>
+    <polygon points="0,-6 28,-6 28,8 0,8" fill="#cbbd99" /><polygon points="0,-6 28,-6 0,4" fill="#e8dcbc" />
+  </g>
+  <!-- a signpost: one board says A, the other 文 -->
+  <g transform="translate(282 186)">
+    <polygon points="-2,-38 2,-38 2,0 -2,0" fill="#4a3a2c" />
+    <polygon points="-30,-36 -2,-36 -2,-24 -30,-24 -36,-30" fill="#e8dcbc" /><polygon points="-36,-30 -30,-36 -2,-36 -2,-32" fill="#f8eed3" />
+    <text x="-17" y="-26.6" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#232833">A</text>
+    <polygon points="2,-21 26,-21 32,-15 26,-9 2,-9" fill="#7c879d" /><polygon points="2,-21 26,-21 32,-15 2,-17" fill="#9aa4b8" />
+    <text x="15" y="-11.4" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="9.5" font-weight="700" fill="#232833">文</text>
+  </g>
+  <Fragment set:html={crystal(170, 172, 156, { id: "island" })} />
+</svg>

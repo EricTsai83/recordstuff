@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
-import { startWorkflow } from "../src/scripts/workflow.ts";
+import { startWorkflow, toggleIconPath } from "../src/scripts/workflow.ts";
 
 /** A stand-in for the scene's lead CSS animation: its clock is what the walkthrough follows. */
 class Clock {
@@ -18,7 +18,7 @@ function setup(observeImmediately = true, frameTop = 0) {
   const document = window.document;
   document.body.innerHTML = `<div data-workflow><span data-stage-status></span>
     <div class="workflow-stage"><div data-scene-frame></div>
-    <button data-toggle><span data-pause-icon></span><span data-play-icon></span></button></div></div>`;
+    <button data-toggle><svg><path data-toggle-path /></svg></button></div></div>`;
   let frame: FrameRequestCallback = () => {};
   let visibility: (entries: unknown[]) => void = () => {};
   Object.assign(globalThis, { document,
@@ -41,7 +41,7 @@ function setup(observeImmediately = true, frameTop = 0) {
     visible: (isIntersecting: boolean, intersectionRatio?: number) => visibility([{ isIntersecting, intersectionRatio }]),
     playing: () => root.getAttribute("data-playing"),
     status: () => root.querySelector("[data-stage-status]")!.textContent,
-    icons: () => ({ play: !root.querySelector("[data-play-icon]")!.hasAttribute("hidden"), pause: !root.querySelector("[data-pause-icon]")!.hasAttribute("hidden") }) };
+    icons: () => { const icon = root.querySelector("[data-toggle]")!.getAttribute("data-icon"); return { play: icon === "play", pause: icon === "pause" }; } };
 }
 
 test("the playback state, icon and action name update immediately when toggled", async () => {
@@ -106,4 +106,10 @@ test("the finished story rests on its last frame, then starts again from the beg
     assert.equal(s.clock.currentTime, 0);
     assert.equal(s.clock.playState, "running");
   } finally { await s.window.happyDOM.close(); }
+});
+
+test("the toggle's icon morphs from a play triangle to two pause bars", () => {
+  assert.equal(toggleIconPath(0), "M7.5 3L7.5 33L17 27.4L17 8.6ZM17 8.6L17 27.4L33 18L33 18Z");
+  assert.equal(toggleIconPath(1), "M8.5 4.5L8.5 31.5L15.5 31.5L15.5 4.5ZM20.5 4.5L20.5 31.5L27.5 31.5L27.5 4.5Z");
+  assert.equal(toggleIconPath(0.5).match(/[ML]/g)!.length, 8, "both shapes keep eight corners, so every step is drawable");
 });

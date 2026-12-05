@@ -1,21 +1,47 @@
 ---
 /** Three verified behaviours, one line each, in SpecsBand ("What you get"); trimming has its own section (CutDemo). */
 import { features } from "../content/site";
+import { crystal } from "./scenes/crystal";
+import { backFile, frontFile, mp4 } from "./scenes/mp4";
 
 /** Chinese in the English copy ("English and 繁體中文") is marked as such, so a screen reader speaks it in a Chinese voice. */
 const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
-/** One line icon per feature, drawn like the specs band's icons below them (24-unit grid, 1.6 stroke). */
+/**
+ * One low-poly glyph per feature, cut like the demo's moon: flat facets lit from the upper left, the lit faces in the
+ * moon's cream and the shaded ones in slate, light enough to stand off the page's dark background (48-unit grid). The
+ * folder and the bubbles were redrawn at the maintainer's request (2026-12-05).
+ */
+const C = {
+  lit: "#f8eed3", cream: "#e8dcbc", tan: "#cbbd99", n1: "#9aa4b8", n2: "#7c879d", n3: "#626d84", ink: "#232833",
+};
+const tri = (points: string, fill: string) => `<polygon points="${points}" fill="${fill}"/>`;
 const icons = [
-  `<path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9.5A1.5 1.5 0 0 0 19.5 8h-7.2L10 5.5H4.5A1.5 1.5 0 0 0 3 7v.5Z"/>`,
-  `<path d="M12 3.5 19 6v5.5c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.5 10"/>`,
-  `<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"/>`,
+  // Your files: a folder seen as a solid. The back panel and tab in slate with a shaded right side and a dark inside,
+  // two MP4s standing in it, and the front leaf tipped toward you: wider at its lit top edge than at its foot, split on a
+  // diagonal into lit and shaded facets, with a bright lip, a darker foot and a shadow under it.
+  [tri("5,7 18,7 22,11 43,11 43,39 5,39", C.n3), tri("5,7 18,7 22,11 5,11", C.n2), tri("43,11 43,39 39,39 39,15", "#4f586c"),
+   tri("6,14 42,14 42,27 6,27", "#2b3140"),
+   mp4(9, 8, -9, backFile, [19, 10]), mp4(23, 9, 8, frontFile, [26, 11]),
+   tri("9,44 39,44 36,46 12,46", "rgba(0, 0, 0, 0.35)"),
+   tri("3,24 45,24 6,42", C.cream), tri("45,24 42,42 6,42", C.tan),
+   tri("3,24 45,24 44.6,25.6 3.4,25.6", "#fffaf0"), tri("6,42 42,42 41.7,43.6 6.3,43.6", "#a8996f")].join(""),
+  // Safe when things go wrong: the island's crystal ball, holding an MP4, on a cream stand.
+  [tri("14,36 34,36 38,44 10,44", C.tan), tri("14,36 34,36 33.4,37.6 14.6,37.6", C.lit), tri("10,44 38,44 37.6,45.6 10.4,45.6", "#a8996f"),
+   tri("16,36 32,36 30,34.4 18,34.4", "#8f8162"),
+   mp4(15.5, 10.5, 0, frontFile, [27, 12.5]),
+   crystal(24, 19.5, 16.5, { id: "keep", sides: 12, facets: false })].join(""),
+  // Two languages: two speech bubbles, 文 in slate behind, A in cream in front, each lit on its upper-left facet.
+  [tri("16,5 44,5 44,25 38,25 40,31 32,25 16,25", C.n2), tri("16,5 44,5 16,19", C.n1),
+   `<text x="31" y="20" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12" font-weight="700" fill="${C.ink}">文</text>`,
+   tri("4,17 32,17 32,37 16,37 9,43 11,37 4,37", C.cream), tri("32,17 32,37 4,37", C.tan), tri("4,17 32,17 4,30", C.lit),
+   `<text x="18" y="32" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="${C.ink}">A</text>`].join(""),
 ];
 ---
 
 <ul class="features">
   {features.map((feature, index) => (
     <li class="feature">
-      <svg class="feature-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><Fragment set:html={icons[index]} /></svg>
+      <svg class="feature-icon" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><Fragment set:html={icons[index]} /></svg>
       <h3>{runs(feature.title).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</h3>
       <p>{runs(feature.body).map((run, index) => index % 2 ? <span lang="zh-Hant">{run}</span> : run)}</p>
     </li>
@@ -34,8 +60,7 @@ const icons = [
     border-top: 1px solid var(--border-strong);
   }
   .feature-icon {
-    margin-bottom: 1rem;
-    color: var(--fg);
+    margin-bottom: 1.1rem;
   }
   .feature h3 {
     font-size: 1.1rem;
@@ -48,6 +73,14 @@ const icons = [
     color: var(--fg-muted);
     font-size: 0.92rem;
   }
+  /* On a wide screen the features are a list beside the heading (SpecsBand), so the home page alternates its sides
+     instead of stacking row after row (the maintainer's choice, 2026-12-05). */
+  @media (min-width: 901px) {
+    .features { grid-template-columns: 1fr; }
+    .feature { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); column-gap: 1.4rem; padding-block: 1.6rem; }
+    .feature:last-child { border-bottom: 1px solid var(--border-strong); }
+    .feature-icon { grid-row: span 2; width: 3.4rem; height: 3.4rem; margin: 0; }
+  }
   /* Three columns hold down to a small tablet; below that, one per row with the icon beside the title. */
   @media (max-width: 640px) {
     .features {
@@ -56,13 +89,15 @@ const icons = [
     }
     .feature {
       display: grid;
-      grid-template-columns: 1.6rem minmax(0, 1fr);
-      column-gap: 0.75rem;
+      grid-template-columns: 2.4rem minmax(0, 1fr);
+      column-gap: 0.9rem;
       padding-top: 1.1rem;
     }
     .feature-icon {
       grid-row: span 2;
-      margin: 0.1rem 0 0;
+      width: 2.4rem;
+      height: 2.4rem;
+      margin: 0.15rem 0 0;
     }
   }
 </style>

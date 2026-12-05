@@ -22,10 +22,11 @@ export const meta = {
 
 export const hero = {
   title: "Record it. Trim it. Share it.",
-  /** Under the headline: what the app is, for a visitor who has never heard of it. */
-  lede: "A free, open-source screen recorder that lives in your Mac's menu bar. Screen and sound to a plain MP4, then cut what you don't need.",
-  /** The lede for a Windows visitor, shown with the Windows button: the same facts without the Mac's menu bar. */
-  ledeWindows: "A free, open-source screen recorder. Screen and sound to a plain MP4, then cut what you don't need.",
+  /** Under the headline: what the app is, for a visitor who has never heard of it, on one line on a desktop: free, open
+      source, records and trims, on either platform (the maintainer's wording brief, 2026-12-05). */
+  lede: "A free, open-source screen recorder with trimming built in.",
+  /** The lede for a Windows visitor, shown with the Windows button (the same words since the lede names no platform). */
+  ledeWindows: "A free, open-source screen recorder with trimming built in.",
   primaryCta: "Download for macOS",
   /** Replaces the macOS button for Windows visitors, only while the release carries the installer. */
   windowsCta: "Download for Windows",
@@ -56,7 +57,11 @@ export interface Feature {
 
 export const features: Feature[] = [
   { title: "Your files stay yours", body: "Plain MP4s in Movies → RecordStuff, or any folder you pick." },
-  { title: "Keeps what it can", body: "If a recording fails, it tries to save what was written." },
+  // Says what the safeguards are without promising more (docs/system-design/recording.md): after a crash the complete
+  // fragments written so far can be recovered (the last seconds, or a take that crashed before its first fragment, can
+  // be lost), and a camera or microphone that drops out lets the recording go on. Not "any problem" and not "nothing is
+  // lost" (review, 2026-12-05).
+  { title: "Safe when things go wrong", body: "Recover what was saved after a crash. A lost mic or camera won't stop it." },
   { title: "English and 繁體中文", body: "Switch any time, even while recording." },
 ];
 

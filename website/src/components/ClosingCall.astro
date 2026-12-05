@@ -8,20 +8,38 @@
 ---
 
 <section class="closing container" aria-labelledby="closing-title" data-reveal data-dawn-scene>
-  <div class="closing-bg" aria-hidden="true">
-    <div class="stars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="dawn-sky"></div>
-    <div class="halo"></div>
-    <svg class="sun" viewBox="-30 -30 60 60">
+  <div class="closing-bg">
+    <div class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="dawn-sky" aria-hidden="true"></div>
+    <div class="halo" aria-hidden="true"></div>
+    <svg class="sun" viewBox="-30 -30 60 60" aria-hidden="true">
       <polygon points="0,-30 26,-15 26,15 0,30 -26,15 -26,-15" fill="#ffcf8f" />
       <polygon points="0,-30 26,-15 0,0" fill="#f7b46e" />
       <polygon points="26,15 0,30 0,0" fill="#eb9d58" />
       <polygon points="-26,15 -26,-15 0,0" fill="#ffe2b4" />
     </svg>
-    <svg class="range" viewBox="0 0 1440 220" preserveAspectRatio="none">
+    <!-- The way to the download hides in the notch left of the tallest peak (the maintainer's idea, 2026-12-05): the
+         RecordStuff mark, a faceted hexagon like the sun with the record ring and dot. It rises with the sun until its
+         top shows in the notch;
+         pressing it sends it spinning up and growing to the middle, under the headline, and pressing it then opens the download page (which picks
+         macOS or Windows, with Windows' warning). Without scripting it simply stands above the peak. -->
+    <div class="peak-layer">
+      <a class="peak-mark" href="/download" data-peak-mark>
+        <span class="peak-label">Get RecordStuff</span>
+        <!-- The sway and the hop are two layers around the gem, so the hover dance never fights the rise's spin on the gem. -->
+        <span class="peak-sway" data-peak-sway><span class="peak-hop">
+          <svg class="peak-gem" viewBox="-46 -46 92 92" aria-hidden="true">
+            <polygon points="0,0 0,-44 38.11,-22" fill="#4a5060" /><polygon points="0,0 38.11,-22 38.11,22" fill="#3a3f4b" /><polygon points="0,0 38.11,22 0,44" fill="#262930" /><polygon points="0,0 0,44 -38.11,22" fill="#1c1e23" /><polygon points="0,0 -38.11,22 -38.11,-22" fill="#2b2f37" /><polygon points="0,0 -38.11,-22 0,-44" fill="#40454f" />
+            <circle r="21" fill="none" stroke="#f5f5f4" stroke-width="3.5" />
+            <circle class="peak-dot" r="10.5" fill="var(--rec)" />
+          </svg>
+        </span></span>
+      </a>
+    </div>
+    <svg class="range" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
       <polygon class="far" points="0,150 140,96 260,128 400,58 520,118 660,74 780,124 920,46 1060,108 1180,70 1300,116 1440,84 1440,220 0,220" />
-      <polygon class="lit" points="400,58 470,128 330,128" />
-      <polygon class="lit" points="920,46 1000,120 840,120" />
+      <polygon class="lit" points="400,58 520,118 450,165" />
+      <polygon class="lit" points="140,96 260,128 200,160" />
       <!-- With the sun behind the range its near side stays in shadow; the light spilling over the ridge lifts its facets
            unevenly, most beside the sun, and the ridge takes a thin rim that fades with distance. -->
       <g class="sunlit">
@@ -59,15 +77,77 @@
         <polygon class="n-c" points="960,150 760,178 870,205" fill="#141924" />
       </g>
     </svg>
+    <div class="peak-layer peak-layer--front">
+      <!-- Hidden until the script below can answer it, so without scripting it is neither a dead tab stop nor in the way. -->
+      <button class="peak-hit" type="button" data-peak-hit aria-label="Something is hiding behind the mountain: show it" hidden></button>
+    </div>
   </div>
   <div class="closing-panel">
     <h2 id="closing-title" class="closing-title display"><span>Catch what’s</span> <span>worth sharing.</span></h2>
-    <p class="closing-copy">Recordings, settings and logs stay on your computer.</p>
-    <a class="btn btn-primary btn-lg" href="/download">Download RecordStuff</a>
   </div>
 </section>
 
 <script>
+  // The hidden mark: hidden until the peak is pressed, then it spins up, grows and lands in the middle just under the
+  // headline, and stays; the link takes focus. Where it lands is measured on the laid-out page, and again on a resize.
+  const peakScene = document.querySelector<HTMLElement>("[data-dawn-scene]");
+  const peakHit = peakScene?.querySelector<HTMLButtonElement>("[data-peak-hit]");
+  const peakMark = peakScene?.querySelector<HTMLAnchorElement>("[data-peak-mark]");
+  if (peakScene && peakHit && peakMark) {
+    peakScene.dataset.peak = "hidden";
+    peakHit.hidden = false;
+    peakMark.tabIndex = -1;
+    peakMark.setAttribute("aria-hidden", "true");
+    const headline = peakScene.querySelector<HTMLElement>(".closing-title")!;
+    const gem = peakMark.querySelector<SVGElement>(".peak-gem")!;
+    /** Sets --to-x and --to-y, the move from the notch to where the grown gem's centre lands: the headline's middle
+        across, its top a gap under the headline. Layout values only (computed left, top and width), so transforms never skew it. */
+    const land = (): void => {
+      const layer = peakMark.offsetParent!.getBoundingClientRect();
+      const mark = getComputedStyle(peakMark);
+      const notchX = layer.left + parseFloat(mark.left);
+      const notchY = layer.top + parseFloat(mark.top);
+      const size = parseFloat(getComputedStyle(gem).width);
+      const grow = parseFloat(mark.getPropertyValue("--grow"));
+      const title = headline.getBoundingClientRect();
+      const gap = Math.max(52, title.height * 0.75);
+      peakMark.style.setProperty("--to-x", `${(title.left + title.width / 2 - notchX).toFixed(1)}px`);
+      peakMark.style.setProperty("--to-y", `${(title.bottom + gap + (size * grow) / 2 - (notchY + size / 2)).toFixed(1)}px`);
+    };
+    addEventListener("resize", () => { if (peakScene.dataset.peak !== "hidden") land(); });
+    // Under a mouse, the hidden mark dances once per visit: two hops with squash and stretch and a sway (after the playful
+    // bounce at ui.ericts.com). A visit mid-dance lets the current one finish; the dance ends when its last animation does.
+    const sway = peakMark.querySelector<HTMLElement>("[data-peak-sway]")!;
+    const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    peakHit.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse" && finePointer.matches && !calm.matches && peakScene.dataset.peak === "hidden") sway.dataset.playing = "";
+    });
+    calm.addEventListener("change", () => { if (calm.matches) delete sway.dataset.playing; });
+    sway.addEventListener("animationend", () => {
+      if (!sway.getAnimations({ subtree: true }).some((animation) => animation.playState === "running")) delete sway.dataset.playing;
+    });
+    peakHit.addEventListener("click", () => {
+      if (peakScene.dataset.peak !== "hidden") return;
+      // The rise takes over from any dance in progress, so the landing waits only for the rise.
+      delete sway.dataset.playing;
+      land();
+      peakScene.dataset.peak = "rising";
+      peakMark.removeAttribute("tabindex");
+      peakMark.removeAttribute("aria-hidden");
+      peakHit.hidden = true;
+      peakMark.focus({ preventScroll: true });
+      // Landed: the link is brought into view if a short window left it outside (below the sticky nav), but only while it
+      // still has focus, so a visitor who has tabbed on is not pulled back.
+      const done = (): void => {
+        peakScene.dataset.peak = "up";
+        if (document.activeElement === peakMark) peakMark.scrollIntoView({ block: "nearest" });
+      };
+      const rise = peakMark.getAnimations({ subtree: true });
+      if (rise.length) Promise.all(rise.map((animation) => animation.finished)).then(done, done); else done();
+    });
+  }
+
   // The dawn plays once, when most of the block is on screen. One number, --progress, runs from 0 to 1 and drives the sun
   // and every light, so they cannot drift apart. Without scripting, with reduced motion, or where a custom
   // property cannot be animated, the scene simply shows its end (--progress stays 1).
@@ -135,7 +215,8 @@
   .closing {
     position: relative;
     isolation: isolate;
-    padding-block: calc(var(--section-y) * 1.4) calc(var(--section-y) * 2.2);
+    /* The headline sits high, leaving open sky above the range for the mark to leap into. */
+    padding-block: calc(var(--section-y) * 0.95) calc(var(--section-y) * 2.9);
   }
   .closing-panel {
     display: flex;
@@ -144,26 +225,24 @@
     gap: 0.9rem;
     text-align: center;
   }
+  /* The closing line is the page's last word, set large (the maintainer's request, 2026-12-05); its second half catches
+     the dawn's light, the colour of the ridge's rim. */
   .closing-title {
-    font-size: clamp(1.5rem, 3vw, 2.1rem);
-    line-height: 1.05;
+    font-size: clamp(2.3rem, 5.4vw, 4.2rem);
+    line-height: 1.02;
+    letter-spacing: -0.045em;
     text-wrap: balance;
   }
-  .closing-title span { white-space: nowrap; }
-  .closing-copy {
-    margin-top: 0.4rem;
-    max-width: 44ch;
-    color: var(--fg-muted);
-    text-wrap: balance;
-  }
-  .closing .btn { margin-top: 0.6rem; }
-  @media (max-width: 360px) {
-    .closing .btn { padding-inline: 1.1rem; }
-  }
+  /* Each phrase stays whole on one line while it fits, and wraps inside itself only when it is wider than the column
+     (a narrow phone at large text sizes). */
+  .closing-title span { display: inline-block; max-width: 100%; }
+  .closing-title span + span { color: #f7c994; }
+
 
   /* The scene spans the window's width behind the centred text; it is a picture, so it takes no pointer. */
   .closing-bg {
     --run: 7.5s;
+    --range-h: 42%;
     --sun-h: clamp(40px, 4.4vw, 64px);
     --sun-bottom: 18.5%;
     /* The dawn's clock, 0 to 1 (see the script). Everything below is derived from it. */
@@ -275,10 +354,106 @@
   /* The rim appears where the sun's tip meets the ridge, then runs out along it with the decisive part of the light. */
   .range .rim { fill: none; stroke: url(#rim-fade); stroke-width: 0.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: calc(clamp(0, (var(--p) - var(--cross)) / 0.03, 1) * (0.55 + 0.45 * var(--climb))); }
   .range .reach { transform-box: fill-box; transform-origin: center; transform: scaleX(calc(0.05 + 0.1 * var(--m1) + 0.85 * var(--m2))); }
-  .range { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 42%; }
+  .range { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: var(--range-h); }
+  /* ── The mark behind the peak ─────────────────────────────────────────
+     Both layers share the range's box, so the notch (780, 124 of its 1440 × 220) sits at the same place in each: the
+     mark's layer lies behind the range, the press target's in front of it. */
+  .peak-layer { --notch-x: 54.17%; --notch-y: 56.36%; position: absolute; left: 0; right: 0; bottom: 0; height: var(--range-h); pointer-events: none; }
+  .range { z-index: 1; }
+  .peak-layer--front { z-index: 2; }
+  .peak-mark {
+    --gem: clamp(48px, 4.6vw, 66px);
+    /* Hidden, it rises with the sun (--sun, 0 to 1, from the dawn's clock): from wholly below the notch to where its two
+       upper facets show and the ring's white just stays covered (the ring's top is 0.23 of the gem below its tip). */
+    --rest: calc(var(--gem) * (0.25 - 0.46 * var(--sun, 1)));
+    position: absolute;
+    left: var(--notch-x);
+    top: var(--notch-y);
+    display: block;
+    color: var(--fg);
+    pointer-events: auto;
+    /* Risen (the script measures --to-x and --to-y): grown, in the middle just under the headline. Without scripting it
+       stands above the notch at its own size. */
+    --grow: 1.8;
+    --to-x: 0px;
+    --to-y: calc(var(--gem) * -1.6);
+    transform-origin: 50% 50%;
+    transform: translate(calc(-50% + var(--to-x)), var(--to-y)) scale(var(--grow));
+  }
+  /* Without scripting (no data-peak) nothing measures the landing, so it stays above the notch at its own size. */
+  .closing:not([data-peak]) .peak-mark { --grow: 1; }
+  .peak-gem { display: block; width: var(--gem); height: var(--gem); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.5)); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .peak-dot { transform-box: fill-box; transform-origin: center; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), filter 220ms ease; }
+  /* The label under the gem, centred; its size undoes the gem's growth, so it reads at the body's size. */
+  .peak-label { position: absolute; left: 50%; top: calc(100% + 0.6rem / var(--grow)); transform: translateX(-50%); font-weight: 600; font-size: calc(1rem / var(--grow)); letter-spacing: -0.01em; white-space: nowrap; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+  .peak-mark:hover .peak-dot { transform: scale(1.18); filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.75)); }
+  .peak-mark:active .peak-gem { transform: scale(0.94); }
+  .peak-mark { scroll-margin-top: calc(var(--nav-live, var(--nav-h)) + 1rem); }
+  .peak-mark:focus-visible { outline: none; }
+  .peak-mark:focus-visible .peak-gem { outline: calc(2px / var(--grow)) solid #f8eed3; outline-offset: calc(4px / var(--grow)); }
+  /* Hidden: at most its two upper facets show in the notch, never the ring; the notch opens upward, so the slopes cover
+     the rest. */
+  .closing[data-peak="hidden"] .peak-mark { transform: translate(-50%, var(--rest)) scale(1); pointer-events: none; }
+  /* The hover dance (the script sets data-playing for one dance): the sway leans the gem from its base, 10° each way, over
+     1.3 s after 0.1 s; inside it the gem hops twice, 0.7 s each and 0.8 s apart, squashing as it crouches and lands and
+     stretching at the top. The values are the playful bounce's; it rests upright here rather than leaning. */
+  .peak-sway, .peak-hop { display: block; transform-origin: bottom center; }
+  .peak-sway[data-playing] { animation: peak-sway 1.3s ease-in-out 0.1s both; }
+  .peak-sway[data-playing] > .peak-hop { animation: peak-jump 0.7s ease-in-out 0s both, peak-jump 0.7s ease-in-out 0.8s forwards; }
+  @keyframes peak-jump {
+    0%, 20% { translate: 0 0; }
+    50% { translate: 0 -30%; }
+    80%, 100% { translate: 0 0; }
+    0% { scale: 1 1; }
+    20% { scale: 1.08 0.9; }
+    50% { scale: 1 1.1; }
+    80% { scale: 1.08 0.9; }
+    100% { scale: 1 1; }
+  }
+  @keyframes peak-sway {
+    from, to { rotate: 0deg; }
+    25% { rotate: 10deg; }
+    55% { rotate: -10deg; }
+  }
+  .closing[data-peak="hidden"] .peak-label { opacity: 0; }
+  /* Pressed: it spins once as it leaps up past the summit, overshoots a touch and settles; its label follows. */
+  .closing[data-peak="rising"] .peak-mark { animation: peak-rise 900ms cubic-bezier(0.34, 1.3, 0.64, 1) both; }
+  .closing[data-peak="rising"] .peak-gem { animation: peak-spin 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .closing[data-peak="rising"] .peak-label { animation: peak-label 300ms ease-out 640ms both; }
+  @keyframes peak-rise { from { transform: translate(-50%, var(--rest)) scale(1); } }
+  @keyframes peak-spin { from { rotate: -360deg; } }
+  @keyframes peak-label { from { opacity: 0; translate: 0 4px; } }
+  /* The press target: the notch and the slopes beside it (700-860 across, 84-150 down), at least a finger's size. */
+  .peak-hit {
+    position: absolute;
+    left: var(--notch-x);
+    top: var(--notch-y);
+    width: max(11.1%, 56px);
+    height: max(30%, 48px);
+    transform: translate(-50%, -60%);
+    pointer-events: auto;
+    cursor: pointer;
+    background: none;
+  }
+  .peak-hit:focus-visible { outline: 2px dashed #f8eed3; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    .closing[data-peak] .peak-mark, .closing[data-peak] .peak-gem, .closing[data-peak] .peak-label, .peak-sway, .peak-hop { animation: none !important; }
+    .peak-gem, .peak-dot { transition: none; }
+  }
+
   .range .far { fill: #15182a; }
   .range .lit { fill: #1b1f34; }
   .range .near { fill: #0f1119; }
+  /* The footer has no band of its own under the range (the maintainer's request, 2026-12-05): it takes the near range's
+     colour, loses its rule and rises into the range's solid foot, so its line reads as written on the ground. */
+  :global(.page:has(.closing) .footer) {
+    position: relative;
+    z-index: 1;
+    margin-top: -2rem;
+    padding-top: 0;
+    border-top: 0;
+    background: #0f1119;
+  }
   /* Before the dawn plays the clock waits at 0 (night); then it runs once, linearly: the curves above give it its shape. */
   .closing[data-dawn="wait"] .closing-bg { --progress: 0; }
   .closing[data-dawn="go"] .closing-bg { animation: dawn-clock var(--run) linear both; }
@@ -287,8 +462,8 @@
     to { --progress: 1; }
   }
   @media (max-width: 640px) {
-    .closing { padding-bottom: calc(var(--section-y) * 3); }
-    .range { height: 32%; }
+    .closing { padding-bottom: calc(var(--section-y) * 3.5); }
+    .closing-bg { --range-h: 32%; }
     .closing-bg { --sun-bottom: 14%; }
   }
   @media (prefers-reduced-motion: reduce) {

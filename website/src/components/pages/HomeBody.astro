@@ -19,18 +19,22 @@ import ClosingCall from "../ClosingCall.astro";
      (14px when it stacks); take that out of the heading's gap, so its icons sit
      as far under the title as the feature icons do under theirs. */
   :global(#get) {
-    --section-head-gap: calc(3rem - 52px);
+    --section-head-gap: calc(4.5rem - 52px);
     /* The cut demonstration above ends its own block; match the other section gaps. */
     padding-top: calc(var(--section-y) * 0.7);
   }
+  /* Wide screens: a centred heading over the full-width diagram, leading into the centred closing. */
+  @media (min-width: 901px) {
+    :global(#get .section-head) { align-items: center; text-align: center; }
+  }
   @media (max-width: 900px) {
     :global(#get) {
-      --section-head-gap: 4rem;
+      --section-head-gap: 5rem;
     }
   }
   @media (max-width: 520px) {
     :global(#get) {
-      --section-head-gap: 2.5rem;
+      --section-head-gap: 3.25rem;
     }
   }
 </style>

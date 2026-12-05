@@ -447,7 +447,7 @@ v0.1.0 已在本機完成瀏覽器下載／安裝驗證，Gatekeeper 需要單�
 
 ## 官方網站
 
-來源：[website/](../../../website/)，獨立的 pnpm 套件（Astro 7、TypeScript 6，因為 `astro check` 尚不能使用 TypeScript 7 的原生編譯器）。它不屬於 Electron 建置，也不在根目錄 `pnpm check` 之內。版面與 CSS 結構改作自 T3 Code 官網（MIT，見 [website/THIRD_PARTY.md](../../../website/THIRD_PARTY.md)）；視覺方向（石墨中性色、白字、紅色只用於錄影點、Geist）是 RecordStuff 自己的；主題檔仍沿用早先橘色方向的名稱 `ember.css`。Geist、JetBrains Mono 與 Kalam（手繪標註）透過 Fontsource 自行託管，執行時不向第三方發出請求。正式網址為 `https://record.ericts.com`；預覽可用 `SITE_URL` 覆寫。Hosting 是維護者在 Vercel 平台自行設定的專案（根目錄 `website/`，[website/vercel.json](../../../website/vercel.json) 關閉 Git 自動部署）。
+來源：[website/](../../../website/)，獨立的 pnpm 套件（Astro 7、TypeScript 6，因為 `astro check` 尚不能使用 TypeScript 7 的原生編譯器）。它不屬於 Electron 建置，也不在根目錄 `pnpm check` 之內。版面與 CSS 結構改作自 T3 Code 官網（MIT，見 [website/THIRD_PARTY.md](../../../website/THIRD_PARTY.md)）；視覺方向是 RecordStuff 自己的：石墨中性色、白字、Geist，App 的深紅色只用於唯一的主要操作（下載），元件畫成從左上方受光的低多邊形實體，與首頁示範畫面的場景一致（`themes/facet.css`，2026-12-05）。基礎主題檔仍沿用早先橘色方向的名稱 `ember.css`。Geist、JetBrains Mono 與 Kalam（手繪標註）透過 Fontsource 自行託管，執行時不向第三方發出請求。正式網址為 `https://record.ericts.com`；預覽可用 `SITE_URL` 覆寫。Hosting 是維護者在 Vercel 平台自行設定的專案（根目錄 `website/`，[website/vercel.json](../../../website/vercel.json) 關閉 Git 自動部署）。
 
 | 指令（repo 根目錄） | 用途 |
 | --- | --- |

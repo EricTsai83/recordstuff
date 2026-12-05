@@ -148,7 +148,7 @@ Translation follows two different rules by design: documentation under `docs/` m
 | --- | --- |
 | `website/src/pages/` | Routes: `index`, `download`, `help`, `support`, and the `release.json` feed endpoint |
 | `website/src/components/` | Page sections and marks, with `pages/` and `scenes/`, `heroes/` for larger compositions |
-| `website/src/layouts/`, `styles/`, `themes/` | The shared layout, global and font CSS, and the ember theme |
+| `website/src/layouts/`, `styles/`, `themes/` | The shared layout, global and font CSS, the ember theme and its facet layer (components as lit low-poly solids) |
 | `website/src/content/site.ts`, `src/lib/` | Site copy and the release/text helpers behind it |
 | `website/scripts/` | Manifest generation, release and link checks, screenshots, and their tests |
 | `website/release-manifest.json` | The committed manifest the build verifies before publishing |

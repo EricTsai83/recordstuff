@@ -148,7 +148,7 @@ scripts:   runner, release ← verification ← audio;  runner, verification ←
 | --- | --- |
 | `website/src/pages/` | 路由：`index`、`download`、`help`、`support`，以及 `release.json` feed 端點 |
 | `website/src/components/` | 頁面區塊與標記，較大的組合放在 `pages/`、`scenes/`、`heroes/` |
-| `website/src/layouts/`、`styles/`、`themes/` | 共用 layout、全域與字型 CSS，以及 ember 主題 |
+| `website/src/layouts/`、`styles/`、`themes/` | 共用 layout、全域與字型 CSS、ember 主題與其 facet 層（元件畫成受光的低多邊形實體） |
 | `website/src/content/site.ts`、`src/lib/` | 網站文案與其背後的 release／文字輔助函式 |
 | `website/scripts/` | manifest 產生、發布與連結檢查、截圖，以及它們的測試 |
 | `website/release-manifest.json` | 納管的 manifest，建置前會先驗證 |
