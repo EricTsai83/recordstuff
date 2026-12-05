@@ -175,7 +175,8 @@ export class SourceResolver {
    * it ends any choice, as it is what comes next anyway.
    */
   chooseDisplay(display: DisplayPreference): void {
-    if (this.deps.returnsToDefault() && sameDisplay(display, this.deps.display())) {
+    // The primary display named by its id is the default that follows it, as long as it is still the primary.
+    if (this.deps.returnsToDefault() && sameScreen(display, this.deps.display(), this.deps.primaryId?.())) {
       this.useDefault("the default screen was chosen");
       return;
     }
@@ -290,7 +291,8 @@ export class SourceResolver {
     this.stopFollowing();
     this.choice = undefined;
     this.lostSource = choice.kind === "window"
-      ? { kind: "window", app: choice.selection.window.app.name || choice.selection.window.app.id, title: choice.selection.window.title }
+      ? { kind: "window", app: choice.selection.window.app.name || choice.selection.window.app.id, title: choice.selection.window.title,
+        id: choice.selection.window.id, pid: choice.selection.window.pid }
       : { kind: "display", label: displayName(choice.display) };
     this.deps.log(`source: ${choiceName(choice)} lost (${reason}); nothing is chosen until a source is`);
     this.deps.changed();

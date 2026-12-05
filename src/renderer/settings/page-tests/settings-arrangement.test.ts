@@ -123,6 +123,19 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   radio("1").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   expect(document.activeElement).toBe(radio("2"));
   expect(choose).not.toHaveBeenCalled();
+  // Even while another screen's save is pending (council round 3): the arrow onto the checked screen sends nothing for it.
+  let hold!: () => void;
+  choose.mockImplementationOnce(async (_group: string, choice: string) => {
+    await new Promise<void>((resolve) => { hold = resolve; });
+    return { view: current, applied: choice === "2" };
+  });
+  radio("1").click();
+  expect(choose).toHaveBeenLastCalledWith("screen", "1");
+  radio("1").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  expect(choose.mock.calls.filter(([, choice]) => choice === "2")).toEqual([]);
+  hold();
+  await vi.waitFor(() => expect(model.savingOf("screen")).toBeUndefined());
+  choose.mockClear();
   radio("primary").click();
   await vi.waitFor(() => expect(choose).toHaveBeenLastCalledWith("screen", "2"));
   current = structuredClone(current);

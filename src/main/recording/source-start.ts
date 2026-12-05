@@ -3,10 +3,11 @@ import type { ResolvedSource } from "./source-resolver";
 import type { PickResult } from "./window-picker";
 
 /**
- * Where a start came from: `toggle` the shortcut or a left click set to record (plan 016), `menu` the menu bar's or the
+ * Where a start came from: `toggle` the shortcut and `click` a left click set to record (plan 016; apart since issue #53,
+ * council round 3, as nothing chosen opens the popup for one and the menu for the other), `menu` the menu bar's or the
  * Recording Studio's Start recording, `editable` Start editable recording (2026-10-25).
  */
-export type StartEntry = "toggle" | "menu" | "editable";
+export type StartEntry = "toggle" | "click" | "menu" | "editable";
 
 export interface SourceStartDeps {
   /** Whether the next recording records a display, which needs nothing found; a window or nothing chosen asks the resolver. */
@@ -84,7 +85,7 @@ export class SourceStart {
   private meanwhile(entry: StartEntry): boolean {
     const finding = this.finding;
     if (finding) {
-      if (entry === "toggle" && finding.picking) this.deps.cancelPick();
+      if ((entry === "toggle" || entry === "click") && finding.picking) this.deps.cancelPick();
       else this.deps.log(`source: ${entry} start ignored while ${finding.picking ? "picking" : "finding"} the window`);
       return true;
     }

@@ -17,7 +17,7 @@ export type RecordingSource = DisplayPreference | { kind: "window"; app: WindowA
  * A chosen source that went before it was recorded (issue #53, 2026-12-05): a window no longer open, or a screen chosen
  * for one recording no longer connected. Until a source is chosen, nothing is: a start never records something else.
  */
-export type LostSource = { kind: "window"; app: string; title: string } | { kind: "display"; label: string };
+export type LostSource = { kind: "window"; app: string; title: string; id?: number; pid?: number } | { kind: "display"; label: string };
 
 /** Bounds a hand-edited file: longer than any app's id, path or window title in practice. */
 export const MAX_SOURCE_TEXT = 1024;

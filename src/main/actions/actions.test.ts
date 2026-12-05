@@ -199,6 +199,18 @@ describe("createActionHandler", () => {
     expect(forgetChoice).toHaveBeenCalledOnce();
   });
 
+  it("tells the source that the setting changed once it is saved, and not when the save did not apply (council round 3)", async () => {
+    const returnSettingChanged = vi.fn();
+    const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
+    const { act } = harness({ returnSettingChanged, savePreference: writes,
+      settings: { language: "en", returnToDefaultScreen: false, setReturnToDefaultScreen: vi.fn(async () => {}) } } as unknown as Partial<ActionDeps>);
+    await act({ setReturnToDefaultScreen: true });
+    expect(returnSettingChanged).toHaveBeenCalledOnce();
+    writes.mockImplementationOnce(async () => undefined);
+    await act({ setReturnToDefaultScreen: false });
+    expect(returnSettingChanged).toHaveBeenCalledOnce();
+  });
+
   it("with the setting off, chooses a screen for the next recording alone, saving nothing (issue #53)", async () => {
     const chooseDisplay = vi.fn();
     const setDisplay = vi.fn(async () => {});

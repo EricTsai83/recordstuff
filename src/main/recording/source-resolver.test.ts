@@ -213,7 +213,7 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     resolver.choose(chrome(7, "Spec"));
     watches[0]!.gone();
     expect(resolver.source).toBeUndefined();
-    expect(resolver.lost).toEqual({ kind: "window", app: "Google Chrome", title: "Spec" });
+    expect(resolver.lost).toEqual({ kind: "window", app: "Google Chrome", title: "Spec", id: 7, pid: 500 });
     expect(await resolver.resolve()).toEqual({ kind: "choose" });
     expect(deps.changed).toHaveBeenCalledOnce();
     expect(logs).toContain("source: Google Chrome's window lost (it closed or its app quit); nothing is chosen until a source is");
@@ -267,6 +267,20 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     atStart.disconnect("1");
     expect(await atStart.resolver.resolve()).toEqual({ kind: "choose" });
     expect(atStart.resolver.lost).toEqual({ kind: "display", label: "Built-in Display" });
+  });
+
+  it("takes the primary display chosen by its id as the default that follows it, while it is still the primary (council round 3)", () => {
+    const { resolver, deps } = setup();
+    deps.display = () => ({ kind: "primary" });
+    let primary = "1";
+    deps.primaryId = () => primary;
+    resolver.chooseDisplay(builtIn);
+    expect(resolver.chosen, "the primary display is the default").toBe(false);
+    // The primary display changed while the menu was open: the screen shown is chosen by its id, for one recording.
+    primary = "2";
+    resolver.chooseDisplay(builtIn);
+    expect(resolver.chosen).toBe(true);
+    expect(resolver.display).toEqual(builtIn);
   });
 
   it("takes the default screen chosen as no choice while recordings go back to it, and as a choice otherwise", () => {

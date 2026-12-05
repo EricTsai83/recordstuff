@@ -762,12 +762,12 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     expect(one.some((entry) => entry.kind === "item" && entry.label.startsWith("Record Built-in"))).toBe(false);
     // One screen, a window chosen: the screen is a way back.
     const windowChosen: AppContext = { ...en, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title: "Spec" } };
-    expect(item(trayModel({ type: "idle" }, windowChosen).menu, "Record Built-in — Default")).toMatchObject({ action: { recordDisplay: { kind: "primary" } } });
+    expect(item(trayModel({ type: "idle" }, windowChosen).menu, "Record Built-in — Default")).toMatchObject({ action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } });
     const several = item(trayModel({ type: "idle" }, { ...en, displays: [benq, builtIn] }).menu, "Record a screen");
     expect(several).toMatchObject({ enabled: true });
     expect(several?.kind === "item" && several.action).toBeFalsy();
     expect(several?.kind === "item" ? several.submenu : undefined).toEqual([
-      expect.objectContaining({ label: "Built-in — Default", action: { recordDisplay: { kind: "primary" } } }),
+      expect.objectContaining({ label: "Built-in — Default", action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } }),
       expect.objectContaining({ label: "BenQ", action: { recordDisplay: { kind: "display", id: "2", label: "BenQ" } } }),
     ]);
     for (const state of STATES.filter((candidate) => candidate.type !== "idle")) {

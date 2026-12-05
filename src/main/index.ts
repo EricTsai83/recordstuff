@@ -712,14 +712,16 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const quitInProgress = (): boolean => quit.requested || exitingWithoutSaves;
   // From idle, and while a remembered window is found or picked, the start goes through the source start (plan 103,
   // step 4), so the shortcut and the click find the window as the menu does; otherwise the recorder's own toggle.
-  /** The window the last start recorded, which a start cancelled for it names only when it is the one lost (council round 2). */
-  let startedWindow: { app: string; title: string } | undefined;
-  /** Where the last toggle came from: nothing chosen opens the popup for the shortcut, the menu for a click (council round 2). */
-  let toggleFrom: "shortcut" | "tray" = "shortcut";
+  /**
+   * The window each session was started for, by session, until it ends: a start cancelled because its window went names
+   * it only when it is that window that is lost (council rounds 2 and 3).
+   */
+  let startingWindow: { id: number; pid: number } | undefined;
+  const sessionWindows = new Map<string, { id: number; pid: number }>();
+  /** The shortcut, or a left click set to record: nothing chosen opens the popup for one, the menu for the other. */
   const toggle = (from: "shortcut" | "tray" = "shortcut"): void => {
     if (quitInProgress()) return;
-    toggleFrom = from;
-    if (starts.busy || recorder.state.type === "idle") starts.start("toggle");
+    if (starts.busy || recorder.state.type === "idle") starts.start(from === "tray" ? "click" : "toggle");
     else recorder.toggle();
   };
   /** Settings that touch a session (quality, shortcut) change only here. */
@@ -854,7 +856,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     chooseDisplay: (display) => { sources.chooseDisplay(display); refreshUi(); },
     offerSources: (entry) => {
       refreshUi();
-      if (entry === "toggle") { if (toggleFrom === "tray") tray.openMenu(); else tray.popUpSources(); }
+      if (entry === "toggle") tray.popUpSources();
+      else if (entry === "click") tray.openMenu();
       else if (sources.lost) tray.notifySourceLost(sources.lost);
     },
     pick: async (reason) => {
@@ -872,7 +875,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
       followPreview();
       sources.started();
-      startedWindow = window ? { app: window.app.name || window.app.id, title: window.title } : undefined;
+      startingWindow = window ? { id: window.id, pid: window.pid } : undefined;
       if (entry === "editable") editable.chooseOnce();
       return recorder.startIfIdle(window ? sessionWindow(window) : undefined);
     },
@@ -1517,6 +1520,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         // The source chosen for one recording (issue #53, 2026-12-05): captured, then ended by its stop; a start that ends
         // without one keeps it.
         sources.recorder({ type: "state", from: before, to: event.state.type, session: recorder.sessionId });
+        if (event.state.type === "starting" && startingWindow && recorder.sessionId) sessionWindows.set(recorder.sessionId, startingWindow);
+        if (event.state.type === "starting") startingWindow = undefined;
         // renderUi below draws the cleared line.
         quit.clearDeferred(false);
         // A recording starts, from the tray, the shortcut or the Studio itself: with the switch on, the Studio opens
@@ -1563,6 +1568,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         captureNotices.hold("save slow", () => tray.notifySavingSlow(event.dir));
         return;
       case "saved":
+        sessionWindows.delete(event.session.id);
         sources.recorder({ type: "saved", session: event.session.id });
         void library.refreshIfWatched();
         // D2 and D6 (plan 100): an editable recording's Video is prepared once it is saved, so a drag has it, and the
@@ -1626,13 +1632,18 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
           // "No longer open" only once the watch confirmed that this start's window closed; minimized, or not told yet,
           // the notice says either (council round 2).
           const lost = sources.lost;
-          const same = lost?.kind === "window" && startedWindow?.app === lost.app && startedWindow.title === lost.title;
+          const started = sessionWindows.get(event.session.id);
+          const same = lost?.kind === "window" && started !== undefined && lost.id === started.id && lost.pid === started.pid;
           if (same) tray.notifySourceLost(lost); else tray.notifyWindowUnavailable();
         }
+        sessionWindows.delete(event.session.id);
         return;
       case "failed":
         // A stopped recording's save failed: the source it recorded once is chosen again, unless another came since.
-        if (!event.preflight) sources.recorder({ type: "failed", session: event.session.id });
+        if (!event.preflight) {
+          sessionWindows.delete(event.session.id);
+          sources.recorder({ type: "failed", session: event.session.id });
+        }
         // The OS says granted, yet capture is refused: TCC needs a relaunch.
         if (event.code === "permission_denied" && permission) permission.markRelaunchRequired();
         return;

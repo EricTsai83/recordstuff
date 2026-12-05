@@ -1829,8 +1829,11 @@ describe("the status card", () => {
     expect(settingsView(idle, withPrimary).status?.action).toEqual({ id: "primary", label: "Use Primary display" });
     expect(settingsAction(idle, withPrimary, "status", "primary")).toEqual({ setDisplay: { kind: "primary" } });
     expect(settingsAction(idle, withPrimary, "status", "folder")).toBeUndefined();
-    // With the setting off there is no default, so no way back to offer (issue #53, council round 2).
+    // With the setting off there is no default, so no way back to offer, and nothing to warn of (issue #53, council
+    // rounds 2 and 3); nor while a source chosen for one recording comes next.
     expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false }).status?.action).toBeUndefined();
+    expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false, sourceChoice: "none" }).status?.tone).not.toBe("attention");
+    expect(settingsView(idle, { ...withPrimary, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).status?.tone).not.toBe("attention");
   });
   it("offers Reset beside an unreadable failure history, which resolves only while the history is unreadable (plan 078)", () => {
     const failed = { ...context, historyFailed: true };

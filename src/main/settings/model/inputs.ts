@@ -35,7 +35,7 @@ export function inputProblems(state: RecordingState, ctx: AppContext): InputProb
   const language = ctx.language;
   const result: InputProblems = {};
   if (state.type === "needsPermission") result.screen = { text: t("No screen recording permission", language) };
-  else if (ctx.display.kind === "display" && chosenDisplayUnavailable(ctx)) {
+  else if (ctx.display.kind === "display" && defaultIsNext(ctx) && chosenDisplayUnavailable(ctx)) {
     result.screen = { text: t("{label} is unavailable", language, { label: displayLabel(ctx.display, language) }) };
   }
   const camera = ctx.camera;
@@ -72,6 +72,14 @@ export function startProblems(state: RecordingState, ctx: AppContext): string[] 
 }
 
 /** The name an input's picker and the tray show while it is fine: the device's, or the system default's. */
+/**
+ * Whether the next recording records the default screen (issue #53): recordings go back to it and nothing is chosen
+ * for one recording or lost. Its problems are said only then (council round 3).
+ */
+export function defaultIsNext(ctx: AppContext): boolean {
+  return (ctx.returnToDefaultScreen ?? true) && ctx.sourceChoice === undefined;
+}
+
 /** A screen choice by its name: a display's own, or the primary display's, without the Primary suffix a menu adds. */
 export function screenName(ctx: AppContext, preference: DisplayPreference): string {
   const primary = ctx.displays.find((display) => display.primary);
