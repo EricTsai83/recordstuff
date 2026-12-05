@@ -12,16 +12,18 @@ import { BrowserWindow, app, screen, type Menu } from "electron";
 const DOWN_FRACTION = 0.22;
 
 /**
- * About how wide a native menu draws `labels`, in points: the widest line at the system menu font, with its margins. A
- * menu reports no width before it opens, so its left edge is placed from this to centre it (the desktop round of
- * 2026-12-05: placed from a fixed width, a long heading pushed it right of centre).
+ * About how wide a native menu draws its lines, in points: the widest line, with its margins. A menu reports no width
+ * before it opens, so its left edge is placed from this to centre it. East Asian characters count double; a heading is
+ * drawn in macOS's smaller section-header font (desktop rounds of 2026-12-05: placed from a fixed width, a long heading
+ * pushed the menu right of centre; measured at the item font, the "no longer open" heading pushed it left).
  */
-export function menuWidth(labels: readonly string[]): number {
-  const units = (label: string): number => [...label].reduce((sum, char) => sum + (/[\u1100-\uFFFF]/u.test(char) ? 2 : 1), 0);
-  return Math.max(160, Math.max(0, ...labels.map(units)) * 7 + 48);
+export function menuWidth(lines: readonly { label: string; header?: boolean | undefined }[]): number {
+  const units = (label: string): number =>
+    [...label].reduce((sum, char) => sum + (/[\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60]/u.test(char) ? 2 : 1), 0);
+  return Math.max(160, ...lines.map((line) => Math.round(units(line.label) * (line.header ? 5.5 : 7)) + 48));
 }
 
-export function popUpCentered(build: (chosen: () => void) => Menu, labels: readonly string[], log: (message: string) => void): void {
+export function popUpCentered(build: (chosen: () => void) => Menu, lines: readonly { label: string; header?: boolean | undefined }[], log: (message: string) => void): void {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const inSight = BrowserWindow.getAllWindows().some((window) => !window.isDestroyed() && window.isVisible());
   let chose = false;
@@ -35,7 +37,7 @@ export function popUpCentered(build: (chosen: () => void) => Menu, labels: reado
   if (process.platform === "darwin") app.focus({ steal: true });
   anchor.show();
   log("sources popup: opened at the top centre of the screen");
-  menu.popup({ window: anchor, x: -Math.round(menuWidth(labels) / 2), y: 0, callback: () => {
+  menu.popup({ window: anchor, x: -Math.round(menuWidth(lines) / 2), y: 0, callback: () => {
     if (!anchor.isDestroyed()) anchor.destroy();
     // An item's click arrives just after the menu closes. Hidden only when nothing was chosen and none of RecordStuff's
     // windows is in sight by then, so a click that arrives late, whose picker or countdown is already up, is never

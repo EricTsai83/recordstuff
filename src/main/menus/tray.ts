@@ -280,7 +280,7 @@ export class AppTray {
     const items = sourcesPopup(this.options.context());
     this.log(`tray: sources popup: ${menuLogText(items)}`);
     popUpCentered((chosen) => Menu.buildFromTemplate(items.map((entry) => this.toTemplate(entry, chosen))),
-      items.flatMap((entry) => entry.kind === "item" ? [entry.label] : []), (message) => this.log(message));
+      items.flatMap((entry) => entry.kind === "item" ? [{ label: entry.label, header: entry.header }] : []), (message) => this.log(message));
   }
 
   notifyDisplayWriteFailed(): void {
