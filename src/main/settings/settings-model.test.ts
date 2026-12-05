@@ -657,6 +657,10 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(benq?.display?.isDefault).toBeUndefined();
     expect(settingsAction(idle, on, "screen", "2")).toEqual({ setDisplay: { kind: "display", id: "2", label: "BenQ" } });
     expect(screen?.source?.next).toBe("Next recording: BenQ, then Built-in.");
+    // Follow the primary display shows the saved default, not the next recording (council round 1).
+    expect(screen?.following).toBe(true);
+    expect(group(idle, { ...on, display: { kind: "display", id: "1", label: "Built-in" } }, "screen")?.following).toBe(false);
+    expect(group(idle, { ...on, returnToDefaultScreen: false }, "screen")).not.toHaveProperty("following");
   });
 
   it("offers Also record other apps' sound under the window picker, off by default, waiting on System audio (issue #61)", () => {

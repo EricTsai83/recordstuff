@@ -89,6 +89,7 @@ export function screenGroup(ctx: AppContext, enabled: boolean, windows = "window
   if (missing) choices.push({ id: missing.id,
     label: t("{label} — Unavailable", language, { label: displayLabel(missing, language) }), enabled: false, checked: next?.kind === "display" && next.id === missing.id, action: { setDisplay: missing } });
   const result = group("screen", t("Recording source", language), enabled, choices);
+  if (returns) result.following = preference.kind === "primary";
   result.source = { windows, next: nextRecording(ctx), kind: next === undefined ? "none" : next.kind === "window" ? "window" : "display",
     hint: t(returns ? "Choose a screen to make it the default. A window you choose is used for the next recording only." : "Choose a screen or a window for the next recording.", language) };
   // Drawn as the desktop's arrangement once every screen that can be chosen knows its place; otherwise a menu.

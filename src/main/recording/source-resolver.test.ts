@@ -37,11 +37,13 @@ function setup(windows: readonly WindowInfo[] | Error = [], options: { allowed?:
   };
 }
 
-/** A recording of what is chosen, from its start to its stop. */
-function record(resolver: SourceResolver): void {
+/** A recording of what is chosen, from its start to its stop, as the recorder tells it. */
+function record(resolver: SourceResolver, session = "s1"): void {
   resolver.started();
-  resolver.capture();
-  resolver.stopped();
+  resolver.recorder({ type: "state", from: "idle", to: "starting", session });
+  resolver.recorder({ type: "state", from: "starting", to: "recording", session });
+  resolver.recorder({ type: "state", from: "recording", to: "stopping", session });
+  resolver.recorder({ type: "state", from: "stopping", to: "idle" });
 }
 
 describe("SourceResolver (issue #53: the default screen, and a source chosen for one recording)", () => {
@@ -81,15 +83,15 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     const { resolver, deps, watches, logs } = setup();
     resolver.choose(chrome(7, "Spec"));
     resolver.started();
-    resolver.capture();
+    resolver.recorder({ type: "state", from: "starting", to: "recording", session: "s1" });
     expect(resolver.chosen).toBe(true);
-    resolver.stopped();
+    resolver.recorder({ type: "state", from: "recording", to: "stopping", session: "s1" });
     expect(resolver.chosen).toBe(false);
     expect(resolver.source).toEqual(benq);
     expect(watches[0]!.closed).toBe(true);
     expect(deps.changed).toHaveBeenCalledOnce();
     expect(logs).toContain("source: Google Chrome's window recorded once; recordings go back to the default screen");
-    resolver.saved();
+    resolver.recorder({ type: "saved", session: "s1" });
     expect(resolver.source).toEqual(benq);
   });
 
@@ -97,7 +99,10 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     const { resolver } = setup();
     resolver.chooseDisplay(builtIn);
     resolver.started();
-    resolver.idle();
+    resolver.recorder({ type: "state", from: "idle", to: "countdown", session: "s1" });
+    resolver.recorder({ type: "state", from: "countdown", to: "idle" });
+    // A start that failed before recording: its session failed, but nothing was stopped.
+    resolver.recorder({ type: "failed", session: "s1" });
     expect(resolver.source).toEqual(builtIn);
     expect(resolver.display).toEqual(builtIn);
   });
@@ -106,7 +111,7 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     const failed = setup();
     failed.resolver.choose(chrome(7, "Spec"));
     record(failed.resolver);
-    failed.resolver.saveFailed();
+    failed.resolver.recorder({ type: "failed", session: "s1" });
     expect(failed.resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
     // Followed again.
     expect(failed.watches.map((watch) => [watch.id, watch.closed])).toEqual([[7, true], [7, false]]);
@@ -115,7 +120,7 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     chose.resolver.choose(chrome(7, "Spec"));
     record(chose.resolver);
     chose.resolver.chooseDisplay(builtIn);
-    chose.resolver.saveFailed();
+    chose.resolver.recorder({ type: "failed", session: "s1" });
     expect(chose.resolver.source).toEqual(builtIn);
 
     // A start of the default screen meanwhile is a newer intent, though nothing was chosen.
@@ -123,16 +128,69 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     started.resolver.choose(chrome(7, "Spec"));
     record(started.resolver);
     started.resolver.started();
-    started.resolver.saveFailed();
+    started.resolver.recorder({ type: "failed", session: "s1" });
     expect(started.resolver.source).toEqual(benq);
 
     // Saved: nothing comes back on a later failure.
     const saved = setup();
     saved.resolver.choose(chrome(7, "Spec"));
     record(saved.resolver);
-    saved.resolver.saved();
-    saved.resolver.saveFailed();
+    saved.resolver.recorder({ type: "saved", session: "s1" });
+    saved.resolver.recorder({ type: "failed", session: "s1" });
     expect(saved.resolver.source).toEqual(benq);
+  });
+
+  it("settles each stopped recording's choice by its own session, whichever save ends first (council round 1)", () => {
+    // A stopped, then B stopped while A still saves; A fails: B's choice must not come back.
+    const first = setup();
+    first.resolver.choose(chrome(7, "A"));
+    record(first.resolver, "a");
+    first.resolver.choose(chrome(9, "B"));
+    record(first.resolver, "b");
+    first.resolver.recorder({ type: "failed", session: "a" });
+    expect(first.resolver.chosen, "A's failure is older than B's start").toBe(false);
+    // B then fails: its own choice comes back.
+    first.resolver.recorder({ type: "failed", session: "b" });
+    expect(first.resolver.chosenWindow).toEqual({ id: 9, pid: 500 });
+
+    // A saves after B stopped: B's later failure still brings B back.
+    const second = setup();
+    second.resolver.choose(chrome(7, "A"));
+    record(second.resolver, "a");
+    second.resolver.choose(chrome(9, "B"));
+    record(second.resolver, "b");
+    second.resolver.recorder({ type: "saved", session: "a" });
+    second.resolver.recorder({ type: "failed", session: "b" });
+    expect(second.resolver.chosenWindow).toEqual({ id: 9, pid: 500 });
+  });
+
+  it("brings the choice back when a stopped recording ends with nothing written (council round 1)", () => {
+    const { resolver } = setup();
+    resolver.chooseDisplay(builtIn);
+    record(resolver);
+    expect(resolver.chosen).toBe(false);
+    resolver.recorder({ type: "cancelled", session: "s1" });
+    expect(resolver.source).toEqual(builtIn);
+  });
+
+  it("brings a screen back as lost when it disconnected while its recording was saving (council round 1)", () => {
+    const { resolver, disconnect } = setup();
+    resolver.chooseDisplay(builtIn);
+    record(resolver);
+    disconnect("1");
+    resolver.recorder({ type: "failed", session: "s1" });
+    expect(resolver.source).toBeUndefined();
+    expect(resolver.lost).toEqual({ kind: "display", label: "Built-in Display" });
+  });
+
+  it("lets a default screen saved slowly end only a choice made before it was asked (council round 1)", () => {
+    const { resolver } = setup();
+    const since = resolver.intents;
+    resolver.choose(chrome(7, "Spec"));
+    expect(resolver.useDefault("the default screen was chosen", since)).toBe(false);
+    expect(resolver.chosenWindow).toEqual({ id: 7, pid: 500 });
+    expect(resolver.useDefault("the default screen was chosen", resolver.intents)).toBe(true);
+    expect(resolver.chosen).toBe(false);
   });
 
   it("records nothing once the chosen window closes before its recording: a source must be chosen (round 4)", async () => {
@@ -174,10 +232,10 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     const { resolver, watches } = setup();
     resolver.choose(chrome(7, "Spec"));
     resolver.started();
-    resolver.capture();
+    resolver.recorder({ type: "state", from: "starting", to: "recording", session: "s1" });
     watches[0]!.gone();
     expect(resolver.lost).toBeUndefined();
-    resolver.stopped();
+    resolver.recorder({ type: "state", from: "recording", to: "stopping", session: "s1" });
     expect(resolver.source).toEqual(benq);
   });
 
@@ -254,7 +312,7 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     expect(busy.deps.listWindows).not.toHaveBeenCalled();
     const failing = setup(new Error("engine gone"));
     failing.resolver.choose(chrome(7, "Spec"));
-    expect(await failing.resolver.resolve()).toEqual({ kind: "pick", reason: "notFound" });
+    expect(await failing.resolver.resolve(), "no claim that the window is minimized").toEqual({ kind: "pick", reason: "unlisted" });
     expect(failing.logs).toContain("source: the windows could not be listed: engine gone");
   });
 });

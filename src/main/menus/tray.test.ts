@@ -85,6 +85,7 @@ vi.mock("electron", () => {
 import { app, Menu, Notification, shell } from "electron";
 import type { Language } from "../../shared/i18n";
 import type { AppContext } from "../app/ui-model";
+import type { RecordingState } from "../../shared/state";
 import { DEFAULT_QUALITY } from "../../shared/quality";
 import { AppTray, NOTIFICATIONS_KEPT, RETURN_IDLE_SECONDS, TRAY_ICON_FILES, WAKE_CHECK_MS } from "./tray";
 
@@ -706,6 +707,20 @@ describe("the icon's left click (2026-10-04)", () => {
       expect(native.popUpContextMenu).not.toHaveBeenCalled();
     }
     trayClick = undefined;
+  });
+  it("opens the menu instead of recording when a click is set to record but nothing is chosen, and still stops a recording (issue #53)", () => {
+    setup();
+    const context = vi.fn(() => { throw new Error("the menu is stubbed below"); });
+    const tray = new AppTray({ resourcesDir: "/resources", context, trayClick: () => "record", unchosen: () => true, onToggle, showSaved, permissionAction: vi.fn(), onAction: vi.fn() });
+    const popUp = vi.spyOn(tray as unknown as { popUpMenu: () => void }, "popUpMenu").mockImplementation(() => {});
+    leftClick(nativeOf(tray));
+    expect(popUp).toHaveBeenCalledOnce();
+    expect(onToggle).not.toHaveBeenCalled();
+    // A recording in progress is stopped by the same click, whatever is chosen next.
+    (tray as unknown as { lastState: RecordingState }).lastState = { type: "recording", startedAt: "2026-12-05T00:00:00Z" };
+    leftClick(nativeOf(tray));
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(popUp).toHaveBeenCalledOnce();
   });
   it("reads the choice alone at a click when given it, without projecting the whole context", () => {
     setup();

@@ -98,6 +98,9 @@ export class SourceStart {
     this.finding = finding;
     try {
       let window: WindowInfo | undefined;
+      // Picking opened because the chosen window is not on screen, which the overlay then says; not when the windows
+      // could not be listed (council round 1).
+      let notFound = false;
       if (!pickFirst) {
         const resolved = await this.deps.resolve();
         if (resolved.kind === "display") {
@@ -110,6 +113,7 @@ export class SourceStart {
           return;
         }
         if (resolved.kind === "window") window = resolved.window;
+        else if (resolved.reason === "notFound") notFound = true;
         else if (resolved.reason === "busy") {
           this.deps.log(`source: ${entry} start dropped: a session runs`);
           return;
@@ -117,7 +121,7 @@ export class SourceStart {
       }
       if (!window) {
         finding.picking = true;
-        const picked = await this.deps.pick(pickFirst ? undefined : "notFound");
+        const picked = await this.deps.pick(notFound ? "notFound" : undefined);
         if (picked.kind === "cancelled") {
           this.deps.log(`source: ${entry} start not made: picking ended (${picked.reason})`);
           return;

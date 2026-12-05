@@ -81,7 +81,9 @@ export function FollowPrimary({ group, value, disabled, confirmedOnly = false }:
   const primaryScreen = group.choices.find((choice) => choice.display?.primary);
   if (!follow) return null;
   const { choose, intended } = chooser(group, value, disabled);
-  const followIntended = (confirmedOnly ? value : intended) === "primary";
+  // The saved default, whatever the next recording records: a window chosen once leaves it following (council round 1).
+  const followIntended = (confirmedOnly ? value : intended) === "primary"
+    || (group.following === true && (confirmedOnly || intended === value));
   return (
     <div className="arrangement-option arrangement-follow">
       <Switch

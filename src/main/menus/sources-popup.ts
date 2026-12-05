@@ -37,10 +37,13 @@ export function popUpCentered(build: (chosen: () => void) => Menu, labels: reado
   log("sources popup: opened at the top centre of the screen");
   menu.popup({ window: anchor, x: -Math.round(menuWidth(labels) / 2), y: 0, callback: () => {
     if (!anchor.isDestroyed()) anchor.destroy();
-    // An item's click arrives just after the menu closes.
+    // An item's click arrives just after the menu closes. Hidden only when nothing was chosen and none of RecordStuff's
+    // windows is in sight by then, so a click that arrives late, whose picker or countdown is already up, is never
+    // hidden with it (council round 1).
     setTimeout(() => {
       log(`sources popup: closed ${chose ? "with a source chosen" : "without a choice"}`);
-      if (!chose && !inSight && process.platform === "darwin") app.hide();
-    }, 100);
+      const shown = BrowserWindow.getAllWindows().some((window) => !window.isDestroyed() && window.isVisible());
+      if (!chose && !inSight && !shown && process.platform === "darwin") app.hide();
+    }, 150);
   } });
 }

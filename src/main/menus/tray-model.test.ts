@@ -781,10 +781,11 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     const menu = trayModel({ type: "idle" }, none).menu;
     expect(labels(menu).slice(0, 5)).toEqual(["Choose a source to start recording", "Built-in", "BenQ", "Record a window…", "Start editable recording"]);
     expect(menu[0]).toMatchObject({ enabled: false, header: true });
-    expect(menu[1]).toMatchObject({ action: { recordDisplay: { kind: "primary" } } });
+    // With no default, a screen is chosen by its id, never as "the primary display" (council round 1).
+    expect(menu[1]).toMatchObject({ action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } });
     const editable = menu[4];
     expect(editable?.kind === "item" ? editable.submenu?.map((entry) => entry.kind === "item" && entry.action) : undefined).toEqual([
-      { recordDisplayEditable: { kind: "primary" } }, { recordDisplayEditable: { kind: "display", id: "2", label: "BenQ" } }, "pickWindowEditable",
+      { recordDisplayEditable: { kind: "display", id: "1", label: "Built-in" } }, { recordDisplayEditable: { kind: "display", id: "2", label: "BenQ" } }, "pickWindowEditable",
     ]);
     // Something went: the heading says what, and the default stays marked while recordings go back to it.
     const lost: AppContext = { ...none, returnToDefaultScreen: true, lost: { kind: "window", app: "Chrome", title: "Spec" } };

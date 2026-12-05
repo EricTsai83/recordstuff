@@ -336,7 +336,10 @@ function screenItems(ctx: AppContext, entry: "menu" | "editable"): TrayMenuItem[
   return ordered.map((display) => {
     const name = screenName(ctx, { kind: "display", id: display.id, label: display.label });
     const label = returns && display.id === defaultId ? t("{label} — Default", ctx.language, { label: name }) : name;
-    const preference = display.primary && display.id === defaultId && ctx.display.kind === "primary" ? { kind: "primary" as const }
+    // The default screen while it follows the primary display is chosen as such, which ends any choice; every other
+    // screen, and any screen while there is no default, by its id, so a one-recording choice never moves to whichever
+    // display becomes primary (council round 1).
+    const preference = returns && display.primary && display.id === defaultId && ctx.display.kind === "primary" ? { kind: "primary" as const }
       : { kind: "display" as const, id: display.id, label: display.label };
     return item(label, entry === "editable" ? { recordDisplayEditable: preference } : { recordDisplay: preference });
   });

@@ -10,7 +10,19 @@ export type ResolvedSource =
   | { kind: "display"; display: DisplayPreference }
   | { kind: "window"; window: WindowInfo }
   | { kind: "choose" }
-  | { kind: "pick"; reason: "notFound" | "busy" };
+  | { kind: "pick"; reason: "notFound" | "busy" | "unlisted" };
+
+/**
+ * What the recorder says that the source cares about (index.ts hands every recorder event here through `recorder`): a
+ * state change, with the session it belongs to, and how a session ended.
+ */
+export type SourceRecorderEvent =
+  | { type: "state"; from: string; to: string; session?: string | undefined }
+  | { type: "saved"; session: string }
+  /** A session failed; a preflight refusal has no session. */
+  | { type: "failed"; session?: string | undefined }
+  /** A session ended with nothing written, a stop before the first frame among them. */
+  | { type: "cancelled"; session: string };
 
 /** Following one chosen window (native-capture-host.ts `watchWindow`). */
 export interface WindowWatch {
@@ -69,8 +81,8 @@ export class SourceResolver {
   private lostSource: LostSource | undefined;
   /** Counts the person's intents (a choice, a start, going back to the default): a failed save restores only if none came since. */
   private generation = 0;
-  /** The choice a stopped recording ended, while its save runs. */
-  private pending: { choice: Choice; generation: number } | undefined;
+  /** The choices stopped recordings ended, by session, while their saves run: saves can overlap (council round 1). */
+  private readonly pending = new Map<string, { choice: Choice; generation: number }>();
   /** A recording captures the choice now: its window closing is the recording's to handle, not a lost choice. */
   private capturing = false;
 
@@ -123,7 +135,9 @@ export class SourceResolver {
       windows = await this.deps.listWindows();
     } catch (cause) {
       this.deps.log(`source: the windows could not be listed: ${cause instanceof Error ? cause.message : String(cause)}`);
-      return { kind: "pick", reason: "notFound" };
+      // The window may have gone meanwhile: what is chosen now decides (council round 1).
+      if (this.choice !== choice) return this.resolve();
+      return { kind: "pick", reason: "unlisted" };
     }
     // Another source chosen, or the window gone, while the windows were listed: what is chosen now decides.
     if (this.choice !== choice) return this.resolve();
@@ -168,8 +182,20 @@ export class SourceResolver {
     this.deps.log(`source: ${displayName(display)} chosen for one recording`);
   }
 
-  /** Back to the default screen: the default chosen again, or saved as a new default. True when anything changed. */
-  useDefault(reason: string): boolean {
+  /** Counts the person's intents; a default screen saved slowly ends only a choice made before it was asked (`useDefault`). */
+  get intents(): number {
+    return this.generation;
+  }
+
+  /**
+   * Back to the default screen: the default chosen again, or saved as a new default. True when anything changed. A
+   * save that finishes after a newer choice (`since`, the `intents` when it was asked) leaves that choice alone.
+   */
+  useDefault(reason: string, since?: number): boolean {
+    if (since !== undefined && since !== this.generation) {
+      this.deps.log(`source: the default screen was saved, but a newer choice stays (${reason})`);
+      return false;
+    }
     const had = this.choice !== undefined || this.lostSource !== undefined;
     this.intent();
     if (had) this.deps.log(`source: back to the default screen (${reason})`);
@@ -181,46 +207,57 @@ export class SourceResolver {
     this.generation++;
   }
 
-  /** Capture began (the recording state): the chosen window closing now ends with the recording, not as a lost choice. */
-  capture(): void {
-    this.capturing = true;
+  /** The recorder's events, mapped once to what they mean for the choice (council round 1: tested here, not in index.ts). */
+  recorder(event: SourceRecorderEvent): void {
+    switch (event.type) {
+      case "state":
+        // Capture began: the chosen window closing now ends with the recording, not as a lost choice.
+        if (event.to === "recording") this.capturing = true;
+        // The recording stopped and its file is being written: the choice it recorded ends now.
+        else if (event.to === "stopping" && event.from === "recording" && event.session) this.stopped(event.session);
+        // Back to idle without a stop (a countdown cancelled, a start or a recording that failed): the choice stays.
+        else if (event.to === "idle" && event.from !== "stopping") this.capturing = false;
+        return;
+      case "saved":
+        this.pending.delete(event.session);
+        return;
+      case "failed":
+        if (event.session) this.unsaved(event.session, "its recording was not saved");
+        return;
+      case "cancelled":
+        this.unsaved(event.session, "its recording ended with nothing written");
+    }
   }
 
-  /** Back to idle without a stop (a countdown cancelled, a start or a recording that failed): the choice stays. */
-  idle(): void {
-    this.capturing = false;
-  }
-
-  /** The recording stopped and its file is being written: the choice it recorded ends now. */
-  stopped(): void {
+  private stopped(session: string): void {
     const choice = this.choice;
     this.capturing = false;
-    this.pending = undefined;
     if (!choice) return;
-    this.pending = { choice, generation: this.generation };
+    this.pending.set(session, { choice, generation: this.generation });
     this.stopFollowing();
     this.choice = undefined;
     this.deps.log(`source: ${choiceName(choice)} recorded once; ${this.deps.returnsToDefault() ? "recordings go back to the default screen" : "nothing is chosen"}`);
     this.deps.changed();
   }
 
-  /** The stopped recording was saved: its choice is gone for good. */
-  saved(): void {
-    this.pending = undefined;
-  }
-
-  /** The stopped recording's save failed: its choice comes back, unless something was chosen or started since. */
-  saveFailed(): void {
-    const pending = this.pending;
-    this.pending = undefined;
-    if (!pending || pending.generation !== this.generation || this.choice) return;
+  /**
+   * Session `session`, stopped, saved nothing: its choice comes back, unless something was chosen or started since, or
+   * as lost when its screen is no longer connected.
+   */
+  private unsaved(session: string, reason: string): void {
+    const pending = this.pending.get(session);
+    this.pending.delete(session);
+    if (!pending || pending.generation !== this.generation || this.choice || this.lostSource) return;
     this.choice = pending.choice;
+    this.deps.log(`source: ${choiceName(pending.choice)} chosen again: ${reason}`);
     if (pending.choice.kind === "window") {
       const selection = pending.choice.selection;
       selection.restarted = false;
       this.follow(selection);
+    } else if (!this.deps.connected(pending.choice.display)) {
+      this.lose("it is no longer connected");
+      return;
     }
-    this.deps.log(`source: ${choiceName(pending.choice)} chosen again: its recording was not saved`);
     this.deps.changed();
   }
 

@@ -238,7 +238,8 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   });
   await expect(grid.getByRole("radio", { name: "Notes — TextEdit" }), "S156 marked once main answers").toHaveAttribute("aria-checked", "true");
   await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 one source at a time").not.toHaveAttribute("data-following");
-  await expect(page.getByRole("switch", { name: "Follow the primary display" })).not.toBeChecked();
+  // The saved default still follows the primary display; only the next recording is the window (council round 1).
+  await expect(page.getByRole("switch", { name: "Follow the primary display" }), "S156 the saved default is unchanged").toBeChecked();
   await expect(row.getByRole("status").filter({ hasText: "Next recording: “TextEdit — Notes”, then Built-in Display." })).toHaveCount(1);
   // A desktop of many windows (desktop round, 2026-12-05): the grid scrolls in place, so the line and the rest of the
   // section stay near the screens rather than several screens down.
@@ -1684,7 +1685,7 @@ test("S154 the Source picker in the Studio: the screens as the desktop arranges 
   });
   await expect(picker, "S154 the picker names the window").toHaveAccessibleName("Recording source: TextEdit — Notes");
   await picker.click();
-  await expect(menu.getByRole("switch", { name: "Follow the primary display" }), "S154 one source at a time: no screen followed").not.toBeChecked();
+  await expect(menu.getByRole("switch", { name: "Follow the primary display" }), "S154 the saved default still follows the primary display").toBeChecked();
   await expect(menu.getByRole("radio", { name: /Built-in Display/ }), "S154 nor checked").toHaveAttribute("aria-checked", "false");
   await expect(menu.getByRole("status").filter({ hasText: "Next recording: “TextEdit — Notes”, then Built-in Display." }),
     "S154 the line names the window and the default screen after it").toHaveCount(1);

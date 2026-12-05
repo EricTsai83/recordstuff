@@ -112,7 +112,7 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
     : ctx.sourceChoice === "once" ? screenName(ctx, source) : inputNames(ctx).screen;
   return [
     { ...group("studioScreen", t("Recording source", language), unlocked, screen.choices), ...(screen.control ? { control: screen.control } : {}),
-      ...(screen.source ? { source: screen.source } : {}),
+      ...(screen.source ? { source: screen.source } : {}), ...(screen.following !== undefined ? { following: screen.following } : {}),
       picker: { input: "source", name, ...(source?.kind === "window" || ctx.sourceChoice ? {} : pickerProblem(problems.screen)), locked: !unlocked,
         parts: [...hides.map((hide) => hide.id), "studioOtherAppsAudio"] },
       ...(screen.recovery ? { recovery: screen.recovery } : {}) },

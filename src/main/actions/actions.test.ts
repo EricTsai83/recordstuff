@@ -34,6 +34,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     hideSettings: vi.fn(),
     displayPreferenceChanged: vi.fn(),
     forgetChoice: vi.fn(() => false),
+    sourceIntents: () => 0,
     chooseDisplay: vi.fn(),
     applyAppearance: vi.fn(),
     quit: vi.fn(),
@@ -188,7 +189,8 @@ describe("createActionHandler", () => {
     const { act } = harness({ forgetChoice, displayPreferenceChanged, savePreference: writes,
       settings: { language: "en", display: { kind: "primary" }, returnToDefaultScreen: true, setDisplay: vi.fn(async () => {}) } } as unknown as Partial<ActionDeps>);
     await act({ setDisplay: { kind: "primary" } });
-    expect(forgetChoice).toHaveBeenCalledWith("the default screen was chosen");
+    // With the intent count it was asked at, so a window chosen meanwhile stays (council round 1).
+    expect(forgetChoice).toHaveBeenCalledWith("the default screen was chosen", 0);
     expect(displayPreferenceChanged).toHaveBeenCalledOnce();
     // A save that did not apply keeps the choice.
     writes.mockImplementationOnce(async () => undefined);

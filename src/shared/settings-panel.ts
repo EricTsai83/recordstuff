@@ -137,6 +137,11 @@ export interface SettingsGroup {
    * `windows`, and a line saying what the next recording records. `kind` is what is chosen now; one source at a time.
    */
   source?: { windows: string; next: string; kind: "display" | "window" | "none"; hint: string };
+  /**
+   * The screen row's saved default follows the primary display (issue #53, council round 1): Follow the primary display
+   * shows it, while the checked choice says what the next recording records, which a window can be.
+   */
+  following?: boolean;
   /** The recording type the Studio's live controls follow (plan 097, D6): the session's, or the next recording's. */
   recordingType?: "plain" | "editable";
   /** A device row's problem, in the words the Studio's picker uses (plan 097, D2). */

@@ -1434,7 +1434,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     searchMicrophones: () => devices.search(),
     showLastRecording: () => showRecording(), hideSettings,
     displayPreferenceChanged: () => { displayMedia.failure = undefined; },
-    forgetChoice: (reason) => sources.useDefault(reason),
+    forgetChoice: (reason, since) => sources.useDefault(reason, since),
+    sourceIntents: () => sources.intents,
     chooseDisplay: (display) => sources.chooseDisplay(display),
     applyAppearance: () => { nativeTheme.themeSource = settings.appearance; },
     quit: () => quitCoordinator.quit(),
@@ -1507,9 +1508,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         if (!preferencesUnlocked(event.state)) picker.recordingStarted();
         // The source chosen for one recording (issue #53, 2026-12-05): captured, then ended by its stop; a start that ends
         // without one keeps it.
-        if (event.state.type === "recording") sources.capture();
-        else if (event.state.type === "stopping" && before === "recording") sources.stopped();
-        else if (event.state.type === "idle" && before !== "stopping") sources.idle();
+        sources.recorder({ type: "state", from: before, to: event.state.type, session: recorder.sessionId });
         // renderUi below draws the cleared line.
         quit.clearDeferred(false);
         // A recording starts, from the tray, the shortcut or the Studio itself: with the switch on, the Studio opens
@@ -1556,7 +1555,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         captureNotices.hold("save slow", () => tray.notifySavingSlow(event.dir));
         return;
       case "saved":
-        sources.saved();
+        sources.recorder({ type: "saved", session: event.session.id });
         void library.refreshIfWatched();
         // D2 and D6 (plan 100): an editable recording's Video is prepared once it is saved, so a drag has it, and the
         // notification says it is saved once it is ready to share, or that its Video could not be prepared.
@@ -1611,6 +1610,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         // The Recorder's awaited publication callback owns verification/persistence.
         return;
       case "cancelled":
+        // A stop before anything was written gives the source chosen for it back (council round 1).
+        sources.recorder({ type: "cancelled", session: event.session.id });
         // Logged by logSessionEvent; a cancel shows no failure or diagnostic. A window gone before the recording began
         // (plan 103, D20) is told, since nothing else says why the start did not happen.
         if (event.reason === "windowUnavailable") {
@@ -1620,7 +1621,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         return;
       case "failed":
         // A stopped recording's save failed: the source it recorded once is chosen again, unless another came since.
-        if (!event.preflight) sources.saveFailed();
+        if (!event.preflight) sources.recorder({ type: "failed", session: event.session.id });
         // The OS says granted, yet capture is refused: TCC needs a relaunch.
         if (event.code === "permission_denied" && permission) permission.markRelaunchRequired();
         return;

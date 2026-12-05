@@ -84,7 +84,9 @@ export interface ActionDeps {
   /** The display preference changed: the last screen's failure no longer describes the next one. */
   displayPreferenceChanged(): void;
   /** Ends the source chosen for one recording (source-resolver.ts `forget`); true when one was chosen. */
-  forgetChoice(reason: string): boolean;
+  forgetChoice(reason: string, since?: number): boolean;
+  /** The source's intent count now (source-resolver.ts `intents`), so a slow save ends only an older choice. */
+  sourceIntents(): number;
   /** Makes `display` the source of one recording (source-resolver.ts `chooseDisplay`). */
   chooseDisplay(display: DisplayPreference): void;
   /** Applies the saved appearance to the native theme. */
@@ -151,11 +153,13 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       return;
     }
     const before = JSON.stringify(settings.display);
+    // A window chosen while the write runs is newer than this default and stays (council round 1).
+    const since = deps.sourceIntents();
     await deps.savePreference("display", {
       locked: true,
       write: () => settings.setDisplay(display),
       applied: () => {
-        const forgotten = deps.forgetChoice("the default screen was chosen");
+        const forgotten = deps.forgetChoice("the default screen was chosen", since);
         // What the last recording on another screen ran into is no longer what the next one will.
         if (forgotten || JSON.stringify(settings.display) !== before) deps.displayPreferenceChanged();
         log(`settings: display ${JSON.stringify(settings.display)}`);
