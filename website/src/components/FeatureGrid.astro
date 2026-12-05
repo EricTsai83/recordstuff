@@ -6,23 +6,34 @@ import { features } from "../content/site";
 const runs = (text: string): string[] => text.split(/(\p{Script=Han}+)/u);
 /**
  * One low-poly glyph per feature, cut like the demo's moon: flat facets lit from the upper left, the lit faces in the
- * moon's cream and the shaded ones in slate, light enough to stand off the page's dark background (48-unit grid).
+ * moon's cream and the shaded ones in slate, light enough to stand off the page's dark background (48-unit grid). The
+ * folder and the bubbles were redrawn at the maintainer's request (2026-12-05).
  */
-const C = { lit: "#f8eed3", cream: "#e8dcbc", tan: "#cbbd99", n1: "#9aa4b8", n2: "#7c879d", n3: "#626d84", n4: "#232833" };
+const C = {
+  lit: "#f8eed3", cream: "#e8dcbc", tan: "#cbbd99", n1: "#9aa4b8", n2: "#7c879d", n3: "#626d84", ink: "#232833",
+  /* The walkthrough's night, for the frames inside the files. */
+  night: "#141824", ridge: "#2a3142", ridge2: "#20263a",
+};
 const tri = (points: string, fill: string) => `<polygon points="${points}" fill="${fill}"/>`;
+/** A video file standing in the folder: a tiny frame of the night, its sky, a ridge and the moon. */
+const file = (x: number, y: number, turn: number, ridge: string, moon: [number, number]) =>
+  `<g transform="rotate(${turn} ${x + 8} ${y + 9})">` + tri(`${x},${y} ${x + 17},${y} ${x + 17},${y + 18} ${x},${y + 18}`, C.night) +
+  tri(`${x},${y + 11} ${x + 5},${y + 7} ${x + 10},${y + 10} ${x + 17},${y + 5} ${x + 17},${y + 18} ${x},${y + 18}`, ridge) +
+  tri(`${moon[0]},${moon[1]} ${moon[0] + 3},${moon[1]} ${moon[0] + 3},${moon[1] + 3} ${moon[0]},${moon[1] + 3}`, C.lit) + "</g>";
 const icons = [
-  // A folder: the tab and back panel in shade, the front leaf split on a diagonal into a lit and a shaded facet.
-  [tri("4,6 18,6 22,11 44,11 44,18 4,18", C.n3), tri("4,6 18,6 22,11 4,11", C.n2),
-   tri("4,18 44,18 4,44", C.cream), tri("44,18 44,44 4,44", C.tan)].join(""),
-  // A shield cut like a gem, with a check across it.
+  // Your files: a folder, its back and tab in slate, two MP4s standing in it, the front leaf lit and shaded on a diagonal.
+  [tri("4,6 17,6 21,10 44,10 44,40 4,40", C.n3), tri("4,6 17,6 21,10 4,10", C.n2),
+   file(9, 8, -9, C.ridge, [19, 10]), file(23, 9, 8, C.ridge2, [26, 11]),
+   tri("4,24 44,24 4,40", C.cream), tri("44,24 44,40 4,40", C.tan)].join(""),
+  // Keeps what it can: a shield cut like a gem, with a check across it.
   [tri("24,4 8,10 24,22", C.lit), tri("24,4 40,10 24,22", C.cream), tri("8,10 8,25 24,22", C.cream),
    tri("40,10 40,25 24,22", C.n1), tri("8,25 24,44 24,22", C.tan), tri("40,25 24,44 24,22", C.n2),
-   `<polyline points="16,23 22,29 33,17" fill="none" stroke="${C.n4}" stroke-width="3.2" stroke-linejoin="miter"/>`].join(""),
-  // A globe: flat facets only, split along a meridian and an equator into lit and shaded bands.
-  [tri("17,4 24,4 24,24 4,24 4,17", C.lit), tri("24,4 31,4 44,17 44,24 24,24", C.n1),
-   tri("4,24 24,24 24,44 17,44 4,31", C.cream), tri("24,24 44,24 44,31 31,44 24,44", C.n3),
-   tri("24,4 17,24 24,44 17,44 10,24 17,4", C.cream), tri("24,4 31,24 24,44 31,44 38,24 31,4", C.n2),
-   tri("4,22 44,22 44,26 4,26", C.tan)].join(""),
+   `<polyline points="16,23 22,29 33,17" fill="none" stroke="${C.ink}" stroke-width="3.2" stroke-linejoin="miter"/>`].join(""),
+  // Two languages: two speech bubbles, 文 in slate behind, A in cream in front, each lit on its upper-left facet.
+  [tri("16,5 44,5 44,25 38,25 40,31 32,25 16,25", C.n2), tri("16,5 44,5 16,19", C.n1),
+   `<text x="31" y="20" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12" font-weight="700" fill="${C.ink}">文</text>`,
+   tri("4,17 32,17 32,37 16,37 9,43 11,37 4,37", C.cream), tri("32,17 32,37 4,37", C.tan), tri("4,17 32,17 4,30", C.lit),
+   `<text x="18" y="32" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="${C.ink}">A</text>`].join(""),
 ];
 ---
 
