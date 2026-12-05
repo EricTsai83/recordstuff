@@ -143,25 +143,6 @@ html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform
   html[data-theme="ember"] .hero-actions .btn-primary.btn-lg::before { --wedge: 20px; }
   html[data-theme="ember"] .hero-actions .btn-primary.btn-lg:hover::before { --wedge: 24px; }
 }
-/*
- * The closing's button catches the dawn (the maintainer's choice, 2026-12-05): the same solid in the headline's gold,
- * with the product's own mark, so the crimson stays the one action at the top of the page. Dark ink on gold; the mark's
- * ring takes the ink too (it draws in --fg).
- */
-html[data-theme="ember"] .closing a.closing-cta {
-  --face: #f7c994;
-  --shade: #dfae72;
-  --fg: #231c12;
-  color: var(--fg);
-}
-html[data-theme="ember"] .closing a.closing-cta::before {
-  --bevel-top: #ffe6c2;
-  --bevel-left: #fcd7a6;
-  --bevel-right: #c4935a;
-  --bevel-bottom: #a07443;
-}
-html[data-theme="ember"] .closing a.closing-cta:focus-visible { outline-color: #fff !important; }
-
 /* On /download the nav's Download is the page you are on: a neutral solid instead of the crimson action. */
 html[data-theme="ember"] .nav-cta[aria-current="page"] { --face: var(--card-face-lit); --shade: var(--card-face); color: var(--fg) !important; }
 html[data-theme="ember"] .nav-cta[aria-current="page"]::before { --bevel-top: var(--card-top); --bevel-left: var(--card-left); --bevel-right: var(--card-right); --bevel-bottom: var(--card-bottom); }
