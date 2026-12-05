@@ -46,7 +46,8 @@ function statusActionId(state: RecordingState, ctx: AppContext): StatusActionId 
       if (ctx.mediaComponentsMissing) return "mediaComponents";
       if (state.outputDirUnavailable) return "folder";
       // The Screen row's own way back (its `recovery`), when there is one.
-      return chosenDisplayUnavailable(ctx) && primaryDisplayChoosable(ctx.displays) ? "primary" : undefined;
+      // With the setting off there is no default to recover (issue #53, council round 2).
+      return (ctx.returnToDefaultScreen ?? true) && chosenDisplayUnavailable(ctx) && primaryDisplayChoosable(ctx.displays) ? "primary" : undefined;
     default: return undefined;
   }
 }

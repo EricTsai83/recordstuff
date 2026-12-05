@@ -75,7 +75,9 @@ export class SourceStart {
   recordDisplay(display: DisplayPreference, entry: "menu" | "editable" = "menu"): void {
     if (this.meanwhile(entry)) return;
     this.deps.chooseDisplay(display);
-    this.begin(entry, undefined);
+    // Through the resolver like any start, so a screen unplugged while its menu was open is told as lost rather than
+    // failing through the default screen's recovery (council round 2).
+    this.start(entry);
   }
 
   /** True when this start cannot begin a finding of its own. */

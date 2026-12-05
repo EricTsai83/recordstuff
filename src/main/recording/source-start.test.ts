@@ -142,9 +142,10 @@ describe("SourceStart (plan 103, step 4)", () => {
 
   it("a screen the menus list becomes the source and starts at once, editable when chosen under Start editable recording ▸ (issue #53)", () => {
     const builtIn: DisplayPreference = { kind: "display", id: "1", label: "Built-in Display" };
-    const { starts, deps } = setup();
+    const { starts, deps } = setup({ displaySource: true });
     starts.recordDisplay(builtIn);
     expect(deps.chooseDisplay).toHaveBeenCalledWith(builtIn);
+    // A display needing nothing found starts at once.
     expect(deps.begin).toHaveBeenCalledWith("menu", undefined);
     starts.recordDisplay(builtIn, "editable");
     expect(deps.begin).toHaveBeenLastCalledWith("editable", undefined);
@@ -152,6 +153,17 @@ describe("SourceStart (plan 103, step 4)", () => {
     busy.setIdle(false);
     busy.starts.recordDisplay(builtIn);
     expect(busy.deps.chooseDisplay).not.toHaveBeenCalled();
+  });
+
+  it("asks the resolver for a screen the menus chose once, so one unplugged meanwhile is told as lost (council round 2)", async () => {
+    const builtIn: DisplayPreference = { kind: "display", id: "1", label: "Built-in Display" };
+    const { starts, deps, resolving } = setup();
+    starts.recordDisplay(builtIn);
+    expect(deps.resolve).toHaveBeenCalledOnce();
+    resolving.resolve({ kind: "choose" });
+    await flush();
+    expect(deps.begin).not.toHaveBeenCalled();
+    expect(deps.offerSources).toHaveBeenCalledWith("menu");
   });
 
   it("offers the sources when nothing is chosen, naming the entry, and starts nothing (issue #53)", async () => {

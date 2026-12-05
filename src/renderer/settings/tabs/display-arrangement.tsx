@@ -64,6 +64,8 @@ function chooser(group: SettingsGroup, value: string, disabled: boolean) {
   const saving = model.savingOf(group.id);
   const pending = saving !== undefined && saving.choice !== value;
   const choose = (choice: SettingsChoice, control = `setting-${group.id}-${choice.id}`, explicit = true) => {
+    // An arrow onto the checked screen never makes it the default, even while another save runs (council round 2).
+    if (choice.id === value && choice.promote && !explicit) return;
     if (!disabled && choice.enabled && (choice.id !== value || pending || (explicit && choice.promote))) void model.choose(group.id, choice.id, control);
   };
   // The switch shows the newest intent, so a click while another screen saves turns following on rather than off.
@@ -93,7 +95,11 @@ export function FollowPrimary({ group, value, disabled, confirmedOnly = false }:
         disabled={disabled || (followIntended ? !primaryScreen?.enabled : !follow.enabled)}
         onCheckedChange={(checked) => {
           const next = checked ? follow : primaryScreen;
-          if (next) choose(next, `${id}-primary`);
+          if (!next) return;
+          // Turning off a saved default that follows the primary display saves that display, even while it is the
+          // screen checked for the next recording, which the chooser would take as already chosen (council round 2).
+          if (!checked && group.following && !disabled && next.enabled) void model.choose(group.id, next.id, `${id}-primary`);
+          else choose(next, `${id}-primary`);
         }}
       />
       {/* Written at every width (2026-10-26: a narrow stage had dropped it, leaving a switch nobody could name). */}

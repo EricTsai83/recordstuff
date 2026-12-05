@@ -260,6 +260,11 @@ export class AppTray {
     this.show({ title: APP_NAME, body: translate("Window minimized or closed — recording not started.", this.language) });
   }
 
+  /** Opens the menu as a click set to show it does: a click set to record that found nothing chosen (council round 2). */
+  openMenu(): void {
+    this.popUpMenu();
+  }
+
   /** A chosen source went before it was recorded (issue #53): said in the same words as every surface. */
   notifySourceLost(lost: LostSource): void {
     const context = this.options.context();

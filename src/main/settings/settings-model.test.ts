@@ -1829,6 +1829,8 @@ describe("the status card", () => {
     expect(settingsView(idle, withPrimary).status?.action).toEqual({ id: "primary", label: "Use Primary display" });
     expect(settingsAction(idle, withPrimary, "status", "primary")).toEqual({ setDisplay: { kind: "primary" } });
     expect(settingsAction(idle, withPrimary, "status", "folder")).toBeUndefined();
+    // With the setting off there is no default, so no way back to offer (issue #53, council round 2).
+    expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false }).status?.action).toBeUndefined();
   });
   it("offers Reset beside an unreadable failure history, which resolves only while the history is unreadable (plan 078)", () => {
     const failed = { ...context, historyFailed: true };

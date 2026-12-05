@@ -183,6 +183,21 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     expect(resolver.lost).toEqual({ kind: "display", label: "Built-in Display" });
   });
 
+  it("ends a screen choice that is the default once the setting is turned on, the primary display named either way (council round 2)", () => {
+    const off = setup([], { returns: false });
+    off.resolver.chooseDisplay(benq);
+    off.setReturns(true);
+    off.resolver.settingChanged();
+    expect(off.resolver.chosen).toBe(false);
+    expect(off.resolver.source).toEqual(benq);
+    // Another screen stays chosen.
+    const other = setup([], { returns: false });
+    other.resolver.chooseDisplay(builtIn);
+    other.setReturns(true);
+    other.resolver.settingChanged();
+    expect(other.resolver.source).toEqual(builtIn);
+  });
+
   it("lets a default screen saved slowly end only a choice made before it was asked (council round 1)", () => {
     const { resolver } = setup();
     const since = resolver.intents;

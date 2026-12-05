@@ -35,6 +35,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     displayPreferenceChanged: vi.fn(),
     forgetChoice: vi.fn(() => false),
     sourceIntents: () => 0,
+    returnSettingChanged: vi.fn(),
     chooseDisplay: vi.fn(),
     applyAppearance: vi.fn(),
     quit: vi.fn(),

@@ -87,6 +87,8 @@ export interface ActionDeps {
   forgetChoice(reason: string, since?: number): boolean;
   /** The source's intent count now (source-resolver.ts `intents`), so a slow save ends only an older choice. */
   sourceIntents(): number;
+  /** After a recording, go back to the default screen was saved (source-resolver.ts `settingChanged`). */
+  returnSettingChanged(): void;
   /** Makes `display` the source of one recording (source-resolver.ts `chooseDisplay`). */
   chooseDisplay(display: DisplayPreference): void;
   /** Applies the saved appearance to the native theme. */
@@ -215,7 +217,10 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       await deps.savePreference("go back to the default screen", {
         locked: true,
         write: () => settings.setReturnToDefaultScreen(action.setReturnToDefaultScreen),
-        applied: () => log(`settings: after a recording, go back to the default screen ${settings.returnToDefaultScreen ? "on" : "off"}`),
+        applied: () => {
+          log(`settings: after a recording, go back to the default screen ${settings.returnToDefaultScreen ? "on" : "off"}`);
+          deps.returnSettingChanged();
+        },
       });
     } else if ("setSystemAudio" in action) {
       // Locked while recording, as the microphone (plan 101): the Studio's Don't record is the recording in progress's.

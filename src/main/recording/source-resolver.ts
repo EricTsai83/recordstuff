@@ -41,6 +41,8 @@ export interface SourceResolverDeps {
   returnsToDefault(): boolean;
   /** Whether a display chosen for one recording is connected (an id two displays share is not). */
   connected(display: DisplayPreference): boolean;
+  /** The primary display's id now, so a screen chosen by id can be told to be the default that follows it. */
+  primaryId?(): string | undefined;
   /** The engine's windows on screen (plan 103, step 3); asked only when `allowed`. */
   listWindows(): Promise<readonly WindowInfo[]>;
   /** Follows window `id`: `gone` once it closed or its app quit, `ended` when its process ended otherwise. */
@@ -261,6 +263,16 @@ export class SourceResolver {
     this.deps.changed();
   }
 
+  /**
+   * The setting to go back to the default screen changed: turned on, a screen chosen for one recording that is the
+   * default screen is no choice any more (council round 2), so the default is named as such everywhere.
+   */
+  settingChanged(): void {
+    const choice = this.choice;
+    if (choice?.kind !== "display" || !this.deps.returnsToDefault()) return;
+    if (sameScreen(choice.display, this.deps.display(), this.deps.primaryId?.())) this.useDefault("the setting made it the default screen");
+  }
+
   /** The displays changed: a screen chosen for one recording that is gone is lost. */
   displaysChanged(): void {
     if (this.choice?.kind === "display" && !this.deps.connected(this.choice.display)) this.lose("it is no longer connected");
@@ -328,6 +340,12 @@ export class SourceResolver {
 
 function sameDisplay(a: DisplayPreference, b: DisplayPreference): boolean {
   return a.kind === "primary" ? b.kind === "primary" : b.kind === "display" && a.id === b.id;
+}
+
+/** The same screen now, the primary display named either way. */
+function sameScreen(a: DisplayPreference, b: DisplayPreference, primaryId: string | undefined): boolean {
+  const id = (display: DisplayPreference): string | undefined => display.kind === "display" ? display.id : primaryId;
+  return sameDisplay(a, b) || (id(a) !== undefined && id(a) === id(b));
 }
 
 function displayName(display: DisplayPreference): string {

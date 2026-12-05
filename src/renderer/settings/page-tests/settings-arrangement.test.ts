@@ -107,8 +107,30 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   expect(radio("9").disabled).toBe(true);
   expect(model.groupControl("screen")).toBe(radio("1"));
   expect(model.groupControl("screen", "2")).toBe(radio("2"));
-  const calls = choose.mock.calls.length;
 
+  // Issue #53, council round 2: the saved default follows the primary display while the primary screen is checked for one
+  // recording by its id. The switch shows the saved default, so turning it off saves that screen; an arrow onto the
+  // checked screen never makes it the default.
+  current = structuredClone(current);
+  current.groups[0]!.choices = current.groups[0]!.choices.filter((c) => c.id !== "9");
+  current.groups[0]!.choices.forEach((c) => { c.checked = c.id === "2"; if (c.id === "2") c.promote = true; });
+  current.groups[0]!.following = true;
+  push(current);
+  await vi.waitFor(() => expect(radio("2").getAttribute("aria-checked")).toBe("true"));
+  expect(radio("primary").getAttribute("aria-checked")).toBe("true");
+  choose.mockClear();
+  radio("1").focus();
+  radio("1").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  expect(document.activeElement).toBe(radio("2"));
+  expect(choose).not.toHaveBeenCalled();
+  radio("primary").click();
+  await vi.waitFor(() => expect(choose).toHaveBeenLastCalledWith("screen", "2"));
+  current = structuredClone(current);
+  delete current.groups[0]!.following;
+  current.groups[0]!.choices.forEach((c) => { delete c.promote; });
+  push(current);
+
+  const calls = choose.mock.calls.length;
   // Locked while recording: nothing can be chosen.
   current = structuredClone(current);
   current.groups[0]!.enabled = false;

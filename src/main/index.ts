@@ -712,15 +712,20 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const quitInProgress = (): boolean => quit.requested || exitingWithoutSaves;
   // From idle, and while a remembered window is found or picked, the start goes through the source start (plan 103,
   // step 4), so the shortcut and the click find the window as the menu does; otherwise the recorder's own toggle.
-  const toggle = (): void => {
+  /** The window the last start recorded, which a start cancelled for it names only when it is the one lost (council round 2). */
+  let startedWindow: { app: string; title: string } | undefined;
+  /** Where the last toggle came from: nothing chosen opens the popup for the shortcut, the menu for a click (council round 2). */
+  let toggleFrom: "shortcut" | "tray" = "shortcut";
+  const toggle = (from: "shortcut" | "tray" = "shortcut"): void => {
     if (quitInProgress()) return;
+    toggleFrom = from;
     if (starts.busy || recorder.state.type === "idle") starts.start("toggle");
     else recorder.toggle();
   };
   /** Settings that touch a session (quality, shortcut) change only here. */
   const settled = (): boolean => !quitInProgress() && preferencesUnlocked(recorder.state);
   const shortcuts = new AppShortcuts({
-    globalShortcut, platform: process.platform, toggle, settled, store: settings, log,
+    globalShortcut, platform: process.platform, toggle: () => toggle("shortcut"), settled, store: settings, log,
     openSettings: () => runAction("openSettings", "settings shortcut"),
     notifyRegistrationFailed: accelerator => tray.notifyHotkeyRegistrationFailed(accelerator),
     notifyWriteFailed: () => tray.notifyHotkeyWriteFailed(),
@@ -772,6 +777,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const sources = new SourceResolver({
     display: () => settings.display, returnsToDefault: () => settings.returnToDefaultScreen,
     connected: (display) => displayResolution(displays(), display).ok, listWindows, allowed: pickingAllowed,
+    primaryId: () => displays().find((display) => display.primary)?.id,
     watch: (id, gone, ended) => host.watchWindow(id, gone, ended),
     changed: () => refreshUi(), log,
   });
@@ -848,7 +854,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     chooseDisplay: (display) => { sources.chooseDisplay(display); refreshUi(); },
     offerSources: (entry) => {
       refreshUi();
-      if (entry === "toggle") tray.popUpSources();
+      if (entry === "toggle") { if (toggleFrom === "tray") tray.openMenu(); else tray.popUpSources(); }
       else if (sources.lost) tray.notifySourceLost(sources.lost);
     },
     pick: async (reason) => {
@@ -866,6 +872,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
       followPreview();
       sources.started();
+      startedWindow = window ? { app: window.app.name || window.app.id, title: window.title } : undefined;
       if (entry === "editable") editable.chooseOnce();
       return recorder.startIfIdle(window ? sessionWindow(window) : undefined);
     },
@@ -1197,7 +1204,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     menuClosed: () => appMenu.trayMenuClosed(),
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     onNotificationClick: () => reopen?.notificationClicked(),
-    onToggle: toggle,
+    onToggle: () => toggle("tray"),
     // A click on an earlier banner obeys the quit gate, as every other way in does (`handleAction`).
     showSaved: file => {
       if (quitInProgress()) { log(`notification: show saved ${file} ignored while quitting`); return; }
@@ -1436,6 +1443,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     displayPreferenceChanged: () => { displayMedia.failure = undefined; },
     forgetChoice: (reason, since) => sources.useDefault(reason, since),
     sourceIntents: () => sources.intents,
+    returnSettingChanged: () => sources.settingChanged(),
     chooseDisplay: (display) => sources.chooseDisplay(display),
     applyAppearance: () => { nativeTheme.themeSource = settings.appearance; },
     quit: () => quitCoordinator.quit(),
@@ -1615,8 +1623,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         // Logged by logSessionEvent; a cancel shows no failure or diagnostic. A window gone before the recording began
         // (plan 103, D20) is told, since nothing else says why the start did not happen.
         if (event.reason === "windowUnavailable") {
+          // "No longer open" only once the watch confirmed that this start's window closed; minimized, or not told yet,
+          // the notice says either (council round 2).
           const lost = sources.lost;
-          if (lost) tray.notifySourceLost(lost); else tray.notifyWindowUnavailable();
+          const same = lost?.kind === "window" && startedWindow?.app === lost.app && startedWindow.title === lost.title;
+          if (same) tray.notifySourceLost(lost); else tray.notifyWindowUnavailable();
         }
         return;
       case "failed":
