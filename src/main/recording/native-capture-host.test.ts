@@ -469,10 +469,10 @@ describe("NativeCaptureHost", () => {
   it("follows a chosen window in a process of its own: asked once ready, gone told once, closing says nothing (issue #53)", () => {
     const ctx = setup();
     const gone = vi.fn(), ends: string[] = [];
-    ctx.host.watchWindow(7, gone, (detail) => ends.push(detail));
+    ctx.host.watchWindow(7, 500, gone, (detail) => ends.push(detail));
     const child = ctx.children.at(-1)!;
     child.deliver({ type: "ready" });
-    expect(child.sent).toEqual([{ type: "watchWindow", windowId: 7 }]);
+    expect(child.sent, "with its process, so a later window given its id is not taken for it").toEqual([{ type: "watchWindow", windowId: 7, pid: 500 }]);
     child.deliver({ type: "windowGone", windowId: 8 });
     expect(gone).not.toHaveBeenCalled();
     child.deliver({ type: "windowGone", windowId: 7 });
@@ -482,10 +482,10 @@ describe("NativeCaptureHost", () => {
     child.emit("exit", 0);
     expect(ends).toEqual([]);
     // Ended otherwise: told; closed by main: nothing.
-    ctx.host.watchWindow(9, gone, (detail) => ends.push(detail));
+    ctx.host.watchWindow(9, 500, gone, (detail) => ends.push(detail));
     ctx.children.at(-1)!.emit("exit", 1);
     expect(ends).toEqual(["it exited with 1"]);
-    const closed = ctx.host.watchWindow(11, gone, (detail) => ends.push(detail));
+    const closed = ctx.host.watchWindow(11, 500, gone, (detail) => ends.push(detail));
     closed.close();
     expect(ctx.children.at(-1)!.killed).toBe(true);
     ctx.children.at(-1)!.emit("exit", 0);
@@ -496,7 +496,7 @@ describe("NativeCaptureHost", () => {
   it("asks the window watch now when a start did not find the window, and answers undefined when it cannot tell (review S2)", async () => {
     const ctx = setup();
     const gone = vi.fn();
-    const watch = ctx.host.watchWindow(7, gone, () => undefined);
+    const watch = ctx.host.watchWindow(7, 500, gone, () => undefined);
     const child = ctx.children.at(-1)!;
     child.deliver({ type: "ready" });
     const present = watch.check();

@@ -97,6 +97,10 @@ describe("isMainMessage", () => {
     expect(isMainMessage({ type: "raiseWindow", sessionId: "s1", windowId: 0 })).toBe(false);
     expect(isMainMessage({ type: "watchWindow", windowId: 7 })).toBe(true);
     expect(isMainMessage({ type: "watchWindow", windowId: -1 })).toBe(false);
+    // The window's process (issue #53): optional, and a positive integer when given.
+    expect(isMainMessage({ type: "watchWindow", windowId: 7, pid: 500 })).toBe(true);
+    expect(isMainMessage({ type: "watchWindow", windowId: 7, pid: 0 })).toBe(false);
+    expect(isMainMessage({ type: "watchWindow", windowId: 7, pid: "500" })).toBe(false);
     expect(isHostMessage({ type: "windowGone", windowId: 7 })).toBe(true);
     expect(isHostMessage({ type: "windowGone", windowId: "7" })).toBe(false);
     expect(isMainMessage({ type: "checkWindow", windowId: 7, request: 1 })).toBe(true);

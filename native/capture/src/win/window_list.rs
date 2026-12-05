@@ -24,11 +24,34 @@ use crate::core::window_list::{Candidate, Frame, ListedWindow, pick};
 /// The shell's own top-level windows: the desktop and the taskbars.
 const SHELL_CLASSES: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
-/// Whether window `id` still exists, minimized or not: the source a person chose is followed while it does (2026-12-03,
-/// the maintainer's decision).
-pub fn exists(id: u64) -> bool {
+/// Whether window `id` is still open, minimized or not: the source a person chose is followed while it is (2026-12-03,
+/// the maintainer's decision). Some apps only hide a window when it is closed and keep it to show again (2026-12-05,
+/// issue #53, as TextEdit orders one out on macOS): a hidden window is closed, while a minimized one stays visible to
+/// `IsWindowVisible` and one on another virtual desktop is only cloaked, so both stay open. With `pid`, it must still
+/// belong to that process, as the window list named it (`window_pid`): Windows reuses a closed window's handle for a
+/// later window, possibly another app's.
+pub fn exists(id: u64, pid: Option<i32>) -> bool {
     let hwnd = HWND(id as usize as *mut std::ffi::c_void);
-    unsafe { IsWindow(Some(hwnd)) }.as_bool()
+    unsafe { IsWindow(Some(hwnd)) }.as_bool() && unsafe { IsWindowVisible(hwnd) }.as_bool() && pid.is_none_or(|pid| window_pid(hwnd) == Some(pid as u32))
+}
+
+/// The process a window's content belongs to, as listings name it: its owner's, or for a UWP app's frame, which
+/// ApplicationFrameHost.exe owns, its CoreWindow's (issue #61, review S1). None for a frame whose app is not found yet.
+fn window_pid(hwnd: HWND) -> Option<u32> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    let mut class = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    if String::from_utf16_lossy(&class[..length]) != "ApplicationFrameWindow" {
+        return (pid != 0).then_some(pid);
+    }
+    let content = unsafe { FindWindowExW(Some(hwnd), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) }.ok()?;
+    if content.is_invalid() {
+        return None;
+    }
+    let mut app_pid = 0u32;
+    unsafe { GetWindowThreadProcessId(content, Some(&mut app_pid)) };
+    (app_pid != 0).then_some(app_pid)
 }
 
 pub fn list() -> Vec<ListedWindow> {
@@ -71,25 +94,12 @@ fn candidate(hwnd: HWND) -> Option<Candidate> {
     unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rect as *mut RECT as *mut _, size_of::<RECT>() as u32) }.ok()?;
     // A window wholly off every display is not on screen; one covered or partly off still is.
     let on_screen = !unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_invalid();
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     // A UWP app's frame belongs to ApplicationFrameHost.exe, its content and sound to the app's own process, the
     // frame's CoreWindow (issue #61, review S1: a window records its app's sound alone, which process loopback takes by
     // that process). The frame stays the window recorded and raised.
     // A frame whose app is not found yet is left out until it is (review round 2): listed under the host, its recording
     // would take the host's silence, and its process would change under a window already chosen.
-    if class == "ApplicationFrameWindow" {
-        let content = unsafe { FindWindowExW(Some(hwnd), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) }.ok()?;
-        if content.is_invalid() {
-            return None;
-        }
-        let mut app_pid = 0u32;
-        unsafe { GetWindowThreadProcessId(content, Some(&mut app_pid)) };
-        if app_pid == 0 {
-            return None;
-        }
-        pid = app_pid;
-    }
+    let pid = window_pid(hwnd)?;
     Some(Candidate {
         id: hwnd.0 as usize as u64,
         pid: pid as i32,

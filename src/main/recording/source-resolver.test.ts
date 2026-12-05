@@ -15,7 +15,7 @@ function setup(windows: readonly WindowInfo[] | Error = [], allowed = true) {
   const deps: SourceResolverDeps = {
     display: () => benq,
     listWindows: vi.fn(async () => { if (listed instanceof Error) throw listed; return listed; }),
-    watch: vi.fn((id: number, gone: () => void, ended: (detail: string) => void) => {
+    watch: vi.fn((id: number, _pid: number, gone: () => void, ended: (detail: string) => void) => {
       const watch = { id, gone, ended, closed: false, exists: true as boolean | undefined };
       watches.push(watch);
       return { close: () => { watch.closed = true; }, check: async () => { if (watch.exists === false) gone(); return watch.exists; } };
@@ -39,7 +39,7 @@ describe("SourceResolver (issue #53: the chosen window is followed while it exis
   it("follows the chosen window by its id whatever its title becomes, naming it by its latest title", async () => {
     const { resolver, deps, list } = setup();
     resolver.choose(chrome(7, "Spec"));
-    expect(deps.watch).toHaveBeenCalledWith(7, expect.any(Function), expect.any(Function));
+    expect(deps.watch).toHaveBeenCalledWith(7, 500, expect.any(Function), expect.any(Function));
     expect(resolver.source).toEqual({ kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" });
     // Another window took the title, and the chosen one's changed (a YouTube tab playing): the chosen one is recorded.
     list([chrome(8, "Spec"), chrome(7, "Spec 🔊")]);

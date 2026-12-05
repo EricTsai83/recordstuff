@@ -762,7 +762,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // The chosen window, followed while it exists and kept for this run only; the display otherwise (issue #53).
   const sources = new SourceResolver({
     display: () => settings.display, listWindows, allowed: pickingAllowed,
-    watch: (id, gone, ended) => host.watchWindow(id, gone, ended),
+    watch: (id, pid, gone, ended) => host.watchWindow(id, pid, gone, ended),
     changed: () => refreshUi(), log,
   });
   const picker = new WindowPicker({

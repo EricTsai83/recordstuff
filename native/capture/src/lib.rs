@@ -598,16 +598,23 @@ impl NativeCapture {
     /// Whether window `windowId` is still open, on screen or not (2026-12-03): the capture host asks it once a second while
     /// main follows a chosen window between recordings, in a process of its own. Window-server queries on macOS, and for a
     /// window kept but not on screen, its app's Accessibility windows, each call waiting at most half a second
-    /// (`window_list::exists`); `IsWindow` on Windows. False for a value that is no window id.
+    /// (`window_list::exists`); on Windows `IsWindow`, a window its app hid counting as closed. With `pid`, the window must still belong to that process, as the
+    /// window list named it, since a closed window's id can be given to a later window (issue #53). False for a value
+    /// that is no window id.
     #[napi]
-    pub fn window_exists(&self, window_id: i64) -> bool {
+    pub fn window_exists(&self, window_id: i64, pid: Option<i64>) -> bool {
         #[cfg(any(target_os = "macos", windows))]
         {
-            u64::try_from(window_id).is_ok_and(platform::window_list::exists)
+            let pid = match pid.map(i32::try_from) {
+                Some(Ok(pid)) => Some(pid),
+                Some(Err(_)) => return false,
+                None => None,
+            };
+            u64::try_from(window_id).is_ok_and(|id| platform::window_list::exists(id, pid))
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            let _ = window_id;
+            let _ = (window_id, pid);
             false
         }
     }

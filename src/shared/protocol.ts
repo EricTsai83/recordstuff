@@ -166,7 +166,7 @@ export type MainMessage =
    * still exists, on screen or not, and answered with `windowGone` once after two misses in a row. Only to a host with
    * no session, which main ends to stop following.
    */
-  | { type: "watchWindow"; windowId: number }
+  | { type: "watchWindow"; windowId: number; pid?: number }
   /**
    * Asks the process following `windowId` whether it exists now: answered with `windowPresent` carrying `request`, or
    * `windowGone` once two asks a moment apart both miss it.
@@ -408,7 +408,7 @@ export function isMainMessage(value: unknown): value is MainMessage {
     case "raiseWindow":
       return isNonEmptyString(value["sessionId"]) && isWindowId(value["windowId"]);
     case "watchWindow":
-      return isWindowId(value["windowId"]);
+      return isWindowId(value["windowId"]) && (value["pid"] === undefined || isWindowId(value["pid"]));
     case "checkWindow":
       return isWindowId(value["windowId"]) && isWindowId(value["request"]);
     case "windowThumbnails":
