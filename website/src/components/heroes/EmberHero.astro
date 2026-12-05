@@ -39,18 +39,22 @@ const windows = release.windows;
       <!-- The walkthrough as a laptop seen square on (the maintainer's choice, 2026-12-05; the closing keeps the
            mountains), lit from the upper left like the demo's moon. The lid's bezel is four mitred facets (its
            borders): lit top, lit left, shaded right, darkest bottom; its two lower corners are cut, as the screen's. -->
-      <div class="laptop-lid" aria-hidden="true"><span class="laptop-camera"></span></div>
-      <!-- The deck starts where the lid's lower cuts end, so nothing juts out past them: a hinge, a top surface in three
-           facets falling from lit (left) to shaded (right), a front lip with a lit edge and a thumb notch. -->
-      <svg class="hero-laptop" viewBox="0 0 1140 52" preserveAspectRatio="none" aria-hidden="true">
-        <polygon points="82,0 1058,0 1054,6 86,6" fill="#14161b" />
-        <polygon points="86,6 400,6 300,27 0,27" fill="#454c5c" /><polygon points="400,6 740,6 840,27 300,27" fill="#3a404e" />
-        <polygon points="740,6 1054,6 1140,27 840,27" fill="#2e333e" />
-        <polygon points="0,27 570,27 570,41 12,41" fill="#262a33" /><polygon points="570,27 1140,27 1128,41 570,41" fill="#1d2027" />
-        <polygon points="0,27 1140,27 1140,28.6 0,28.6" fill="rgba(255, 236, 200, 0.16)" />
-        <polygon points="495,28.6 645,28.6 635,34 505,34" fill="#121418" />
-        <polygon points="30,41 1110,41 1070,50 70,50" fill="rgba(0, 0, 0, 0.45)" />
-      </svg>
+      <!-- The lid and the deck in one still layer that casts the laptop's shadow (facet.css): the shadow never has to be
+           redrawn while the screen above it animates. -->
+      <div class="laptop-body" aria-hidden="true">
+        <div class="laptop-lid"><span class="laptop-camera"></span></div>
+        <!-- The deck starts where the lid's lower cuts end, so nothing juts out past them: a hinge, a top surface in three
+             facets falling from lit (left) to shaded (right), a front lip with a lit edge and a thumb notch. -->
+        <svg class="hero-laptop" viewBox="0 0 1140 52" preserveAspectRatio="none">
+          <polygon points="82,0 1058,0 1054,6 86,6" fill="#14161b" />
+          <polygon points="86,6 400,6 300,27 0,27" fill="#454c5c" /><polygon points="400,6 740,6 840,27 300,27" fill="#3a404e" />
+          <polygon points="740,6 1054,6 1140,27 840,27" fill="#2e333e" />
+          <polygon points="0,27 570,27 570,41 12,41" fill="#262a33" /><polygon points="570,27 1140,27 1128,41 570,41" fill="#1d2027" />
+          <polygon points="0,27 1140,27 1140,28.6 0,28.6" fill="rgba(255, 236, 200, 0.16)" />
+          <polygon points="495,28.6 645,28.6 635,34 505,34" fill="#121418" />
+          <polygon points="30,41 1110,41 1070,50 70,50" fill="rgba(0, 0, 0, 0.45)" />
+        </svg>
+      </div>
       <span class="visually-hidden" data-stage-status>Playing</span>
       <div class="workflow-stage">
         <div id="record-demo" role="region" aria-label="Recording demonstration" class="workflow-panel">
@@ -83,11 +87,16 @@ const windows = release.windows;
     /* The laptop's deck reaches past the walkthrough; clip it sideways only, so the laptop's shadow still falls below. */
     overflow-x: clip;
   }
+  /* The lid's bezel and the deck's place, shared with the shadow behind them (facet.css). An ultra-thin bezel (the
+     maintainer's request, 2026-12-05): 3px at the top and sides, a 5px chin. */
+  .laptop-body {
+    --bezel: 3px; --chin: 5px;
+    --deck-left: -7%; --deck-width: 114%; --deck-gap: 5px;
+    position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  }
   .laptop-lid {
-    /* An ultra-thin bezel (the maintainer's request, 2026-12-05): 3px at the top and sides, a 5px chin. The lid's cut
-       is sized so the strip of bezel along each lower cut is as wide as the rest (the screen's own cut is 12px). */
-    --bezel: 3px;
-    --chin: 5px;
+    /* The lid's cut is sized so the strip of bezel along each lower cut is as wide as the rest (the screen's own cut is
+       12px). */
     --c: 14px;
     position: absolute; z-index: 0; pointer-events: none;
     inset: calc(-1 * var(--bezel)) calc(-1 * var(--bezel)) calc(-1 * var(--chin));
@@ -101,11 +110,11 @@ const windows = release.windows;
   /* A lit rim along the lid's top edge, where the light first falls. */
   .laptop-lid::before { content: ""; position: absolute; left: calc(-1 * var(--bezel)); right: calc(-1 * var(--bezel)); top: calc(-1 * var(--bezel)); height: 1px; background: rgba(255, 236, 200, 0.14); }
   .laptop-camera { position: absolute; left: 50%; top: calc(-0.5 * var(--bezel)); width: 2px; height: 2px; transform: translate(-50%, -50%); background: #08090b; }
-  .hero-laptop { position: absolute; z-index: 0; pointer-events: none; left: -7%; top: calc(100% + 5px); width: 114%; max-width: none; height: auto; aspect-ratio: 1140 / 52; }
+  .hero-laptop { position: absolute; z-index: 0; pointer-events: none; left: var(--deck-left); top: calc(100% + var(--deck-gap)); width: var(--deck-width); max-width: none; height: auto; aspect-ratio: 1140 / 52; }
   @media (max-width: 640px) {
-    .laptop-lid { --bezel: 2px; --chin: 3px; --c: 13px; }
+    .laptop-body { --bezel: 2px; --chin: 3px; --deck-left: -4%; --deck-width: 108%; --deck-gap: 3px; }
+    .laptop-lid { --c: 13px; }
     .laptop-camera { display: none; }
-    .hero-laptop { top: calc(100% + 3px); left: -4%; width: 108%; }
   }
   .hero-inner {
     position: relative;
@@ -183,9 +192,10 @@ const windows = release.windows;
     .hero-inner { gap: clamp(1.4rem, calc((100vh - 600px) * 0.05), 2.2rem); }
     .hero-heading { gap: clamp(1rem, calc((100vh - 600px) * 0.035), 1.5rem); }
     .hero-title { font-size: clamp(2.6rem, min(6.4vw, calc(100vh * 0.12 - 38px)), 5.2rem); }
-    /* The walkthrough follows the window's width, so a wide screen shows it large (the maintainer's request, 2026-12-04);
-       on a short window its lower part is a scroll away. */
-    .workflow { max-width: clamp(560px, 64vw, 960px); }
+    /* The walkthrough follows the window's width, so a wide screen shows it large (the maintainer's request, 2026-12-04),
+       a little smaller than it first was (the maintainer's request, 2026-12-06): on a 1440 x 900 window the whole laptop
+       now sits above the fold. On a short window its lower part is a scroll away. */
+    .workflow { max-width: clamp(540px, 56vw, 860px); }
     .workflow { margin-top: 0.25rem; }
   }
 

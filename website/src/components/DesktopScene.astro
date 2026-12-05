@@ -32,16 +32,11 @@ const savedFile = "2026-09-20 21-14-33.mp4";
 ---
 
 <svg
-  class="ds"
+  class="ds ds-camera"
   viewBox="0 0 1600 900"
   role="img"
   aria-label="Animation: the pointer clicks the RecordStuff ring in the macOS menu bar and chooses Start recording from its menu; a stopwatch replaces the ring while a faint 3, 2, 1 counts down in the top-right corner of the screen, then a filled dot with REC beside it shows the recording; a callout says to click again and choose Stop; the pointer opens the menu again, chooses Stop, and a notification says the recording was saved."
 >
-  <defs>
-    <clipPath id="ds-clip"><rect width="1600" height="900" rx="18" /></clipPath>
-  </defs>
-  <g clip-path="url(#ds-clip)">
-   <g class="ds-camera">
     <Landscape>
       <g slot="stars"><Fragment set:html={stars} /></g>
     </Landscape>
@@ -146,8 +141,6 @@ const savedFile = "2026-09-20 21-14-33.mp4";
     <g class="ds-pointer">
       <path d="M0 0 L0 22 L6 17 L10 26 L14 24 L10 15 L17 15 Z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round" />
     </g>
-   </g>
-  </g>
 </svg>
 
 <style>
@@ -169,11 +162,12 @@ const savedFile = "2026-09-20 21-14-33.mp4";
     stroke-width: 0.7;
     opacity: calc(var(--o, 0.6) * 0.7);
   }
-  /* Camera: the whole desktop pushes in toward the menu-bar icon on each click. */
+  /* Camera: the whole desktop pushes in toward the menu-bar icon on each click. It scales the <svg> element itself, not a
+     group inside it: the browser can then scale the drawn scene on the GPU instead of laying out and repainting every
+     shape on each frame. The frame around it (.scene-frame) clips what grows past its edges. */
   .ds-camera {
-    transform-box: view-box;
     /* Anchored at the screen's top-right corner: the whole corner block grows together and the icon sits inside the thicker bar. */
-    transform-origin: 1600px 0px;
+    transform-origin: 100% 0;
     animation: ds-camera var(--story) cubic-bezier(0.45, 0, 0.15, 1) infinite;
   }
   /* Ambient flicker while the scene is on screen; [data-offscreen] pauses it with everything else. */
@@ -461,8 +455,8 @@ const savedFile = "2026-09-20 21-14-33.mp4";
     to { transform: scale(0.94, 1.08); }
   }
   /* Off-screen (EmberHero's observer) or paused by the visitor (its button). */
-  :global([data-offscreen] .ds *),
-  :global([data-paused] .ds *) {
+  :global([data-offscreen] .ds), :global([data-offscreen] .ds *),
+  :global([data-paused] .ds), :global([data-paused] .ds *) {
     animation-play-state: paused !important;
   }
   @media (prefers-reduced-motion: reduce) {

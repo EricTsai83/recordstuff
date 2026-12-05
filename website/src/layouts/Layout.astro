@@ -204,6 +204,10 @@ const favicon =
   .nav.is-scrolled {
     border-bottom-color: var(--border);
     background: var(--bg);
+    /* Opaque now, so the blur behind it would show nothing; dropping it spares the browser re-blurring the bar on every
+       scrolled frame. */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .nav-inner {
     display: flex;

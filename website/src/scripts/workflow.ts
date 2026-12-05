@@ -73,49 +73,53 @@ export function startWorkflow(root: HTMLElement): void {
     });
   };
   refreshArtwork();
+  // What was last applied, so a frame that changes nothing touches neither the animations nor the DOM: reading an
+  // animation's playState or writing an attribute every frame makes the browser recalculate styles each time.
+  let animating: boolean | undefined, shown: boolean | undefined, frameQueued = false;
   const draw = (): void => {
     const playing = !paused && visible && !document.hidden;
     // Let the browser interpolate transforms on its own timeline instead of seeking every animation each frame.
     const animate = playing && elapsed < duration;
-    artwork.forEach(animation => {
-      if (animate && animation.playState !== 'running') animation.play();
-      else if (!animate && animation.playState === 'running') animation.pause();
-    });
-    const message = playing ? 'Playing' : 'Paused';
-    if (status.textContent !== message) status.textContent = message;
+    if (animate !== animating) {
+      animating = animate;
+      artwork.forEach(animation => { if (animate) animation.play(); else animation.pause(); });
+    }
     showIcon(playing);
-    const action = `${playing ? 'Pause' : 'Play'} demo`;
-    if (toggle.getAttribute('aria-label') !== action) {
+    if (playing !== shown) {
+      shown = playing;
+      status.textContent = playing ? 'Playing' : 'Paused';
+      const action = `${playing ? 'Pause' : 'Play'} demo`;
       toggle.setAttribute('aria-label', action);
       toggle.title = action;
+      root.dataset.playing = String(playing);
     }
-    root.dataset.playing = String(playing);
+    // The frame loop runs only while the story plays or rests, or the icon morphs.
+    if (!frameQueued && (playing || morph !== morphTarget)) { frameQueued = true; requestAnimationFrame(tick); }
   };
   const restart = (): void => {
     elapsed = 0; rested = 0;
     artwork.forEach(animation => { animation.currentTime = 0; });
   };
   toggle.addEventListener('click', () => { paused = !paused && visible && !document.hidden; last = 0; draw(); });
-  reduced.addEventListener('change', () => { paused = reduced.matches; refreshArtwork(); last = 0; draw(); });
+  reduced.addEventListener('change', () => { paused = reduced.matches; refreshArtwork(); animating = false; last = 0; draw(); });
   new IntersectionObserver(entries => {
     const entry = entries[0];
     visible = entry.isIntersecting && (typeof entry.intersectionRatio === 'number' ? entry.intersectionRatio >= SHOWN : true);
     last = 0; draw();
   }, { threshold: [0, SHOWN] }).observe(frame);
   document.addEventListener('visibilitychange', () => { last = 0; draw(); });
-  const tick = (now: number): void => {
+  function tick(now: number): void {
+    frameQueued = false;
     if (!paused && visible && !document.hidden) {
       const step = last ? Math.min(now - last, 100) : 0;
       if (elapsed < duration) {
         if (typeof clock?.currentTime === 'number') elapsed = Math.min(duration, clock.currentTime);
         else elapsed = Math.min(duration, elapsed + step);
       } else if ((rested += step) >= REST) restart();
-    }
-    last = now;
-    draw();
+      last = now;
+    } else last = 0;
     stepIcon(now);
-    requestAnimationFrame(tick);
-  };
+    draw();
+  }
   draw();
-  requestAnimationFrame(tick);
 }
