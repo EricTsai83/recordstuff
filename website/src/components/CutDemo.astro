@@ -430,6 +430,11 @@ const steps = ["Select a part of the timeline", "Choose Remove", "Save as… a n
   .cut-replay:not([aria-disabled]):hover { color: var(--fg); }
   .cut-replay:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
 
+  /* Wide screens: the demonstration on the left and the words on the right, the mirror of "What you get" above. */
+  @media (min-width: 901px) {
+    .cut { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
+    .cut-copy { order: 2; }
+  }
   @media (max-width: 900px) {
     .cut { grid-template-columns: 1fr; gap: 3rem; }
   }

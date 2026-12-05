@@ -24,6 +24,11 @@ import FeatureGrid from "./FeatureGrid.astro";
     font-size: clamp(1.6rem, 3vw, 2.2rem);
     line-height: 1.15;
   }
+  /* Wide screens: the heading in a left column, held in view while the list beside it scrolls by. */
+  @media (min-width: 901px) {
+    .specs { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); column-gap: 5rem; align-items: start; }
+    .section-title { position: sticky; top: calc(var(--nav-h) + 2rem); margin: 0; }
+  }
   @media (max-width: 520px) {
     .specs { gap: 2.5rem; padding-top: var(--section-y); }
     .section-title { margin-bottom: 0.5rem; }

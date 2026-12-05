@@ -61,6 +61,14 @@ const icons = [
     color: var(--fg-muted);
     font-size: 0.92rem;
   }
+  /* On a wide screen the features are a list beside the heading (SpecsBand), so the home page alternates its sides
+     instead of stacking row after row (the maintainer's choice, 2026-12-05). */
+  @media (min-width: 901px) {
+    .features { grid-template-columns: 1fr; }
+    .feature { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); column-gap: 1.4rem; padding-block: 1.6rem; }
+    .feature:last-child { border-bottom: 1px solid var(--border-strong); }
+    .feature-icon { grid-row: span 2; width: 3.4rem; height: 3.4rem; margin: 0; }
+  }
   /* Three columns hold down to a small tablet; below that, one per row with the icon beside the title. */
   @media (max-width: 640px) {
     .features {
