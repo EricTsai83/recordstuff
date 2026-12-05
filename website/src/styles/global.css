@@ -21,8 +21,9 @@
      itself, so the space between any two of them is the same 2 x --section-y
      regardless of which pair meets. Blocks own no other outer spacing: a
      margin or an inner top padding on the first child breaks the pairing. */
-  --section-y: 5rem;
-  --section-head-gap: 3rem;
+  /* Widened twice at the maintainer's request (2026-12-05). */
+  --section-y: 8.5rem;
+  --section-head-gap: 4.5rem;
 }
 
 * {
@@ -403,7 +404,7 @@ kbd {
 
 @media (max-width: 640px) {
   :root {
-    --section-y: 3.5rem;
+    --section-y: 5.75rem;
   }
 
   .container {
