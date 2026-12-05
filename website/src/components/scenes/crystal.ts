@@ -3,7 +3,7 @@
  * that item's glyph, so the two read as one idea. Drawn over what it holds: a faceted outline, a volume that is lit at
  * the upper left and deepens toward the rim and the lower right, faint inner facets, the window's reflections on the
  * lit side, light passing through it low on the shaded side, a rim bright where the light falls, and a soft highlight.
- * `ground` is the shadow it casts, with a bright spot where the glass focuses the light.
+ * `ground` is the shadow it casts.
  */
 type Point = [number, number];
 const fmt = ([x, y]: Point): string => `${x.toFixed(1)},${y.toFixed(1)}`;
@@ -46,6 +46,6 @@ ${band(0.94, 0.84, 25, 80, 0.16, "#cfdcff", 6)}${band(0.94, 0.9, 35, 65, 0.22, "
 
 export function ground(cx: number, cy: number, r: number, id: string): string {
   const y = (cy + r * 1.1).toFixed(1);
-  return `<defs><radialGradient id="${id}-shadow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#000" stop-opacity="0.55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="${id}-caustic" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#dfe8ff" stop-opacity="0.35"/><stop offset="1" stop-color="#dfe8ff" stop-opacity="0"/></radialGradient></defs>
-<ellipse cx="${(cx + r * 0.12).toFixed(1)}" cy="${y}" rx="${(r * 0.75).toFixed(1)}" ry="${(r * 0.09).toFixed(1)}" fill="url(#${id}-shadow)"/><ellipse cx="${(cx + r * 0.28).toFixed(1)}" cy="${y}" rx="${(r * 0.2).toFixed(1)}" ry="${(r * 0.035).toFixed(1)}" fill="url(#${id}-caustic)"/>`;
+  return `<defs><radialGradient id="${id}-shadow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#000" stop-opacity="0.55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="${(cx + r * 0.12).toFixed(1)}" cy="${y}" rx="${(r * 0.75).toFixed(1)}" ry="${(r * 0.09).toFixed(1)}" fill="url(#${id}-shadow)"/>`;
 }
