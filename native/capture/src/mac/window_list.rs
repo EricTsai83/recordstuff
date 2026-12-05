@@ -24,8 +24,17 @@ pub fn list() -> Vec<ListedWindow> {
 /// long as the window server keeps it. Some apps only order a window out when it is closed and keep it a while (TextEdit,
 /// 2026-12-03): one neither on screen nor among its app's Accessibility windows is closed, which only RecordStuff
 /// allowed to use Accessibility can tell; without it, such a window counts as open until its app lets it go.
-pub fn exists(id: u64) -> bool {
+///
+/// With `pid`, the window must still belong to that process (issue #53): a window number another window took after the
+/// chosen one closed is not the chosen window. The window server numbers windows afresh, so this rarely bites on macOS,
+/// but it costs one query of the description already asked for.
+pub fn exists(id: u64, pid: Option<i32>) -> bool {
     let Ok(id) = u32::try_from(id) else { return false };
+    if let Some(pid) = pid
+        && super::raise::kept_owner(id) != Some(pid)
+    {
+        return false;
+    }
     super::window_watch::window_exists(id) && (super::window_watch::window_on_screen(id) || super::raise::among_app_windows(id) != Some(false))
 }
 

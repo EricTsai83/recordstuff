@@ -82,8 +82,11 @@ interface NativeCapture {
    * made its app's main window and raised through Accessibility (2026-12-02), true when it was found and raised.
    */
   raiseWindow?(windowId: number): Promise<boolean>;
-  /** Whether the window is still open, on screen or not (2026-12-03); asked while main follows a chosen window. */
-  windowExists?(windowId: number): boolean;
+  /**
+   * Whether the window is still open, on screen or not (2026-12-03); asked while main follows a chosen window. With
+   * `pid`, it must still belong to that process: a closed window's id can be given to a later window (issue #53).
+   */
+  windowExists?(windowId: number, pid?: number): boolean;
   /** Plan 103, step 4: one window's thumbnail within the bounds, B, G, R, A pixels with rows packed. */
   windowThumbnail?(windowId: number, maxWidth: number, maxHeight: number): Promise<{ width: number; height: number; bgra: Uint8Array }>;
   /** Plan 075: the cameras. */
@@ -230,6 +233,8 @@ export class NativeHost {
   private devicesTimer: ReturnType<typeof setTimeout> | undefined;
   /** The chosen window followed between recordings (`watchWindow`). */
   private windowWatch: ReturnType<typeof setInterval> | undefined;
+  /** The process the followed window belongs to, when main named it (issue #53). */
+  private watchedPid: number | undefined;
 
   constructor(
     private readonly port: ParentPort,
@@ -362,7 +367,7 @@ export class NativeHost {
         void this.windowThumbnails(message.ids, message.maxWidth, message.maxHeight);
         return;
       case "watchWindow":
-        this.watchWindow(message.windowId);
+        this.watchWindow(message.windowId, message.pid);
         return;
       case "checkWindow":
         this.checkWindow(message.windowId, message.request);
@@ -561,8 +566,9 @@ export class NativeHost {
    * since one could be a list asked mid-change. A newer request replaces the window followed; main ends the process to
    * stop. An engine that cannot tell never answers, so the window stays chosen.
    */
-  private watchWindow(windowId: number): void {
+  private watchWindow(windowId: number, pid: number | undefined): void {
     clearInterval(this.windowWatch);
+    this.watchedPid = pid;
     const exists = this.capture.windowExists?.bind(this.capture);
     if (!exists) {
       this.log(`window ${windowId}: not followed: this engine cannot tell whether a window exists`);
@@ -570,7 +576,7 @@ export class NativeHost {
     }
     let misses = 0;
     this.windowWatch = setInterval(() => {
-      misses = exists(windowId) ? 0 : misses + 1;
+      misses = this.exists(exists, windowId) ? 0 : misses + 1;
       if (misses < WINDOW_WATCH_MISSES) return;
       clearInterval(this.windowWatch);
       this.send({ type: "windowGone", windowId });
@@ -585,18 +591,23 @@ export class NativeHost {
   private checkWindow(windowId: number, request: number): void {
     const exists = this.capture.windowExists?.bind(this.capture);
     if (!exists) return;
-    if (exists(windowId)) {
+    if (this.exists(exists, windowId)) {
       this.send({ type: "windowPresent", windowId, request });
       return;
     }
     setTimeout(() => {
-      if (exists(windowId)) {
+      if (this.exists(exists, windowId)) {
         this.send({ type: "windowPresent", windowId, request });
         return;
       }
       clearInterval(this.windowWatch);
       this.send({ type: "windowGone", windowId });
     }, WINDOW_RECHECK_MS);
+  }
+
+  /** Whether the followed window exists, still in the process it was chosen in when main named one. */
+  private exists(exists: (windowId: number, pid?: number) => boolean, windowId: number): boolean {
+    return this.watchedPid === undefined ? exists(windowId) : exists(windowId, this.watchedPid);
   }
 
   /** The audio inputs, for the Settings device menu (plan 074). Never while a session holds the engine. */

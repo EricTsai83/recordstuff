@@ -256,6 +256,24 @@ describe("the camera (plan 075)", () => {
     }
   });
 
+  it("asks whether the followed window still belongs to the process main named, as a closed window's id can be reused (issue #53)", () => {
+    vi.useFakeTimers();
+    try {
+      const port = new Port();
+      const fake = fakeEngine();
+      // Window 7 is open, but now in process 900: another window took the id.
+      const windowExists = vi.fn((_id: number, pid?: number) => pid === undefined || pid === 900);
+      new NativeHost(port, (onEvent) => ({ ...fake.factory(onEvent), windowExists }));
+      port.deliver({ type: "watchWindow", windowId: 7, pid: 500 });
+      port.deliver({ type: "checkWindow", windowId: 7, request: 1 });
+      vi.advanceTimersByTime(250);
+      expect(port.sent.at(-1)).toEqual({ type: "windowGone", windowId: 7 });
+      expect(windowExists.mock.calls.every(([id, pid]) => id === 7 && pid === 500)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("follows only the window asked last, and says so when this engine cannot tell", () => {
     vi.useFakeTimers();
     try {
