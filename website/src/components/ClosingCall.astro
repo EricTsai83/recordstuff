@@ -317,6 +317,8 @@
   .peak-layer--front { z-index: 2; }
   .peak-mark {
     --gem: clamp(48px, 4.6vw, 66px);
+    /* How much of the gem shows while hidden; the notch is steeper on a phone, so it can show more there. */
+    --peek: -0.33;
     position: absolute;
     left: 54.17%;
     top: 56.36%;
@@ -334,8 +336,9 @@
   .peak-mark:active .peak-gem { transform: scale(0.94); }
   .peak-mark:focus-visible { outline: none; }
   .peak-mark:focus-visible .peak-gem { outline: 2px solid #f8eed3; outline-offset: 4px; }
-  /* Hidden: only the gem's top vertex shows in the notch; the notch opens upward, so the slopes cover the rest. */
-  .closing[data-peak="hidden"] .peak-mark { transform: translate(-50%, -12px); pointer-events: none; }
+  /* Hidden: the gem's top third shows in the notch, its two upper facets and the top of the ring; the notch opens upward,
+     so the slopes cover the rest. */
+  .closing[data-peak="hidden"] .peak-mark { transform: translate(-50%, calc(var(--gem) * var(--peek))); pointer-events: none; }
   /* Once the dawn has settled it peeks out a little further now and then, and under the pointer. */
   .closing[data-peak="hidden"][data-idle] .peak-mark { animation: peak-hint 5s ease-in-out 1s infinite; }
   .closing[data-peak="hidden"][data-offscreen] .peak-mark { animation-play-state: paused; }
@@ -344,18 +347,18 @@
   .closing[data-peak="hidden"]:has(.peak-hit:hover) .peak-mark { animation: peak-bounce 1.3s infinite; }
   @keyframes peak-bounce {
     0% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
-    18% { translate: 0 -20px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    18% { translate: 0 -14px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
     36% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
-    48% { translate: 0 -9px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    48% { translate: 0 -6px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
     60% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
-    68% { translate: 0 -3px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    68% { translate: 0 -2px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
     76%, 100% { translate: 0 0; }
   }
   /* The idle hint: the same bounce, smaller, once every few seconds. */
   @keyframes peak-hint {
     0%, 80%, 100% { translate: 0 0; }
     80% { animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
-    85% { translate: 0 -10px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+    85% { translate: 0 -8px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
     90% { translate: 0 0; animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1); }
     93.5% { translate: 0 -3px; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
     97% { translate: 0 0; }
@@ -365,7 +368,7 @@
   .closing[data-peak="rising"] .peak-mark { animation: peak-rise 760ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
   .closing[data-peak="rising"] .peak-gem { animation: peak-spin 760ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .closing[data-peak="rising"] .peak-label { animation: peak-label 300ms ease-out 520ms both; }
-  @keyframes peak-rise { from { transform: translate(-50%, -12px); } }
+  @keyframes peak-rise { from { transform: translate(-50%, calc(var(--gem) * var(--peek))); } }
   @keyframes peak-spin { from { rotate: -360deg; } }
   @keyframes peak-label { from { opacity: 0; translate: 6px 0; } }
   /* The press target: the notch and the slopes beside it (700-860 across, 84-150 down), at least a finger's size. */
@@ -409,6 +412,7 @@
   @media (max-width: 640px) {
     .closing { padding-bottom: calc(var(--section-y) * 3.5); }
     .closing-bg { --range-h: 32%; }
+    .peak-mark { --peek: -0.5; }
     .closing-bg { --sun-bottom: 14%; }
   }
   @media (prefers-reduced-motion: reduce) {
