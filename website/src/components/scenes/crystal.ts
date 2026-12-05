@@ -1,5 +1,5 @@
 /**
- * A low-poly crystal ball, the "keeps what it can" image: shared by the campsite island (which floats inside it) and
+ * A low-poly crystal ball, the "safe when things go wrong" image: shared by the campsite island (which floats inside it) and
  * that item's glyph, so the two read as one idea. Drawn over what it holds: a faceted outline, a volume that is lit at
  * the upper left and deepens toward the rim and the lower right, faint inner facets, the window's reflections on the
  * lit side, light passing through it low on the shaded side, a rim bright where the light falls, and a soft highlight.

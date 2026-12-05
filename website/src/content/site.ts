@@ -57,7 +57,10 @@ export interface Feature {
 
 export const features: Feature[] = [
   { title: "Your files stay yours", body: "Plain MP4s in Movies → RecordStuff, or any folder you pick." },
-  { title: "Keeps what it can", body: "If a recording fails, it tries to save what was written." },
+  // Says what the safeguards are without promising more (docs/system-design/recording.md: a crash leaves the written
+  // fragments readable and recoverable; a camera or microphone that drops out lets the recording go on). Not "any problem":
+  // a power loss or a disk failure can still lose the end of a recording.
+  { title: "Safe when things go wrong", body: "A crash or a dropped mic or camera won't cost you what you've recorded." },
   { title: "English and 繁體中文", body: "Switch any time, even while recording." },
 ];
 
