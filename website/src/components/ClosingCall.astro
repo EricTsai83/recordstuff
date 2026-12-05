@@ -104,7 +104,7 @@
       const notchX = box.left + 0.5417 * box.width;
       const notchY = box.top + 0.5636 * box.height;
       const title = headline.getBoundingClientRect();
-      const gap = Math.max(24, title.height * 0.35);
+      const gap = Math.max(52, title.height * 0.75);
       // The gem's centre: the page's middle across, its top a gap under the headline.
       peakMark.style.setProperty("--to-x", `${(title.left + title.width / 2 - notchX).toFixed(1)}px`);
       peakMark.style.setProperty("--to-y", `${(title.bottom + gap + (gem * grow) / 2 - (notchY + gem / 2)).toFixed(1)}px`);
