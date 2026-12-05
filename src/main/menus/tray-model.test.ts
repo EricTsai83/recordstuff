@@ -776,6 +776,15 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
     }
   });
 
+  it("says nothing of an unavailable default screen while a source chosen for one recording comes next (council round 4)", () => {
+    const gone: AppContext = { ...en, display: { kind: "display", id: "9", label: "Studio Display" } };
+    expect(labels(trayModel({ type: "idle" }, gone).menu)).toContain("Use Primary display");
+    const window: AppContext = { ...gone, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title: "Spec" } };
+    const menu = trayModel({ type: "idle" }, window);
+    expect(labels(menu.menu)).not.toContain("Use Primary display");
+    expect(statusLabels(menu.menu)).toEqual([]);
+  });
+
   it("lists the sources under a heading when nothing is chosen, editable recording offering the same list (issue #53)", () => {
     const none: AppContext = { ...en, displays: [builtIn, benq], editableRecording: false, returnToDefaultScreen: false, sourceChoice: "none" };
     const menu = trayModel({ type: "idle" }, none).menu;

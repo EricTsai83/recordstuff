@@ -1834,6 +1834,7 @@ describe("the status card", () => {
     expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false }).status?.action).toBeUndefined();
     expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false, sourceChoice: "none" }).status?.tone).not.toBe("attention");
     expect(settingsView(idle, { ...withPrimary, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).status?.tone).not.toBe("attention");
+    expect(settingsView(idle, { ...withPrimary, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).status?.action).toBeUndefined();
   });
   it("offers Reset beside an unreadable failure history, which resolves only while the history is unreadable (plan 078)", () => {
     const failed = { ...context, historyFailed: true };

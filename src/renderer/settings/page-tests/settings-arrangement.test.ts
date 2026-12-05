@@ -39,7 +39,8 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   // Following the primary marks the screen that holds the menu bar without checking it, and that screen is the Tab stop.
   expect(radio("primary").getAttribute("aria-checked")).toBe("true");
   expect(radio("primary").labels[0]!.textContent).toBe("Follow the primary display");
-  expect(radio("2").getAttribute("aria-checked")).toBe("false");
+  // Read as checked too, as it is drawn (council round 4): the next recording records it.
+  expect(radio("2").getAttribute("aria-checked")).toBe("true");
   expect(radio("2").hasAttribute("data-following")).toBe(true);
   expect(["1", "2"].map((id) => radio(id).tabIndex)).toEqual([-1, 0]);
 
@@ -91,7 +92,8 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   first(); release();
   await vi.waitFor(() => expect(model.savingOf("screen")).toBeUndefined());
   expect(radio("primary").getAttribute("aria-checked")).toBe("true");
-  expect(radio("2").getAttribute("aria-checked")).toBe("false");
+  // Screen 2 is the primary display: followed, not chosen for itself.
+  expect(radio("2").hasAttribute("data-following")).toBe(true);
   choose.mockImplementation(async (_group: string, choice: string) => {
     current = structuredClone(current);
     current.groups[0]!.choices.forEach((c) => { c.checked = c.id === choice; });

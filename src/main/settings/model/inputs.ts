@@ -71,7 +71,6 @@ export function startProblems(state: RecordingState, ctx: AppContext): string[] 
     .map((problem) => problem.text);
 }
 
-/** The name an input's picker and the tray show while it is fine: the device's, or the system default's. */
 /**
  * Whether the next recording records the default screen (issue #53): recordings go back to it and nothing is chosen
  * for one recording or lost. Its problems are said only then (council round 3).
@@ -87,6 +86,7 @@ export function screenName(ctx: AppContext, preference: DisplayPreference): stri
     : primary ? displayLabel({ id: primary.id, label: primary.label }, ctx.language) : t("Primary display", ctx.language);
 }
 
+/** The name an input's picker and the tray show while it is fine: the device's, or the system default's. */
 export function inputNames(ctx: AppContext): { screen: string; camera: string; microphone: string } {
   const language = ctx.language;
   const screen = screenName(ctx, ctx.display);

@@ -21,7 +21,7 @@ import type { ErrorCode, RecordingState } from "../../shared/state";
 import { describeAccelerator, settingsShortcut as openShortcut, type HotkeyAccelerator } from "../../shared/hotkey";
 
 import { QUITTING_TEXT, abbreviateHome, type AppAction, type AppContext } from "../app/ui-model";
-import { inputNames, inputProblems, screenName } from "../settings/model/inputs";
+import { defaultIsNext, inputNames, inputProblems, screenName } from "../settings/model/inputs";
 import { lostText, sourceName } from "../settings/model/recording";
 import { APP_NAME } from "../lib/app-name";
 import { preferencesUnlocked } from "../recording/recording-lock";
@@ -193,8 +193,9 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
         [text("Screen recording permission required")], true);
     case "idle": {
       const resolution = displayResolution(ctx.displays, ctx.display);
-      // With the setting off there is no default screen, so whether it is connected says nothing (issue #53).
-      const defaultMatters = ctx.returnToDefaultScreen ?? true;
+      // Whether the default screen is connected matters only while it is what comes next: with the setting off there is
+      // none, and a source chosen for one recording is not it (issue #53, council round 4).
+      const defaultMatters = defaultIsNext(ctx);
       const status = state.outputDirUnavailable ? text("Output folder unavailable")
         : !resolution.ok && defaultMatters ? displayFailureText(resolution.detail, language)
         : ctx.display.kind === "display" && resolution.ok && defaultMatters ? t("Ready — {label}", language, { label: displayLabel(resolution, language) }) : text("Ready");

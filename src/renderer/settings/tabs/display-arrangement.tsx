@@ -201,7 +201,7 @@ export function DisplayArrangement({
                 type="button"
                 role="radio"
                 className="display-tile"
-                aria-checked={checked}
+                aria-checked={checked || (following && frame.primary)}
                 aria-label={choice.label}
                 aria-description={choice.description}
                 data-primary={frame.primary || undefined}

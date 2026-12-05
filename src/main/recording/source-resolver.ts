@@ -59,6 +59,8 @@ interface Selection {
   window: WindowInfo;
   following: WindowWatch | undefined;
   restarted: boolean;
+  /** It closed while it was recorded, so it is lost should its choice outlive that recording. */
+  closed?: true;
 }
 
 type Choice = { kind: "display"; display: DisplayPreference } | { kind: "window"; selection: Selection };
@@ -218,8 +220,12 @@ export class SourceResolver {
         if (event.to === "recording") this.capturing = true;
         // The recording stopped and its file is being written: the choice it recorded ends now.
         else if (event.to === "stopping" && event.from === "recording" && event.session) this.stopped(event.session);
-        // Back to idle without a stop (a countdown cancelled, a start or a recording that failed): the choice stays.
-        else if (event.to === "idle" && event.from !== "stopping") this.capturing = false;
+        // Back to idle without a stop (a countdown cancelled, a start or a recording that failed): the choice stays,
+        // unless its window closed meanwhile, which is told now.
+        else if (event.to === "idle" && event.from !== "stopping") {
+          this.capturing = false;
+          if (this.selection()?.closed) this.lose("it closed during its recording");
+        }
         return;
       case "saved":
         this.pending.delete(event.session);
@@ -255,6 +261,10 @@ export class SourceResolver {
     this.deps.log(`source: ${choiceName(pending.choice)} chosen again: ${reason}`);
     if (pending.choice.kind === "window") {
       const selection = pending.choice.selection;
+      if (selection.closed) {
+        this.lose("it closed during its recording");
+        return;
+      }
       selection.restarted = false;
       this.follow(selection);
     } else if (!this.deps.connected(pending.choice.display)) {
@@ -312,7 +322,12 @@ export class SourceResolver {
       if (this.selection() !== selection) return;
       selection.following = undefined;
       // Recorded until it closed: the recording ends as it does, and its stop ends the choice.
-      if (this.capturing) { this.deps.log("source: the window being recorded closed"); return; }
+      if (this.capturing) {
+        // Its stop ends the choice; should the recording end without one, the closure is told then (council round 4).
+        selection.closed = true;
+        this.deps.log("source: the window being recorded closed");
+        return;
+      }
       this.lose("it closed or its app quit");
     }, (detail) => {
       if (this.selection() !== selection || selection.following !== watch) return;

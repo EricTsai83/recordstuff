@@ -166,6 +166,19 @@ describe("SourceStart (plan 103, step 4)", () => {
     expect(deps.offerSources).toHaveBeenCalledWith("menu");
   });
 
+  it("keeps a left click set to record apart from the shortcut: it cancels picking too, and is the entry the sources are offered for (council round 4)", async () => {
+    const offered = setup();
+    offered.starts.start("click");
+    offered.resolving.resolve({ kind: "choose" });
+    await flush();
+    expect(offered.deps.offerSources).toHaveBeenCalledWith("click");
+    const picking = setup();
+    picking.starts.pickWindow();
+    await flush();
+    picking.starts.start("click");
+    expect(picking.deps.cancelPick).toHaveBeenCalledOnce();
+  });
+
   it("offers the sources when nothing is chosen, naming the entry, and starts nothing (issue #53)", async () => {
     const { starts, deps, resolving } = setup();
     starts.start("toggle");

@@ -254,6 +254,27 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     expect(resolver.source).toEqual(benq);
   });
 
+  it("tells a window that closed during its recording as lost when that recording ends without a stop (council round 4)", () => {
+    const failed = setup();
+    failed.resolver.choose(chrome(7, "Spec"));
+    failed.resolver.started();
+    failed.resolver.recorder({ type: "state", from: "starting", to: "recording", session: "s1" });
+    failed.watches[0]!.gone();
+    failed.resolver.recorder({ type: "state", from: "recording", to: "idle" });
+    expect(failed.resolver.lost).toMatchObject({ kind: "window", title: "Spec" });
+
+    // Stopped, then its save failed: not brought back, but told as lost.
+    const unsaved = setup();
+    unsaved.resolver.choose(chrome(7, "Spec"));
+    unsaved.resolver.started();
+    unsaved.resolver.recorder({ type: "state", from: "starting", to: "recording", session: "s1" });
+    unsaved.watches[0]!.gone();
+    unsaved.resolver.recorder({ type: "state", from: "recording", to: "stopping", session: "s1" });
+    unsaved.resolver.recorder({ type: "failed", session: "s1" });
+    expect(unsaved.resolver.chosen).toBe(false);
+    expect(unsaved.resolver.lost).toMatchObject({ kind: "window", title: "Spec" });
+  });
+
   it("loses a screen chosen for one recording once it disconnects, before or at a start (round 7)", async () => {
     const before = setup();
     before.resolver.chooseDisplay(builtIn);
