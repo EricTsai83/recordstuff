@@ -480,7 +480,7 @@ describe("tray menu template (plan 048)", () => {
     expect(logged.find((entry) => entry.label === "Start recording")).toEqual({ label: "Start recording", enabled: true, accelerator: "CommandOrControl+Shift+1" });
   });
 
-  it("builds Record screen's displays as a native submenu and logs them under it (plan 103, D2)", async () => {
+  it("builds Record a screen's displays as a native submenu and logs them under it (plan 103, D2; issue #53)", async () => {
     const { Menu, Tray } = await import("electron");
     displays = [
       { id: "1", label: "Built-in", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true },
@@ -492,15 +492,15 @@ describe("tray menu template (plan 048)", () => {
       const instance = (tray as unknown as { tray: InstanceType<typeof Tray> }).tray;
       (vi.mocked(instance.on).mock.calls.find(([name]) => name === "right-click")?.[1] as () => void)();
       const template = vi.mocked(Menu.buildFromTemplate).mock.calls[0]![0] as Electron.MenuItemConstructorOptions[];
-      const screen = template.find((entry) => entry.label === "Record screen")!;
+      const screen = template.find((entry) => entry.label === "Record a screen")!;
       const children = screen.submenu as Electron.MenuItemConstructorOptions[];
-      expect(children.map((entry) => entry.label)).toEqual(["Built-in (Primary)", "BenQ"]);
+      expect(children.map((entry) => entry.label)).toEqual(["Built-in — Default", "BenQ"]);
       (children[1]!.click as () => void)();
       expect(onAction).toHaveBeenCalledWith({ recordDisplay: { kind: "display", id: "2", label: "BenQ" } });
       const line = logs.find((message) => message.startsWith("tray: menu opened in idle: "))!;
       const logged = JSON.parse(line.slice("tray: menu opened in idle: ".length)) as Array<{ label?: string; submenu?: unknown[] }>;
-      expect(logged.find((entry) => entry.label === "Record screen")?.submenu).toEqual([
-        { label: "Built-in (Primary)", enabled: true }, { label: "BenQ", enabled: true }]);
+      expect(logged.find((entry) => entry.label === "Record a screen")?.submenu).toEqual([
+        { label: "Built-in — Default", enabled: true }, { label: "BenQ", enabled: true }]);
     } finally {
       displays = [];
     }
@@ -710,7 +710,7 @@ describe("the icon's left click (2026-10-04)", () => {
   it("reads the choice alone at a click when given it, without projecting the whole context", () => {
     setup();
     const context = vi.fn(() => { throw new Error("not needed for a click"); });
-    const tray = new AppTray({ resourcesDir: "/resources", context, trayClick: () => "record", onToggle, showSaved, permissionAction: vi.fn(), onAction: vi.fn() });
+    const tray = new AppTray({ resourcesDir: "/resources", context, trayClick: () => "record", unchosen: () => false, onToggle, showSaved, permissionAction: vi.fn(), onAction: vi.fn() });
     leftClick(nativeOf(tray));
     expect([onToggle.mock.calls.length, context.mock.calls.length]).toEqual([1, 0]);
   });

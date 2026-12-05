@@ -1,4 +1,4 @@
-import type { WindowInfo } from "../../shared/display";
+import type { DisplayPreference, WindowInfo } from "../../shared/display";
 import type { ResolvedSource } from "./source-resolver";
 import type { PickResult } from "./window-picker";
 
@@ -9,12 +9,23 @@ import type { PickResult } from "./window-picker";
 export type StartEntry = "toggle" | "menu" | "editable";
 
 export interface SourceStartDeps {
-  /** Whether settings keep a window as the source, which has to be found before a start; a display needs nothing. */
-  windowSource(): boolean;
-  /** The source resolver (source-resolver.ts): the display, the window found, or picking. */
+  /** Whether the next recording records a display, which needs nothing found; a window or nothing chosen asks the resolver. */
+  displaySource(): boolean;
+  /** The source resolver (source-resolver.ts): the display, the window found, nothing chosen, or picking. */
   resolve(): Promise<ResolvedSource>;
-  /** Picking by click (window-picker.ts), which remembers the window picked before it answers. */
-  pick(): Promise<PickResult>;
+  /** Makes `display` the source of one recording (source-resolver.ts `chooseDisplay`). */
+  chooseDisplay(display: DisplayPreference): void;
+  /**
+   * Nothing is chosen (the setting is off, or the chosen source went): the shortcut's start (`toggle`) opens the popup at
+   * the top centre of the screen, listing the sources, and choosing one starts (issue #53, the maintainer's choices of
+   * 2026-12-05); a start from a menu that was open meanwhile says what went instead.
+   */
+  offerSources(entry: StartEntry): void;
+  /**
+   * Picking by click (window-picker.ts), which remembers the window picked before it answers; `notFound` when it opens
+   * because the chosen window is not on screen, which the overlay then says.
+   */
+  pick(reason?: "notFound"): Promise<PickResult>;
   /** The shortcut pressed while picking (window-picker.ts `shortcutPressed`). */
   cancelPick(): void;
   /** Whether a start may begin now: the recorder idle and no quit in progress. */
@@ -25,9 +36,9 @@ export interface SourceStartDeps {
 }
 
 /**
- * Every start from idle (plan 103, step 4): the shortcut, the menu bar, the Studio and Record another window… all come
- * here, so a remembered window is found one way and a window that cannot be found opens picking instead of recording
- * something else (D2, D5). A display starts at once, as before. Finding a window waits on a listing and maybe on the
+ * Every start from idle (plan 103, step 4): the shortcut, the menu bar, the Studio and Record a window… all come
+ * here, so a chosen window is found one way and a window that cannot be found opens picking instead of recording
+ * something else (D2, D5); with nothing chosen, the sources are offered (issue #53). A display starts at once, as before. Finding a window waits on a listing and maybe on the
  * person's click; meanwhile one finding is in flight: the shortcut cancels its picking, as it cancels a countdown, and
  * any other start is ignored. What it found starts only if the recorder is still idle by then.
  */
@@ -41,41 +52,30 @@ export class SourceStart {
     return this.finding !== undefined;
   }
 
-  /** Start recording the source settings keep. */
+  /** Start recording the next recording's source. */
   start(entry: StartEntry): void {
     if (this.meanwhile(entry)) return;
-    if (!this.deps.windowSource()) {
+    if (this.deps.displaySource()) {
       this.begin(entry, undefined);
       return;
     }
     void this.find(entry, false);
   }
 
-  /** Record another window… (D2): picking first, whatever settings keep. */
-  pickWindow(): void {
-    if (this.meanwhile("menu")) return;
-    void this.find("menu", true);
+  /** Record a window… (D2): picking first, whatever is chosen; `editable` from Start editable recording ▸. */
+  pickWindow(entry: "menu" | "editable" = "menu"): void {
+    if (this.meanwhile(entry)) return;
+    void this.find(entry, true);
   }
 
   /**
-   * Record screen ▸ (D2): `save` makes the display the source and answers whether it did; the recording starts only
-   * then. Held as a finding throughout the save (review pass 2), so a start meanwhile cannot find the window settings
-   * named before and record it under a display source.
+   * Record a screen ▸ and the sources the menus list (issue #53, 2026-12-05): `display` becomes the source (one
+   * recording's, or the default screen itself), which starts; `editable` from Start editable recording ▸.
    */
-  recordDisplay(save: () => Promise<boolean>): void {
-    if (this.meanwhile("menu")) return;
-    const finding = { picking: false };
-    this.finding = finding;
-    void (async () => {
-      try {
-        if (await save()) this.begin("menu", undefined);
-        else this.deps.log("source: Record screen not started: the display was not saved");
-      } catch (cause) {
-        this.deps.log(`source: Record screen failed: ${cause instanceof Error ? cause.message : String(cause)}`);
-      } finally {
-        if (this.finding === finding) this.finding = undefined;
-      }
-    })();
+  recordDisplay(display: DisplayPreference, entry: "menu" | "editable" = "menu"): void {
+    if (this.meanwhile(entry)) return;
+    this.deps.chooseDisplay(display);
+    this.begin(entry, undefined);
   }
 
   /** True when this start cannot begin a finding of its own. */
@@ -104,6 +104,11 @@ export class SourceStart {
           this.begin(entry, undefined);
           return;
         }
+        if (resolved.kind === "choose") {
+          this.deps.log(`source: ${entry} start: nothing is chosen; offering the sources`);
+          this.deps.offerSources(entry);
+          return;
+        }
         if (resolved.kind === "window") window = resolved.window;
         else if (resolved.reason === "busy") {
           this.deps.log(`source: ${entry} start dropped: a session runs`);
@@ -112,7 +117,7 @@ export class SourceStart {
       }
       if (!window) {
         finding.picking = true;
-        const picked = await this.deps.pick();
+        const picked = await this.deps.pick(pickFirst ? undefined : "notFound");
         if (picked.kind === "cancelled") {
           this.deps.log(`source: ${entry} start not made: picking ended (${picked.reason})`);
           return;

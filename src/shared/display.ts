@@ -13,6 +13,12 @@ export interface WindowApp { id: string; name: string }
  * closes (2026-12-03, issue #53).
  */
 export type RecordingSource = DisplayPreference | { kind: "window"; app: WindowApp; title: string };
+/**
+ * A chosen source that went before it was recorded (issue #53, 2026-12-05): a window no longer open, or a screen chosen
+ * for one recording no longer connected. Until a source is chosen, nothing is: a start never records something else.
+ */
+export type LostSource = { kind: "window"; app: string; title: string } | { kind: "display"; label: string };
+
 /** Bounds a hand-edited file: longer than any app's id, path or window title in practice. */
 export const MAX_SOURCE_TEXT = 1024;
 function isSourceText(value: unknown, empty: boolean): value is string {
@@ -97,9 +103,20 @@ function isArea(value: unknown): boolean {
   const v = value as Record<string, unknown>;
   return [v["x"], v["y"], v["width"], v["height"]].every((n) => typeof n === "number" && Number.isFinite(n));
 }
-/** A window as the menu bar and the Studio name it (plan 103): its app and title, or its app alone when it has none. */
+/**
+ * A window as the menu bar and the Studio name it (plan 103): its app and title, or its app alone when it has none. A
+ * long one is cut in the middle (issue #53, 2026-12-05), so a menu never stretches across the screen.
+ */
 export function windowName(app: string, title: string, language: Language): string {
-  return title.trim() ? t("{app} — {title}", language, { app, title }) : app;
+  return middleCut(title.trim() ? t("{app} — {title}", language, { app, title }) : app);
+}
+
+/** Text longer than `max` characters, cut in the middle with an ellipsis, keeping its start and end. */
+export function middleCut(text: string, max = 40): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const head = Math.ceil((max - 1) / 2), tail = Math.floor((max - 1) / 2);
+  return `${chars.slice(0, head).join("").trimEnd()}…${chars.slice(chars.length - tail).join("").trimStart()}`;
 }
 
 export function displayLabel(display: { id: string; label: string; primary?: boolean }, language: Language): string {

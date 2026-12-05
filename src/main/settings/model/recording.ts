@@ -2,7 +2,7 @@
  * The Recording tab's rows: the screen, the output folder and file name, the countdown and its sound, hiding the
  * menu bar, and the video quality with its size estimate.
  */
-import { displayLabel, displayFailureText, windowName, type DisplayInfo } from "../../../shared/display";
+import { displayLabel, displayFailureText, windowName, type DisplayInfo, type RecordingSource } from "../../../shared/display";
 import { primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
 import { translate as t, type Language, type PlainMessageKey } from "../../../shared/i18n";
 import { FRAME_RATES, RESOLUTION_CAPS, VIDEO_QUALITIES, effectiveQuality, estimatedBytesPerMinute, formatBytes, isFrameRateAvailable, type ResolutionCap, type VideoQuality } from "../../../shared/quality";
@@ -13,7 +13,7 @@ import type { SettingsChoice } from "../../../shared/settings-panel";
 import { abbreviateHome, type AppAction, type AppContext } from "../../app/ui-model";
 import { recordedSize } from "./camera";
 import { type Group, group, switchChoices } from "./group";
-import { chosenDisplayUnavailable, inputNames } from "./inputs";
+import { chosenDisplayUnavailable, inputNames, screenName } from "./inputs";
 
 const VIDEO_QUALITY_LABELS: Record<VideoQuality, PlainMessageKey> = {
   economy: "Economy",
@@ -34,76 +34,127 @@ function pixels(display: DisplayInfo): string {
   return `${Math.round(display.logicalWidth * display.scaleFactor)}×${Math.round(display.logicalHeight * display.scaleFactor)}`;
 }
 /** Where a display stands on the desktop, when the OS said: the Screen row then draws the arrangement. */
-function displayFrame(display: DisplayInfo, language: Language): SettingsChoice["display"] {
+function displayFrame(display: DisplayInfo, language: Language, isDefault: boolean): SettingsChoice["display"] {
   if (display.x === undefined || display.y === undefined) return undefined;
   return { x: display.x, y: display.y, width: display.logicalWidth, height: display.logicalHeight, primary: display.primary,
-    name: displayLabel({ id: display.id, label: display.label }, language), pixels: pixels(display) };
+    name: displayLabel({ id: display.id, label: display.label }, language), pixels: pixels(display), ...(isDefault ? { isDefault: true } : {}) };
 }
 
 /**
- * The Recording source control's screens (issue #53, the maintainer's decision of 2026-12-03): the displays as the desktop
- * arranges them, with the window grid of group `windows` under them and a line saying what the next recording records.
- * One source at a time: while a window is chosen no screen is checked.
+ * What the next recording records (issue #53, 2026-12-05): the source chosen for one recording, else the default screen
+ * while recordings go back to it, else nothing (the setting off, or the chosen source gone).
+ */
+export function nextSource(ctx: AppContext): RecordingSource | undefined {
+  return ctx.sourceChoice === "none" ? undefined : ctx.source ?? ctx.display;
+}
+
+/**
+ * The Recording source control's screens (issue #53, the maintainer's decisions of 2026-12-03 and 2026-12-05): the
+ * displays as the desktop arranges them, with the window grid of group `windows` under them and a line saying what the
+ * next recording records. The one checked is what the next recording records: a window chosen checks no screen, and
+ * nothing chosen checks none. While recordings go back to the default screen, it is marked Default whatever is chosen,
+ * choosing a screen makes it the default, and a screen chosen for one recording can be chosen again to make it the
+ * default; while they do not, there is no default (nor Follow the primary display) and a screen chosen is for one
+ * recording.
  */
 export function screenGroup(ctx: AppContext, enabled: boolean, windows = "window"): Group {
+  const language = ctx.language;
   const preference = ctx.display;
+  const next = nextSource(ctx);
+  const returns = ctx.returnToDefaultScreen ?? true;
+  // A window is only ever chosen for one recording.
+  const once = ctx.sourceChoice === "once" || next?.kind === "window";
+  const primaryDisplay = ctx.displays.find((display) => display.primary);
+  // The display the default screen is: the primary one while following it.
+  const defaultId = !returns ? undefined : preference.kind === "display" ? preference.id : primaryDisplay?.id;
   // An id two displays share cannot be chosen.
   const unique = (display: DisplayInfo): boolean => uniqueDisplay(ctx.displays, display.id) !== undefined;
-  const choices: Group["choices"] = [{ id: "primary", label: withResolution(t("Primary display", ctx.language), ctx.displays.find((display) => display.primary)), enabled: true,
-    checked: preference.kind === "primary", action: { setDisplay: { kind: "primary" } } }];
+  const choices: Group["choices"] = returns ? [{ id: "primary", label: withResolution(t("Primary display", language), primaryDisplay), enabled: true,
+    checked: next?.kind === "primary" && !once, action: { setDisplay: { kind: "primary" } } }] : [];
   for (const display of ctx.displays.filter(unique)) {
-    const frame = displayFrame(display, ctx.language);
-    choices.push({ id: display.id, label: withResolution(displayLabel(display, ctx.language), display), enabled: true,
-      checked: preference.kind === "display" && preference.id === display.id, ...(frame ? { display: frame } : {}),
+    const isDefault = display.id === defaultId;
+    const checked = next !== undefined && next.kind !== "window"
+      && (next.kind === "display" ? next.id === display.id : once && display.primary);
+    // Chosen for one recording while a default exists: choosing it again makes it the default (round 5 of the review).
+    const promote = returns && once && checked && !isDefault;
+    const frame = displayFrame(display, language, isDefault);
+    const label = withResolution(displayLabel(display, language), display);
+    choices.push({ id: display.id, label: isDefault ? t("{label} — Default", language, { label }) : label, enabled: true, checked,
+      ...(frame ? { display: promote ? { ...frame, caption: t("Choose again to set as default", language) } : frame } : {}),
+      ...(promote ? { promote: true, description: t("Selected for the next recording. Choose it again to set it as the default.", language) } : {}),
       action: { setDisplay: { kind: "display", id: display.id, label: display.label } } });
   }
-  // The chosen display, when it is the one that cannot be recorded.
-  const missing = preference.kind === "display" && chosenDisplayUnavailable(ctx) ? preference : undefined;
+  // The default screen, when it is the one that cannot be recorded.
+  const missing = returns && preference.kind === "display" && chosenDisplayUnavailable(ctx) ? preference : undefined;
   if (missing) choices.push({ id: missing.id,
-    label: t("{label} — Unavailable", ctx.language, { label: displayLabel(missing, ctx.language) }), enabled: false, checked: true, action: { setDisplay: missing } });
-  // A window as the source: no display is checked, and the line under the control names the window.
-  const source = ctx.source ?? ctx.display;
-  const result = group("screen", t("Recording source", ctx.language), enabled, source.kind === "window" ? choices.map((choice) => ({ ...choice, checked: false })) : choices);
-  result.source = { windows, next: nextRecording(ctx), kind: source.kind === "window" ? "window" : "display" };
+    label: t("{label} — Unavailable", language, { label: displayLabel(missing, language) }), enabled: false, checked: next?.kind === "display" && next.id === missing.id, action: { setDisplay: missing } });
+  const result = group("screen", t("Recording source", language), enabled, choices);
+  result.source = { windows, next: nextRecording(ctx), kind: next === undefined ? "none" : next.kind === "window" ? "window" : "display",
+    hint: t(returns ? "Choose a screen to make it the default. A window you choose is used for the next recording only." : "Choose a screen or a window for the next recording.", language) };
   // Drawn as the desktop's arrangement once every screen that can be chosen knows its place; otherwise a menu.
   const placed = choices.filter((choice) => choice.id !== "primary" && choice.enabled);
   if (placed.length > 0 && placed.every((choice) => choice.display)) result.control = "arrangement";
   result.diagnostics = [];
   if (missing) {
-    result.diagnostics.push({ kind: "current", heading: t("Selected display is unavailable", ctx.language),
-      reason: t("Recording cannot start on {label}.", ctx.language, { label: displayLabel(missing, ctx.language) }),
-      guidance: t("Choose Primary display or another screen.", ctx.language) });
-    if (primaryDisplayChoosable(ctx.displays)) result.recovery = { choice: "primary", label: t("Use Primary display", ctx.language) };
+    result.diagnostics.push({ kind: "current", heading: t("Selected display is unavailable", language),
+      reason: t("Recording cannot start on {label}.", language, { label: displayLabel(missing, language) }),
+      guidance: t("Choose Primary display or another screen.", language) });
+    if (primaryDisplayChoosable(ctx.displays)) result.recovery = { choice: "primary", label: t("Use Primary display", language) };
   }
   if (ctx.displayFailure) result.diagnostics.push({ kind: "history",
-    heading: t(["target_removed", "track_ended"].includes(ctx.displayFailure) ? "Last recording interrupted" : "Last recording failure", ctx.language),
+    heading: t(["target_removed", "track_ended"].includes(ctx.displayFailure) ? "Last recording interrupted" : "Last recording failure", language),
     // The reason already says what to do next.
-    reason: displayFailureText(ctx.displayFailure, ctx.language), guidance: "" });
+    reason: displayFailureText(ctx.displayFailure, language), guidance: "" });
   return result;
 }
 
+/** A source as the lines and menus name it (issue #53): a window's title in quotation marks, a screen by its name. */
+export function sourceName(ctx: AppContext, source: RecordingSource): string {
+  return source.kind === "window"
+    ? t("“{window}”", ctx.language, { window: windowName(source.app.name || source.app.id, source.title, ctx.language) })
+    : screenName(ctx, source);
+}
+
+/** What went, as every surface says it (issue #53): a window no longer open, or a screen no longer connected. */
+export function lostText(ctx: AppContext, lost: NonNullable<AppContext["lost"]>): string {
+  return lost.kind === "window"
+    ? t("“{window}” is no longer open.", ctx.language, { window: windowName(lost.app, lost.title, ctx.language) })
+    : t("{display} is no longer connected.", ctx.language, { display: lost.label });
+}
+
 /**
- * What the next recording records, as the line under the Recording source control says it (issue #53): the display, the
- * chosen window and where recordings go once it closes, or that the chosen window closed and recordings went back.
+ * What the next recording records, as the line under the Recording source control says it (issue #53, the review's
+ * round 7 wording): the default screen; a source chosen for one recording, and the default screen after it while
+ * recordings go back to it; nothing chosen; or what went and that a source is needed.
  */
 function nextRecording(ctx: AppContext): string {
   const language = ctx.language;
   const display = inputNames(ctx).screen;
-  const source = ctx.source ?? ctx.display;
-  // A chosen display that is not connected is never promised as where recordings go (sol-loop S2).
-  const unavailable = chosenDisplayUnavailable(ctx);
-  if (source.kind === "window") {
-    const window = windowName(source.app.name || source.app.id, source.title, language);
-    return unavailable ? t("Next recording: the window {window}. Once it closes, choose a screen: {display} is unavailable.", language, { window, display })
-      : t("Next recording: the window {window}. Once it closes, recordings go back to {display}.", language, { window, display });
-  }
-  if (ctx.closedWindow) {
-    const window = windowName(ctx.closedWindow.app, ctx.closedWindow.title, language);
-    return unavailable ? t("The window {window} closed, and {display} is unavailable. Choose another screen.", language, { window, display })
-      : t("The window {window} closed, so the next recording records {display}.", language, { window, display });
+  const next = nextSource(ctx);
+  const returns = ctx.returnToDefaultScreen ?? true;
+  if (ctx.lost) return t("{lost} Choose a screen or a window.", language, { lost: lostText(ctx, ctx.lost) });
+  if (!next) return t("Next recording: not chosen.", language);
+  // A default screen that is not connected is never promised as where recordings go (sol-loop S2).
+  const unavailable = returns && chosenDisplayUnavailable(ctx);
+  if (ctx.sourceChoice === "once" || next.kind === "window") {
+    const source = sourceName(ctx, next);
+    if (!returns) return t("Next recording: {source}.", language, { source });
+    return unavailable ? t("Next recording: {source}. Then choose a screen: {display} is unavailable.", language, { source, display })
+      : t("Next recording: {source}, then {display}.", language, { source, display });
   }
   if (unavailable) return t("Selected display is unavailable. Choose another screen.", language);
   return t("Next recording: {source}.", language, { source: display });
+}
+
+/**
+ * After a recording, go back to the default screen (issue #53, the maintainer's decision of 2026-12-05): on by default,
+ * so the shortcut can always start; off, every recording starts from a source chosen for it.
+ */
+export function returnToDefaultScreenGroup(ctx: AppContext, enabled: boolean): Group {
+  const language = ctx.language;
+  return { ...group("returnToDefaultScreen", t("After a recording, go back to the default screen", language), enabled,
+    switchChoices(language, ctx.returnToDefaultScreen ?? true, (value) => ({ setReturnToDefaultScreen: value }))),
+  info: t("On: a window or another screen you choose is recorded once, then recordings go back to the default screen, so the shortcut can always start. Off: you choose what to record before each recording.", language) };
 }
 
 /**
@@ -115,9 +166,8 @@ function nextRecording(ctx: AppContext): string {
  */
 export function windowGroup(ctx: AppContext, enabled: boolean, id: "window" | "studioWindow"): Group {
   const language = ctx.language;
-  const source = ctx.source ?? ctx.display;
   const gallery = ctx.windows;
-  const picked = source.kind === "window" ? gallery?.chosen : undefined;
+  const picked = nextSource(ctx)?.kind === "window" ? gallery?.chosen : undefined;
   const checked = picked ? gallery?.list.find((entry) => entry.id === picked.id && entry.pid === picked.pid) : undefined;
   const choices: Group["choices"] = (gallery?.list ?? []).map((entry) => ({
     id: `${entry.id}:${entry.pid}`, label: entry.title.trim() || t("Untitled window", language), detail: entry.app,

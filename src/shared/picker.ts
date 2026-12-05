@@ -31,7 +31,11 @@ export interface PickerWindow {
 export interface PickerView {
   /** Front to back, as hit-testing reads them. */
   windows: PickerWindow[];
-  words: { click: string; browserHint: string; untitled: string; escape: string };
+  /**
+   * `keyboard` is the route for someone without a pointer (issue #53, the review's rounds 2–5), shown and announced as
+   * the overlay opens; `notice`, when picking opened because the chosen window is not on screen, names that window.
+   */
+  words: { click: string; browserHint: string; untitled: string; escape: string; keyboard: string; notice?: string };
 }
 
 export interface PickerBridge {
@@ -77,7 +81,8 @@ export function isPickerView(value: unknown): value is PickerView {
   const v = value as Record<string, unknown>;
   const words = v["words"] as Record<string, unknown> | undefined;
   return Array.isArray(v["windows"]) && v["windows"].every(isPickerWindow) && !!words
-    && ["click", "browserHint", "untitled", "escape"].every((key) => typeof words[key] === "string");
+    && ["click", "browserHint", "untitled", "escape", "keyboard"].every((key) => typeof words[key] === "string")
+    && (words["notice"] === undefined || typeof words["notice"] === "string");
 }
 
 function isPickerWindow(value: unknown): value is PickerWindow {
@@ -87,12 +92,14 @@ function isPickerWindow(value: unknown): value is PickerWindow {
     && ["x", "y", "width", "height"].every((key) => typeof v[key] === "number" && Number.isFinite(v[key]));
 }
 
-/** What every overlay says, in the app's language (D3). */
-export function pickerWords(language: Language): PickerView["words"] {
+/** What every overlay says, in the app's language (D3); `notice` says why picking opened, when it was not asked for. */
+export function pickerWords(language: Language, notice?: string): PickerView["words"] {
   return {
     click: t("Click to record", language),
     escape: t("Esc to cancel", language),
     untitled: t("Untitled window", language),
     browserHint: t("To record one tab, drag it out into its own window", language),
+    keyboard: t("Using the keyboard? Press Esc, then choose a window in Recording Studio → Recording source.", language),
+    ...(notice ? { notice } : {}),
   };
 }

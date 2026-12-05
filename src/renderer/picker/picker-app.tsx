@@ -100,10 +100,18 @@ export function PickerApp() {
     setPlaced(cardPosition(hovered, { width: box.width, height: box.height }, { width: window.innerWidth, height: window.innerHeight }));
   }, [hovered, view]);
 
-  if (!view || !hovered) return <div id="picker" aria-hidden="true" />;
+  // Shown and announced as the overlay opens, whether or not a window is pointed at (issue #53).
+  const banner = view && (
+    <div className="picker-banner" role="status">
+      {view.words.notice && <div className="picker-notice">{view.words.notice}</div>}
+      <div>{view.words.keyboard}</div>
+    </div>
+  );
+  if (!view || !hovered) return <div id="picker">{banner}</div>;
   const title = hovered.title.trim() || view.words.untitled;
   return (
     <div id="picker">
+      {banner}
       <div className="picker-outline" data-window={hovered.id}
         style={{ left: hovered.x, top: hovered.y, width: hovered.width, height: hovered.height }} />
       <div ref={card} className="picker-card" role="dialog" aria-label={hovered.app ? `${title} — ${hovered.app}` : title}

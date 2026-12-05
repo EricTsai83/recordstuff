@@ -239,7 +239,7 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   await expect(grid.getByRole("radio", { name: "Notes — TextEdit" }), "S156 marked once main answers").toHaveAttribute("aria-checked", "true");
   await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 one source at a time").not.toHaveAttribute("data-following");
   await expect(page.getByRole("switch", { name: "Follow the primary display" })).not.toBeChecked();
-  await expect(row.getByRole("status").filter({ hasText: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Display." })).toHaveCount(1);
+  await expect(row.getByRole("status").filter({ hasText: "Next recording: “TextEdit — Notes”, then Built-in Display." })).toHaveCount(1);
   // A desktop of many windows (desktop round, 2026-12-05): the grid scrolls in place, so the line and the rest of the
   // section stay near the screens rather than several screens down.
   await host.evaluate(h => {
@@ -253,14 +253,57 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
     return { scrolls: grid.scrollHeight > grid.clientHeight, lineBelowGrid: line.getBoundingClientRect().top - grid.getBoundingClientRect().top <= innerHeight * 0.6 };
   });
   await expect.poll(crowded, { message: "S156 many windows scroll inside the grid, the line close under it" }).toEqual({ scrolls: true, lineBelowGrid: true });
-  // The window closed: main went back to the display and the line says so.
+  // The window closed before it was recorded (issue #53, 2026-12-05): nothing is chosen until a source is, and the line says so.
   await host.evaluate(h => {
     const { source: _source, ...rest } = h.state.cameraContext!;
-    h.state.cameraContext = { ...rest, closedWindow: { app: "TextEdit", title: "Notes" }, windows: { list: [] } };
+    h.state.cameraContext = { ...rest, sourceChoice: "none", lost: { kind: "window", app: "TextEdit", title: "Notes" }, windows: { list: [] } };
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
-  await expect(row.getByRole("radio", { name: /Built-in Display/ })).toHaveAttribute("data-following", "true");
-  await expect(row.getByRole("status").filter({ hasText: "The window TextEdit — Notes closed, so the next recording records Built-in Display." })).toHaveCount(1);
+  await expect(row.getByRole("radio", { name: /Built-in Display/ }), "S156 nothing checked while a source is needed").not.toHaveAttribute("data-following");
+  await expect(row.getByRole("status").filter({ hasText: "“TextEdit — Notes” is no longer open. Choose a screen or a window." })).toHaveCount(1);
+});
+
+test("S157 the default screen is marked, a screen chosen for one recording becomes the default only when chosen again on purpose, and with the setting off there is no default (issue #53)", { tag: "@recording-settings" }, async () => {
+  await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 720); });
+  await page.locator("#tab-general").click();
+  const benq = { id: "2", label: "BenQ", logicalWidth: 2560, logicalHeight: 1440, scaleFactor: 1, internal: false, primary: false, x: 1512, y: 0 };
+  await host.evaluate((h, extra) => {
+    h.state.cameraState = undefined;
+    const base = h.baseContext();
+    h.state.cameraContext = { ...base, displays: [...base.displays, extra], sourceChoice: "once", source: { kind: "display", id: "2", label: "BenQ" } };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  }, benq);
+  await page.locator("#tab-recording").click();
+  const row = page.locator("#setting-screen-row");
+  await expect(row.getByText("Choose a screen to make it the default. A window you choose is used for the next recording only."), "S157 what a choice does").toBeVisible();
+  const builtIn = row.getByRole("radio", { name: /Built-in Display/ });
+  const other = row.getByRole("radio", { name: /BenQ/ });
+  await expect(builtIn.getByText("Default", { exact: true }), "S157 the default screen is marked while another is chosen").toBeVisible();
+  await expect(other, "S157 the screen chosen for one recording is the checked one").toHaveAttribute("aria-checked", "true");
+  await expect(other.getByText("Choose again to set as default"), "S157 its way to become the default is in sight").toBeVisible();
+  await expect(other, "S157 and spoken").toHaveAttribute("aria-description", "Selected for the next recording. Choose it again to set it as the default.");
+  await expect(row.getByRole("status").filter({ hasText: "Next recording: BenQ, then Built-in Display." })).toHaveCount(1);
+  // An arrow key moving onto it never makes it the default; a click does.
+  await clearCalls();
+  await builtIn.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(other).toBeFocused();
+  await page.waitForTimeout(150);
+  expect.soft((await calls()).filter(([, choice]) => choice === "2"), "S157 arrowing onto it sends nothing for it").toEqual([]);
+  await clearCalls();
+  await other.click();
+  await expect.poll(calls, { message: "S157 a click on it asks main to make it the default" }).toEqual([["screen", "2"]]);
+  // The setting off: no default, no Follow the primary display, and nothing chosen.
+  await host.evaluate(h => {
+    const { source: _source, ...rest } = h.state.cameraContext!;
+    h.state.cameraContext = { ...rest, returnToDefaultScreen: false, sourceChoice: "none" };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await expect(row.getByText("Choose a screen or a window for the next recording."), "S157 off: what a choice does").toBeVisible();
+  await expect(row.getByText("Default", { exact: true }), "S157 off: no default").toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Follow the primary display" }), "S157 off: no Follow the primary display").toHaveCount(0);
+  await expect(row.getByRole("status").filter({ hasText: "Next recording: not chosen." })).toHaveCount(1);
+  await expect(page.getByRole("switch", { name: "After a recording, go back to the default screen" }), "S157 the setting's switch").not.toBeChecked();
 });
 
 test("S037–S038 countdown sound: a click on the checked switch asks main for off; under countdown Off it is disabled, keeps its value and sends nothing", { tag: "@recording-settings" }, async () => {
@@ -1643,8 +1686,8 @@ test("S154 the Source picker in the Studio: the screens as the desktop arranges 
   await picker.click();
   await expect(menu.getByRole("switch", { name: "Follow the primary display" }), "S154 one source at a time: no screen followed").not.toBeChecked();
   await expect(menu.getByRole("radio", { name: /Built-in Display/ }), "S154 nor checked").toHaveAttribute("aria-checked", "false");
-  await expect(menu.getByRole("status").filter({ hasText: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Display." }),
-    "S154 the line names the window and where recordings go once it closes").toHaveCount(1);
+  await expect(menu.getByRole("status").filter({ hasText: "Next recording: “TextEdit — Notes”, then Built-in Display." }),
+    "S154 the line names the window and the default screen after it").toHaveCount(1);
   await page.keyboard.press("Escape");
   // A recording locks the picker.
   await host.evaluate(h => {

@@ -3,7 +3,7 @@
  * pickers, the Recording tab's device rows, the tray and the countdown. Quiet when fine: an input without a problem has
  * none here, and its picker shows the device's name alone.
  */
-import { displayLabel } from "../../../shared/display";
+import { displayLabel, type DisplayPreference } from "../../../shared/display";
 import { translate as t } from "../../../shared/i18n";
 import type { RecordingState } from "../../../shared/state";
 import type { AppContext } from "../../app/ui-model";
@@ -72,12 +72,16 @@ export function startProblems(state: RecordingState, ctx: AppContext): string[] 
 }
 
 /** The name an input's picker and the tray show while it is fine: the device's, or the system default's. */
+/** A screen choice by its name: a display's own, or the primary display's, without the Primary suffix a menu adds. */
+export function screenName(ctx: AppContext, preference: DisplayPreference): string {
+  const primary = ctx.displays.find((display) => display.primary);
+  return preference.kind === "display" ? displayLabel(preference, ctx.language)
+    : primary ? displayLabel({ id: primary.id, label: primary.label }, ctx.language) : t("Primary display", ctx.language);
+}
+
 export function inputNames(ctx: AppContext): { screen: string; camera: string; microphone: string } {
   const language = ctx.language;
-  const primary = ctx.displays.find((display) => display.primary);
-  const screen = ctx.display.kind === "display" ? displayLabel(ctx.display, language)
-    // Its own name, without the Primary suffix a menu adds to tell displays apart.
-    : primary ? displayLabel({ id: primary.id, label: primary.label }, language) : t("Primary display", language);
+  const screen = screenName(ctx, ctx.display);
   const device = (stored: { label: string } | undefined, devices: readonly { name: string; default: boolean }[] | undefined): string =>
     stored?.label ?? devices?.find((each) => each.default)?.name ?? t("System default", language);
   return { screen, camera: device(ctx.camera?.device, ctx.camera?.devices), microphone: device(ctx.microphone?.device, ctx.microphone?.devices) };

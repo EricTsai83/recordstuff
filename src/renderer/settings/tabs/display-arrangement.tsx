@@ -56,13 +56,15 @@ export function placeLabels(boxes: Box[]): Array<{ place: LabelPlace; maxWidth: 
 
 /**
  * Chooses a screen, or following the primary, for the row. While another screen is being saved, choosing the committed
- * one again is a newer intent that replaces it.
+ * one again is a newer intent that replaces it. A checked screen that offers more (`promote`: chosen for one recording,
+ * made the default when chosen again, issue #53) takes an explicit choice, a click, Return or Space; an arrow key moving
+ * onto it (`explicit` false) never sends it.
  */
 function chooser(group: SettingsGroup, value: string, disabled: boolean) {
   const saving = model.savingOf(group.id);
   const pending = saving !== undefined && saving.choice !== value;
-  const choose = (choice: SettingsChoice, control = `setting-${group.id}-${choice.id}`) => {
-    if (!disabled && choice.enabled && (choice.id !== value || pending)) void model.choose(group.id, choice.id, control);
+  const choose = (choice: SettingsChoice, control = `setting-${group.id}-${choice.id}`, explicit = true) => {
+    if (!disabled && choice.enabled && (choice.id !== value || pending || (explicit && choice.promote))) void model.choose(group.id, choice.id, control);
   };
   // The switch shows the newest intent, so a click while another screen saves turns following on rather than off.
   return { choose, intended: pending ? saving.choice : value };
@@ -143,7 +145,7 @@ export function DisplayArrangement({
     const next = radios[(at + step + radios.length) % radios.length]!;
     next.focus();
     const choice = group.choices.find((item) => `${id}-${item.id}` === next.id);
-    if (choice) choose(choice);
+    if (choice) choose(choice, undefined, false);
   };
   const desk = useRef<HTMLDivElement>(null);
   // The room past the desk is what its labels take (2026-10-28, the maintainer's request), measured once they are laid
@@ -193,6 +195,7 @@ export function DisplayArrangement({
                 className="display-tile"
                 aria-checked={checked}
                 aria-label={choice.label}
+                aria-description={choice.description}
                 data-primary={frame.primary || undefined}
                 data-stand={label.place === "below" || undefined}
                 data-following={(following && frame.primary) || undefined}
@@ -211,7 +214,10 @@ export function DisplayArrangement({
                   style={label.maxWidth === undefined ? undefined : { maxWidth: `min(calc(180px * var(--arrangement-scale, 1)), ${percent(label.maxWidth)})` }}
                 >
                   <span className="display-name">{frame.name}</span>
+                  {/* The default screen, which recordings go back to (issue #53); its name in `aria-label` says it too. */}
+                  {frame.isDefault && <span className="display-default">{model.text("Default")}</span>}
                   <span className="display-pixels">{frame.pixels}</span>
+                  {frame.caption && <span className="display-caption">{frame.caption}</span>}
                 </span>
               </button>
             );

@@ -34,10 +34,14 @@ import {
   settingsWriteFailedNotification,
   trayHintNotification,
   trayModel,
+  sourcesPopup,
   type TrayIcon,
   type TrayMenuItem,
 } from "./tray-model";
 import { abbreviateHome, type AppAction, type AppContext } from "../app/ui-model";
+import { lostText } from "../settings/model/recording";
+import type { LostSource } from "../../shared/display";
+import { popUpCentered } from "./sources-popup";
 import { APP_NAME } from "../lib/app-name";
 import type { EarlyStop } from "../../shared/session-record";
 
@@ -73,6 +77,8 @@ export interface TrayOptions {
   language?: () => Language;
   /** What a left click does, read at each click; absent reads it from `context`, as `language` does. */
   trayClick?: () => TrayClick;
+  /** Whether nothing is chosen to record (issue #53), read at a click set to record; absent reads it from `context`. */
+  unchosen?: () => boolean;
   /** Its menu closed (`menuOpen` is false again): a Dock icon hide held back while it was open can run now. */
   menuClosed?: () => void;
   /** Monotonic milliseconds, to tell input since waking from input before the sleep. Tests pin it. */
@@ -102,7 +108,10 @@ export class AppTray {
       // The press attached the menu and macOS opened it; Electron still reports the click.
       if (this.pressMenu) return;
       const choice = options.trayClick ? options.trayClick() : options.context().trayClick;
-      if ((choice ?? "record") === "menu") this.popUpMenu();
+      // A click set to record, with nothing chosen to record (issue #53): the menu, which lists the sources itself.
+      const record = (choice ?? "record") === "record";
+      const unchosen = record && this.lastState.type === "idle" && (options.unchosen ? options.unchosen() : options.context().sourceChoice === "none");
+      if (!record || unchosen) this.popUpMenu();
       else options.onToggle();
     });
     this.tray.on("right-click", () => this.popUpMenu());
@@ -249,6 +258,23 @@ export class AppTray {
   /** A window minimized or closed before its recording began (plan 103, D20): the start was cancelled, nothing kept. */
   notifyWindowUnavailable(): void {
     this.show({ title: APP_NAME, body: translate("Window minimized or closed — recording not started.", this.language) });
+  }
+
+  /** A chosen source went before it was recorded (issue #53): said in the same words as every surface. */
+  notifySourceLost(lost: LostSource): void {
+    const context = this.options.context();
+    this.show({ title: APP_NAME, body: lostText({ ...context, language: this.language }, lost) });
+  }
+
+  /**
+   * The shortcut with nothing chosen (issue #53, the maintainer's choices of 2026-12-05): the sources at the top centre
+   * of the screen, the same heading and items as the menu's nothing-chosen layout.
+   */
+  popUpSources(): void {
+    if (this.destroyed) return;
+    const items = sourcesPopup(this.options.context());
+    this.log(`tray: sources popup: ${menuLogText(items)}`);
+    popUpCentered((chosen) => Menu.buildFromTemplate(items.map((entry) => this.toTemplate(entry, chosen))), (message) => this.log(message));
   }
 
   notifyDisplayWriteFailed(): void {
@@ -449,7 +475,7 @@ export class AppTray {
     catch (error) { this.menuShown = false; throw error; }
   }
 
-  private toTemplate(entry: TrayMenuItem): MenuItemConstructorOptions {
+  private toTemplate(entry: TrayMenuItem, chosen?: () => void): MenuItemConstructorOptions {
     if (entry.kind === "separator") return { type: "separator" };
     // A group's heading: macOS 14 and later draw it as a section header; elsewhere it is a line that cannot be chosen.
     if (entry.header && process.platform === "darwin") return { type: "header", label: entry.label };
@@ -459,9 +485,9 @@ export class AppTray {
     // Shown right-aligned only: the shortcut is already global, so the menu must not register it again.
     if (entry.accelerator !== undefined) { template.accelerator = entry.accelerator; template.registerAccelerator = false; }
     const action = entry.action;
-    if (action) template.click = () => this.options.onAction(action);
-    // Record screen ▸'s displays (plan 103, D2).
-    if (entry.submenu) template.submenu = entry.submenu.map((child) => this.toTemplate(child));
+    if (action) template.click = () => { chosen?.(); this.options.onAction(action); };
+    // Record a screen ▸'s displays and Start editable recording ▸'s sources (plan 103, D2; issue #53).
+    if (entry.submenu) template.submenu = entry.submenu.map((child) => this.toTemplate(child, chosen));
     return template;
   }
 }

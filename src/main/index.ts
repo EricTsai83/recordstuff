@@ -15,7 +15,8 @@ import { RecordingResultStore } from "./recording/recording-result-store";
 import { RecordingResults } from "./recording/recording-result";
 import { SettingsWindowState } from "./settings/settings-window-state";
 import { DisplayMedia } from "./display/display-media";
-import { isDisplayInfo, type DisplayInfo, type WindowInfo } from "../shared/display";
+import { displayResolution } from "./display/display-source";
+import { isDisplayInfo, windowName, type DisplayInfo, type WindowInfo } from "../shared/display";
 import { SHOW_SYSTEM_UI, systemUiCrop } from "../shared/system-ui";
 import {
   app,
@@ -69,6 +70,7 @@ import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAcc
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
 import { startProblems } from "./settings/model/inputs";
+import { sourceName } from "./settings/model/recording";
 import { Recorder, savedName } from "./recording/recorder";
 import { SessionSentinels, reportInterruptions } from "./recording/session-sentinel";
 import { SavedNotification } from "./recording/saved-notification";
@@ -359,7 +361,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   };
   const displayMedia = new DisplayMedia<DesktopCapturerSource>({
     platform: process.platform,
-    preference: () => settings.display,
+    // The screen a recording captures: one chosen for this recording, else the default screen (issue #53).
+    preference: () => sources.display,
     displays,
     primaryDisplayId: () => String(screen.getPrimaryDisplay().id),
     getSources: () => desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }),
@@ -649,11 +652,15 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // Plan 087: the engine records editable files on macOS only. The tray's Start editable recording (2026-10-25) makes
     // one recording editable while the setting stays off; the session keeps what it began as (plan 097, D6).
     editable: () => editable.next(),
-    // What the recording starts without (plan 097), under the countdown's digit so it can still be cancelled.
+    // Under the countdown's digit, so a wrong start can still be cancelled: what it records (issue #53, the maintainer's
+    // decision of 2026-12-05), then what it starts without (plan 097).
     countdownNotice: () => {
       if (autoRecord?.ok) return undefined;
-      const problems = startProblems(recorder.state, appContext());
-      return problems.length ? problems.join(settings.language === "zh-TW" ? "、" : " · ") : undefined;
+      const context = appContext();
+      const source = context.source ? sourceName(context, context.source) : undefined;
+      const problems = startProblems(recorder.state, context);
+      const without = problems.length ? problems.join(settings.language === "zh-TW" ? "、" : " · ") : undefined;
+      return [source, without].filter((line) => line !== undefined).join("\n") || undefined;
     },
     countdown: overlay,
     // The window a start records comes forward before its countdown (plan 103, D6).
@@ -759,9 +766,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     ownPids: new Set([process.pid, ...app.getAppMetrics().map((metric) => metric.pid)]),
     ...(process.platform === "win32" ? { toDip: (rect: Electron.Rectangle) => screen.screenToDipRect(null, rect) } : {}),
   });
-  // The chosen window, followed while it exists and kept for this run only; the display otherwise (issue #53).
+  /** Why picking opened, when it was not asked for (`pick` below); the overlays say it. */
+  let pickerNotice: string | undefined;
+  // The source chosen for one recording, kept for this run only; the default screen otherwise (issue #53, 2026-12-05).
   const sources = new SourceResolver({
-    display: () => settings.display, listWindows, allowed: pickingAllowed,
+    display: () => settings.display, returnsToDefault: () => settings.returnToDefaultScreen,
+    connected: (display) => displayResolution(displays(), display).ok, listWindows, allowed: pickingAllowed,
     watch: (id, gone, ended) => host.watchWindow(id, gone, ended),
     changed: () => refreshUi(), log,
   });
@@ -777,7 +787,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       pointerDisplayId: () => String(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id),
       log,
     }, views, events),
-    words: () => pickerWords(settings.language),
+    words: () => pickerWords(settings.language, pickerNotice),
     choose: async (window) => { sources.choose(window); refreshUi(); },
     log,
   });
@@ -810,6 +820,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
    * finds it on screen, still only while the Studio is open and nothing else began meanwhile. False when none can begin.
    */
   const startPreview = (): boolean => {
+    // Nothing chosen (issue #53): the Studio's stage asks for a source instead.
+    if (sources.source === undefined) return false;
     if (sources.source.kind !== "window") return recorder.startPreview();
     if (recorder.state.type !== "idle" || recorder.preview || !pickingAllowed()) return false;
     // A source chosen while the window is found makes this result stale (review pass 1 of step 4b-2): the preview starts
@@ -830,15 +842,30 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   };
   // Every start from idle (plan 103, step 4): the display at once, a remembered window found, or picking.
   const starts = new SourceStart({
-    windowSource: () => sources.chosenWindow !== undefined,
+    // The default screen needs nothing found; a source chosen for one recording is checked by the resolver.
+    displaySource: () => !sources.chosen && sources.source !== undefined,
     resolve: () => sources.resolve(),
-    pick: () => picker.pick(),
+    chooseDisplay: (display) => { sources.chooseDisplay(display); refreshUi(); },
+    offerSources: (entry) => {
+      refreshUi();
+      if (entry === "toggle") tray.popUpSources();
+      else if (sources.lost) tray.notifySourceLost(sources.lost);
+    },
+    pick: async (reason) => {
+      // The chosen window is minimized or on another Space (D19): the overlay names it (issue #53, the review's round 3).
+      const source = sources.source;
+      pickerNotice = reason === "notFound" && source?.kind === "window"
+        ? translate("“{window}” is minimized or on another Space. Bring it back into view, or click another window.", settings.language,
+          { window: windowName(source.app.name || source.app.id, source.title, settings.language) }) : undefined;
+      try { return await picker.pick(); } finally { pickerNotice = undefined; }
+    },
     cancelPick: () => picker.shortcutPressed(),
     idle: () => !quitInProgress() && recorder.state.type === "idle",
     begin: (entry, window) => {
       // A Live preview prepared with settings since changed (Record screen's display among them) goes first, so Start
       // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
       followPreview();
+      sources.started();
       if (entry === "editable") editable.chooseOnce();
       return recorder.startIfIdle(window ? sessionWindow(window) : undefined);
     },
@@ -858,7 +885,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const pictureHidden = (): boolean => pictureHiddenFor !== undefined && pictureHiddenFor === recorder.previewSessionId && !recorder.preview;
   /** What the Live preview was prepared with: a change to any of it prepares the preview again (D20). */
   // The window chosen this run too (review pass 2 of plan 103 step 4b-2): two windows may share the app and title settings keep.
-  const previewInputs = (): string => JSON.stringify([settings.display, sources.chosenWindow ?? null, settings.otherAppsAudio, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
+  const previewInputs = (): string => JSON.stringify([sources.display, sources.source?.kind ?? null, sources.chosenWindow ?? null, settings.otherAppsAudio, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
     settings.systemAudio, settings.microphone, settings.microphoneDevice ?? null, settings.camera, settings.cameraDevice ?? null,
     // A capture process records an editable file or not from its start: Start must not take a preview of the other kind.
     editable.next()]);
@@ -895,7 +922,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     recordingResults: recordingResults.all,
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
-    displays: displays(), display: settings.display, source: sources.source, ...(sources.closedWindow ? { closedWindow: sources.closedWindow } : {}), systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
+    displays: displays(), display: settings.display,
+    ...(sources.source ? { source: sources.source } : {}), ...(sources.chosen ? { sourceChoice: "once" as const } : sources.source ? {} : { sourceChoice: "none" as const }),
+    returnToDefaultScreen: settings.returnToDefaultScreen, ...(sources.lost ? { lost: sources.lost } : {}), systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
     windows: { ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
       app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
     ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),
@@ -1164,6 +1193,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     canNotify: () => settings.notifications,
     language: () => settings.language,
     trayClick: () => settings.trayClick,
+    unchosen: () => sources.source === undefined,
     menuClosed: () => appMenu.trayMenuClosed(),
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     onNotificationClick: () => reopen?.notificationClicked(),
@@ -1367,8 +1397,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     },
     inputAccess: (input) => input === "microphone" ? microphoneAccess() : cameraAccess(),
     startRecording: (entry) => starts.start(entry),
-    pickWindow: () => starts.pickWindow(),
-    recordDisplay: (save) => starts.recordDisplay(save),
+    pickWindow: (entry) => starts.pickWindow(entry),
+    recordDisplay: (display, entry) => starts.recordDisplay(display, entry),
     chooseWindow: async (id, pid) => {
       const window = gallery.find(id, pid);
       if (!window) return false;
@@ -1404,7 +1434,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     searchMicrophones: () => devices.search(),
     showLastRecording: () => showRecording(), hideSettings,
     displayPreferenceChanged: () => { displayMedia.failure = undefined; },
-    forgetWindow: (reason) => sources.forget(reason),
+    forgetChoice: (reason) => sources.useDefault(reason),
+    chooseDisplay: (display) => sources.chooseDisplay(display),
     applyAppearance: () => { nativeTheme.themeSource = settings.appearance; },
     quit: () => quitCoordinator.quit(),
     quitWithoutWaiting: () => {
@@ -1474,6 +1505,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         lastState = event.state.type;
         // A recording started some other way (the shortcut, the tray): picking a window gives way (plan 103, step 3).
         if (!preferencesUnlocked(event.state)) picker.recordingStarted();
+        // The source chosen for one recording (issue #53, 2026-12-05): captured, then ended by its stop; a start that ends
+        // without one keeps it.
+        if (event.state.type === "recording") sources.capture();
+        else if (event.state.type === "stopping" && before === "recording") sources.stopped();
+        else if (event.state.type === "idle" && before !== "stopping") sources.idle();
         // renderUi below draws the cleared line.
         quit.clearDeferred(false);
         // A recording starts, from the tray, the shortcut or the Studio itself: with the switch on, the Studio opens
@@ -1520,6 +1556,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         captureNotices.hold("save slow", () => tray.notifySavingSlow(event.dir));
         return;
       case "saved":
+        sources.saved();
         void library.refreshIfWatched();
         // D2 and D6 (plan 100): an editable recording's Video is prepared once it is saved, so a drag has it, and the
         // notification says it is saved once it is ready to share, or that its Video could not be prepared.
@@ -1576,9 +1613,14 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       case "cancelled":
         // Logged by logSessionEvent; a cancel shows no failure or diagnostic. A window gone before the recording began
         // (plan 103, D20) is told, since nothing else says why the start did not happen.
-        if (event.reason === "windowUnavailable") tray.notifyWindowUnavailable();
+        if (event.reason === "windowUnavailable") {
+          const lost = sources.lost;
+          if (lost) tray.notifySourceLost(lost); else tray.notifyWindowUnavailable();
+        }
         return;
       case "failed":
+        // A stopped recording's save failed: the source it recorded once is chosen again, unless another came since.
+        if (!event.preflight) sources.saveFailed();
         // The OS says granted, yet capture is refused: TCC needs a relaunch.
         if (event.code === "permission_denied" && permission) permission.markRelaunchRequired();
         return;
@@ -1592,6 +1634,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const displayChanged = (): void => {
     // The picker's overlays no longer cover the screens (plan 103, step 3).
     picker.displaysChanged();
+    // A screen chosen for one recording that is gone is lost (issue #53).
+    sources.displaysChanged();
     if (displayMedia.topologyChanged(screen.getAllDisplays().map((d) => String(d.id)))) recorder.displayRemoved();
     if (settled()) refreshUi();
   };

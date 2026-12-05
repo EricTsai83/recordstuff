@@ -21,6 +21,32 @@ body,
   pointer-events: none;
 }
 
+/* What to do without a pointer, and why picking opened when it was not asked for (issue #53): a small panel at the top
+   centre of each display, on the card's colours, out of the pointer's way. */
+.picker-banner {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 0.125rem;
+  max-width: min(32rem, calc(100% - 2rem));
+  padding: 0.5rem 0.875rem;
+  border-radius: var(--radius-lg);
+  background: var(--picker-card);
+  color: var(--picker-card-muted);
+  box-shadow: var(--picker-card-shadow), inset 0 0 0 1px var(--picker-card-edge);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.picker-banner .picker-notice {
+  color: var(--picker-card-foreground);
+  font-weight: 600;
+}
+
 /* The card at the window's centre: its title and app, that a click records it, and how to cancel (2026-12-02), on a
    dark, slightly see-through panel whatever the window under it or the theme. */
 .picker-card {

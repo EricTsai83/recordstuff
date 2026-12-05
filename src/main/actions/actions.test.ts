@@ -12,7 +12,7 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     platform: "darwin",
     log: vi.fn(),
     refresh: vi.fn(),
-    settings: { language: "en", display: { kind: "primary" }, notifications: true, quality: { resolutionCap: "source" } },
+    settings: { language: "en", display: { kind: "primary" }, returnToDefaultScreen: true, notifications: true, quality: { resolutionCap: "source" } },
     recorder: { state: { type: "idle" }, stop: vi.fn(), cancelCountdown: vi.fn(), mediaPending: false,
       updateMicrophone: vi.fn(() => false), audio: undefined },
     library: { act: vi.fn(async () => true), undoTrash: vi.fn(async () => true) },
@@ -33,7 +33,8 @@ function harness(overrides: Partial<ActionDeps> = {}) {
     showLastRecording: vi.fn(async () => {}),
     hideSettings: vi.fn(),
     displayPreferenceChanged: vi.fn(),
-    forgetWindow: vi.fn(() => false),
+    forgetChoice: vi.fn(() => false),
+    chooseDisplay: vi.fn(),
     applyAppearance: vi.fn(),
     quit: vi.fn(),
     quitWithoutWaiting: vi.fn(),
@@ -155,45 +156,56 @@ describe("createActionHandler", () => {
     expect(await act("start")).toBe(true);
     expect(await act("startEditable")).toBe(true);
     expect(await act("pickWindow")).toBe(true);
+    expect(await act("pickWindowEditable")).toBe(true);
     expect(startRecording.mock.calls).toEqual([["menu"], ["editable"]]);
-    expect(pickWindow).toHaveBeenCalledOnce();
+    expect(pickWindow.mock.calls).toEqual([["menu"], ["editable"]]);
     (deps.recorder as { state: { type: string } }).state = { type: "recording" };
     expect(await act("start")).toBe(true);
     expect(await act("startEditable")).toBe(true);
     expect(await act("pickWindow")).toBe(true);
     expect(startRecording).toHaveBeenCalledTimes(2);
-    expect(pickWindow).toHaveBeenCalledOnce();
+    expect(pickWindow).toHaveBeenCalledTimes(2);
   });
 
-  it("Record screen hands the source start a save that answers whether the display was saved (plan 103, D2)", async () => {
-    let save: (() => Promise<boolean>) | undefined;
+  it("a screen the menus list starts at once, saving nothing, editable when chosen under Start editable recording ▸ (issue #53)", async () => {
+    const recordDisplay = vi.fn();
     const setDisplay = vi.fn(async () => {});
-    const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
-    const { act } = harness({ recordDisplay: (next: () => Promise<boolean>) => { save = next; },
-      settings: { language: "en", display: { kind: "primary" }, setDisplay },
-      savePreference: writes } as unknown as Partial<ActionDeps>);
-    expect(await act({ recordDisplay: { kind: "display", id: "2", label: "BenQ" } })).toBe(true);
+    const { deps, act } = harness({ recordDisplay, settings: { language: "en", display: { kind: "primary" }, returnToDefaultScreen: true, setDisplay } } as unknown as Partial<ActionDeps>);
+    const benq = { kind: "display", id: "2", label: "BenQ" } as const;
+    expect(await act({ recordDisplay: benq })).toBe(true);
+    expect(await act({ recordDisplayEditable: benq })).toBe(true);
+    expect(recordDisplay.mock.calls).toEqual([[benq, "menu"], [benq, "editable"]]);
     expect(setDisplay).not.toHaveBeenCalled();
-    expect(await save!()).toBe(true);
-    expect(setDisplay).toHaveBeenCalledWith({ kind: "display", id: "2", label: "BenQ" });
-    // A save refused (a session began) or failed answers false, so nothing starts.
-    writes.mockImplementationOnce(async () => undefined);
-    expect(await save!()).toBe(false);
+    (deps.recorder as { state: { type: string } }).state = { type: "recording" };
+    expect(await act({ recordDisplay: benq })).toBe(true);
+    expect(recordDisplay).toHaveBeenCalledTimes(2);
   });
 
-  it("ends a chosen window as the source once a display is chosen, even the display already kept (issue #53)", async () => {
-    const forgetWindow = vi.fn(() => true);
+  it("saves a screen chosen in Settings as the default, ending any choice, while recordings go back to it (issue #53)", async () => {
+    const forgetChoice = vi.fn(() => true);
     const displayPreferenceChanged = vi.fn();
     const writes = vi.fn(async (_what: string, saving: PreferenceSave) => { await saving.write(); saving.applied?.(); });
-    const { act } = harness({ forgetWindow, displayPreferenceChanged, savePreference: writes,
-      settings: { language: "en", display: { kind: "primary" }, setDisplay: vi.fn(async () => {}) } } as unknown as Partial<ActionDeps>);
+    const { act } = harness({ forgetChoice, displayPreferenceChanged, savePreference: writes,
+      settings: { language: "en", display: { kind: "primary" }, returnToDefaultScreen: true, setDisplay: vi.fn(async () => {}) } } as unknown as Partial<ActionDeps>);
     await act({ setDisplay: { kind: "primary" } });
-    expect(forgetWindow).toHaveBeenCalledWith("a display was chosen");
+    expect(forgetChoice).toHaveBeenCalledWith("the default screen was chosen");
     expect(displayPreferenceChanged).toHaveBeenCalledOnce();
-    // A save that did not apply keeps the window.
+    // A save that did not apply keeps the choice.
     writes.mockImplementationOnce(async () => undefined);
     await act({ setDisplay: { kind: "primary" } });
-    expect(forgetWindow).toHaveBeenCalledOnce();
+    expect(forgetChoice).toHaveBeenCalledOnce();
+  });
+
+  it("with the setting off, chooses a screen for the next recording alone, saving nothing (issue #53)", async () => {
+    const chooseDisplay = vi.fn();
+    const setDisplay = vi.fn(async () => {});
+    const { deps, act } = harness({ chooseDisplay,
+      settings: { language: "en", display: { kind: "primary" }, returnToDefaultScreen: false, setDisplay } } as unknown as Partial<ActionDeps>);
+    const benq = { kind: "display", id: "2", label: "BenQ" } as const;
+    await act({ setDisplay: benq });
+    expect(chooseDisplay).toHaveBeenCalledWith(benq);
+    expect(setDisplay).not.toHaveBeenCalled();
+    expect(deps.savePreference).not.toHaveBeenCalled();
   });
 
   it("refuses every action but quit while a quit runs", async () => {
@@ -261,14 +273,14 @@ describe("createActionHandler", () => {
       { setDisplay: { kind: "primary" } }, { setUpdateChecks: false }, { setNotifications: false },
       { setTrayClick: "menu" }, { setFileNameTemplate: "{date}" }, { setLibraryLayout: "list" }, { setLibraryPreviewSound: true },
       { setAppearance: "dark" }, { setLanguage: "zh-TW" }, { setCountdown: 3 }, { setCountdownSound: true }, { setHideMenuBar: true }, { setHideDock: true }, { setHideDesktop: true },
-      { setStudioOnStart: true }, { setRaiseWindow: true },
+      { setStudioOnStart: true }, { setRaiseWindow: true }, { setReturnToDefaultScreen: false },
       { setQuality: { level: "standard", resolutionCap: "1080p", frameRate: 30 } },
       { setSystemAudio: false }, { setMicrophone: false }, { setMicrophoneDevice: null },
     ] as AppAction[];
     for (const action of actions) await act(action);
     expect(Object.fromEntries(saves.map(({ what, save }) => [what, save.locked === true]))).toEqual({
       display: true, "update checks": true, notifications: true, "tray click": false, "file name": true,
-      "library layout": false, "library preview sound": false, appearance: false, language: false, countdown: true, "countdown sound": true, "hide menu bar": true, "hide Dock": true, "hide desktop icons and widgets": true, "Recording Studio on start": true, "raise the recorded window": true, quality: true,
+      "library layout": false, "library preview sound": false, appearance: false, language: false, countdown: true, "countdown sound": true, "hide menu bar": true, "hide Dock": true, "hide desktop icons and widgets": true, "Recording Studio on start": true, "raise the recorded window": true, "go back to the default screen": true, quality: true,
       "system audio": true, microphone: true, "microphone device": true,
     });
   });

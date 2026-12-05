@@ -102,6 +102,12 @@ export interface Settings {
    * maintainer's choice after plan 103); off by default, so nothing asks for Accessibility until it is turned on.
    */
   raiseWindow: boolean;
+  /**
+   * After a saved recording of a source chosen for one recording, go back to the default screen (issue #53, the
+   * maintainer's decision of 2026-12-05); on by default. Off, nothing is chosen at launch or after a saved recording, and
+   * the next start offers the sources.
+   */
+  returnToDefaultScreen: boolean;
   /** Seconds before capture begins; 0 is Off (plan 040). */
   countdown: CountdownSeconds;
   /** A tick with each countdown digit (plan 046); kept while the countdown is Off. */
@@ -201,6 +207,8 @@ export function defaultSettings(outputDir: string): Settings {
     studioOnStart: false,
     // Off: only the window's app is activated, which needs no permission.
     raiseWindow: false,
+    // On: the shortcut and Start recording can always start, recording the default screen.
+    returnToDefaultScreen: true,
     countdown: DEFAULT_COUNTDOWN,
     countdownSound: DEFAULT_COUNTDOWN_SOUND,
     systemAudio: true,
@@ -306,6 +314,8 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const editableRecording = field("editableRecording", isBoolean, defaults.editableRecording, `editableRecording is not a boolean: using ${defaults.editableRecording ? "on" : "off"}`);
   const studioOnStart = field("studioOnStart", isBoolean, defaults.studioOnStart, `studioOnStart is not a boolean: using ${defaults.studioOnStart ? "on" : "off"}`);
   const raiseWindow = field("raiseWindow", isBoolean, defaults.raiseWindow, `raiseWindow is not a boolean: using ${defaults.raiseWindow ? "on" : "off"}`);
+  const returnToDefaultScreen = field("returnToDefaultScreen", isBoolean, defaults.returnToDefaultScreen,
+    `returnToDefaultScreen is not a boolean: using ${defaults.returnToDefaultScreen ? "on" : "off"}`);
   const countdown = field("countdown", isCountdownSeconds, DEFAULT_COUNTDOWN, `countdown is unsupported: using ${DEFAULT_COUNTDOWN} seconds`);
   const countdownSound = field("countdownSound", isBoolean, DEFAULT_COUNTDOWN_SOUND, `countdownSound is not a boolean: using ${DEFAULT_COUNTDOWN_SOUND ? "on" : "off"}`);
   const systemAudio = field("systemAudio", isBoolean, defaults.systemAudio, `systemAudio is not a boolean: using ${defaults.systemAudio ? "on" : "off"}`);
@@ -336,7 +346,7 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const libraryShown = field<string | null | undefined>("libraryShown", isShown, undefined, "libraryShown is invalid: showing every recording");
   // Absent in every file written before the guide: done, so only a new install, which has no file, sees it.
   const onboardingDone = field("onboardingDone", isBoolean, true, "onboardingDone is not a boolean: the guide stays closed");
-  return { settings: { appearance, source: copySource(source), otherAppsAudio, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
+  return { settings: { appearance, source: copySource(source), otherAppsAudio, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, returnToDefaultScreen, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
     updates: notifiedVersion === undefined ? updates : { ...updates, notifiedVersion }, notifications, countdown, countdownSound,
     systemAudio, microphone, ...(microphoneDevice === undefined ? {} : { microphoneDevice: { id: microphoneDevice.id, label: microphoneDevice.label } }),
     audioVolume: { system: audioVolume.system, microphone: audioVolume.microphone },
@@ -426,6 +436,12 @@ export class SettingsStore {
 
   setRaiseWindow(enabled: boolean): Promise<void> {
     return this.setSwitch("raiseWindow", enabled, "raise the recorded window");
+  }
+
+  get returnToDefaultScreen(): boolean { return this.settings.returnToDefaultScreen; }
+
+  setReturnToDefaultScreen(enabled: boolean): Promise<void> {
+    return this.setSwitch("returnToDefaultScreen", enabled, "go back to the default screen after a recording");
   }
 
   get outputDir(): string {

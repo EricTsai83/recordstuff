@@ -28,17 +28,15 @@ export interface ActionDeps {
   /** Shows or hides the recording's picture in the Recording Studio while it records (2026-10-21). */
   studioPicture?(shown: boolean): void;
   /**
-   * Starts recording the source settings keep (plan 103, step 4: source-start.ts), from idle only; `editable` makes that
-   * one recording editable though the setting is off (2026-10-25). A remembered window is found first, or picked.
+   * Starts recording the next recording's source (plan 103, step 4: source-start.ts), from idle only; `editable` makes
+   * that one recording editable though the setting is off (2026-10-25). A chosen window is found first, or picked; with
+   * nothing chosen the sources are offered.
    */
   startRecording(entry: "menu" | "editable"): void;
-  /** Record another window… (plan 103, D2): picking by click, then the recording of the window picked. */
-  pickWindow(): void;
-  /**
-   * Record screen ▸ (D2, source-start.ts `recordDisplay`): `save` makes the display the source and answers whether it
-   * did, and the recording starts only then, with no other start between.
-   */
-  recordDisplay(save: () => Promise<boolean>): void;
+  /** Record a window… (plan 103, D2): picking by click, then the recording of the window picked; `editable` makes it editable. */
+  pickWindow(entry: "menu" | "editable"): void;
+  /** A screen the menus list (source-start.ts `recordDisplay`): it becomes the source, which starts; `editable` makes it editable. */
+  recordDisplay(display: DisplayPreference, entry: "menu" | "editable"): void;
   /** The menu bar's first line while a window records (D10): its app brought forward. */
   showRecordedWindow(): void;
   /** A Live preview of the source settings keep (plan 103, step 4): a remembered window is found first. False when none can begin. */
@@ -51,7 +49,7 @@ export interface ActionDeps {
   log(line: string): void;
   /** Redraw the tray, the settings panel and the application menu after a context change. */
   refresh(): void;
-  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "otherAppsAudio" | "setOtherAppsAudio" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "setUpdates" | "notifications" | "setNotifications"
+  settings: Pick<SettingsStore, "language" | "display" | "setDisplay" | "otherAppsAudio" | "setOtherAppsAudio" | "systemUi" | "setHideMenuBar" | "setHideDock" | "setHideDesktop" | "editableRecording" | "setEditableRecording" | "studioOnStart" | "setStudioOnStart" | "raiseWindow" | "setRaiseWindow" | "returnToDefaultScreen" | "setReturnToDefaultScreen" | "setUpdates" | "notifications" | "setNotifications"
     | "trayClick" | "setTrayClick" | "fileNameTemplate" | "setFileNameTemplate" | "setLibraryLayout" | "setLibraryPreviewSound" | "setStudioPreview" | "setAppearance"
     | "studioPreview" | "setLanguage" | "countdown" | "setCountdown" | "countdownSound" | "setCountdownSound" | "quality" | "setQuality"
     | "systemAudio" | "setSystemAudio" | "microphone" | "setMicrophone" | "microphoneDevice" | "setMicrophoneDevice" | "camera" | "setCamera"
@@ -85,8 +83,10 @@ export interface ActionDeps {
   hideSettings(): void;
   /** The display preference changed: the last screen's failure no longer describes the next one. */
   displayPreferenceChanged(): void;
-  /** Ends the chosen window as the source (source-resolver.ts `forget`); true when one was chosen. */
-  forgetWindow(reason: string): boolean;
+  /** Ends the source chosen for one recording (source-resolver.ts `forget`); true when one was chosen. */
+  forgetChoice(reason: string): boolean;
+  /** Makes `display` the source of one recording (source-resolver.ts `chooseDisplay`). */
+  chooseDisplay(display: DisplayPreference): void;
   /** Applies the saved appearance to the native theme. */
   applyAppearance(): void;
   quit(): void;
@@ -137,24 +137,34 @@ export type ActionHandler = (action: AppAction) => Promise<boolean | void>;
 export function createActionHandler(deps: ActionDeps): ActionHandler {
   const { settings, recorder, library, tray, log } = deps;
 
-  /** Chooses a display as the source, ending a chosen window's (issue #53); `then` runs once it is saved. */
-  async function saveDisplay(display: DisplayPreference, then?: () => void): Promise<void> {
+  /**
+   * A screen chosen in Settings or the Studio (issue #53, 2026-12-05): the default screen, which ends any choice of one
+   * recording's source, while recordings go back to it; otherwise there is no default, so it is the next recording's
+   * source alone and nothing is saved.
+   */
+  async function saveDisplay(display: DisplayPreference): Promise<void> {
+    if (!settings.returnToDefaultScreen) {
+      if (!deps.settled()) { log("settings: screen not chosen: a recording is in progress"); return; }
+      deps.chooseDisplay(display);
+      deps.displayPreferenceChanged();
+      deps.refresh();
+      return;
+    }
     const before = JSON.stringify(settings.display);
     await deps.savePreference("display", {
       locked: true,
       write: () => settings.setDisplay(display),
       applied: () => {
-        const forgotten = deps.forgetWindow("a display was chosen");
+        const forgotten = deps.forgetChoice("the default screen was chosen");
         // What the last recording on another screen ran into is no longer what the next one will.
         if (forgotten || JSON.stringify(settings.display) !== before) deps.displayPreferenceChanged();
         log(`settings: display ${JSON.stringify(settings.display)}`);
-        then?.();
       },
       notifyFailure: () => tray.notifyDisplayWriteFailed(),
     });
   }
 
-  async function setPreference(action: Exclude<AppAction, string | { recordingFile: unknown } | { recordingResult: unknown } | { finishOnboarding: unknown } | { setOnboardingInput: unknown } | { recordDisplay: unknown }>): Promise<void> {
+  async function setPreference(action: Exclude<AppAction, string | { recordingFile: unknown } | { recordingResult: unknown } | { finishOnboarding: unknown } | { setOnboardingInput: unknown } | { recordDisplay: unknown } | { recordDisplayEditable: unknown }>): Promise<void> {
     if ("setDisplay" in action) {
       await saveDisplay(action.setDisplay);
     } else if ("setHideMenuBar" in action || "setHideDock" in action || "setHideDesktop" in action) {
@@ -197,6 +207,12 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         log("settings: Accessibility is not allowed yet: only the recorded window's app comes forward until it is");
       }
       deps.refresh();
+    } else if ("setReturnToDefaultScreen" in action) {
+      await deps.savePreference("go back to the default screen", {
+        locked: true,
+        write: () => settings.setReturnToDefaultScreen(action.setReturnToDefaultScreen),
+        applied: () => log(`settings: after a recording, go back to the default screen ${settings.returnToDefaultScreen ? "on" : "off"}`),
+      });
     } else if ("setSystemAudio" in action) {
       // Locked while recording, as the microphone (plan 101): the Studio's Don't record is the recording in progress's.
       await deps.savePreference("system audio", {
@@ -434,16 +450,12 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       if (action.finishOnboarding.then === "studio") deps.settingsWindow.showStudio();
       return true;
     }
-    if (typeof action !== "string" && "recordDisplay" in action) {
-      // Record screen ▸ (plan 103, D2): the display becomes the source, and the recording starts once that is saved;
-      // a save refused or failed starts nothing, so the menu never records a source other than the one chosen.
-      // The source start holds every other start off from before the save to the start (review passes 1 and 2).
-      if (recorder.state.type !== "idle") log(`tray: Record screen ignored in state ${recorder.state.type}`);
-      else deps.recordDisplay(async () => {
-        let saved = false;
-        await saveDisplay(action.recordDisplay, () => { saved = true; });
-        return saved;
-      });
+    if (typeof action !== "string" && ("recordDisplay" in action || "recordDisplayEditable" in action)) {
+      // A screen the menus list (issue #53, 2026-12-05): one recording's source, or the default screen itself, and it
+      // starts; nothing is saved first.
+      const [display, entry] = "recordDisplay" in action ? [action.recordDisplay, "menu" as const] : [action.recordDisplayEditable, "editable" as const];
+      if (recorder.state.type !== "idle") log(`tray: Record a screen ignored in state ${recorder.state.type}`);
+      else deps.recordDisplay(display, entry);
       return true;
     }
     if (typeof action !== "string") {
@@ -536,8 +548,9 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         else deps.startRecording(action === "start" ? "menu" : "editable");
         return true;
       case "pickWindow":
-        if (recorder.state.type !== "idle") log(`tray: Record another window ignored in state ${recorder.state.type}`);
-        else deps.pickWindow();
+      case "pickWindowEditable":
+        if (recorder.state.type !== "idle") log(`tray: Record a window ignored in state ${recorder.state.type}`);
+        else deps.pickWindow(action === "pickWindow" ? "menu" : "editable");
         return true;
       case "showRecordedWindow":
         deps.showRecordedWindow();

@@ -27,6 +27,8 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
   const failure = !inMenu && windows ? model.failureOf(windows.id) : undefined;
   return (
     <div className="source-picker" data-in-menu={inMenu || undefined}>
+      {/* What a choice here does (issue #53): the default screen, or the next recording alone. */}
+      {screen.source && <p id={`${id}-hint`} className="source-hint">{screen.source.hint}</p>}
       {screen.control === "arrangement" ? (<>
         {inMenu && <FollowPrimary group={screen} value={value} disabled={!screen.enabled} confirmedOnly />}
         <DisplayArrangement group={screen} value={value} disabled={!screen.enabled} describedBy={describedBy} inMenu={inMenu} />
@@ -36,8 +38,9 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
             const checked = value === choice.id;
             return (
               <button key={choice.id} type="button" role="radio" aria-checked={checked} id={`${id}-${choice.id}`}
+                aria-description={choice.description}
                 className="studio-picker-choice" disabled={!screen.enabled || !choice.enabled}
-                onClick={() => { if (!checked) void model.choose(screen.id, choice.id, `${id}-${choice.id}`); }}>
+                onClick={() => { if (!checked || choice.promote) void model.choose(screen.id, choice.id, `${id}-${choice.id}`); }}>
                 <span className="choice-radio" aria-hidden="true" />
                 <span>{choice.label}</span>
               </button>
@@ -45,6 +48,8 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
           })}
         </div>
       )}
+      {/* Over the windows, so it stays in view while they are browsed (the review's round 2). */}
+      {screen.source && <p id={`${id}-next`} className="source-next" role="status" aria-live="polite">{screen.source.next}</p>}
       {windows && (
         <div className="source-windows" role="group" aria-labelledby={`setting-${windows.id}-label`}>
           <h3 id={`setting-${windows.id}-label`} className="source-windows-label">{windows.label}</h3>
@@ -53,7 +58,6 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
           {failure && <p className="source-failure" role="alert">{failure.text}</p>}
         </div>
       )}
-      {screen.source && <p id={`${id}-next`} className="source-next" role="status">{screen.source.next}</p>}
     </div>
   );
 }
