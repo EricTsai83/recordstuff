@@ -91,7 +91,7 @@ html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform
   inset: 0;
   z-index: -1;
   clip-path: var(--chamfer);
-  transition: --wedge 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.15s ease;
+  transition: --wedge 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform-switch button):focus-visible {
   outline: 2px solid var(--cream) !important;
@@ -117,10 +117,11 @@ html[data-theme="ember"] :is(.btn-primary, .nav-cta)::before {
   border-color: var(--bevel);
   background: var(--cut-lit), var(--cut-shade), linear-gradient(104deg, var(--face) 0 calc(100% - var(--wedge)), var(--shade) 0) padding-box;
 }
-/* The wedge widens a little on hover; the label's end padding keeps it clear. */
+/* The wedge widens a little on hover (the face keeps its colour, so the white label keeps 4.5:1); the label's end padding
+   keeps it clear. */
 html[data-theme="ember"] .btn-primary { --c: 11px; padding-inline-end: calc(1.25rem + 14px); }
 html[data-theme="ember"] .btn-primary::before { --wedge: 22px; }
-html[data-theme="ember"] .btn-primary:hover::before { --wedge: 28px; filter: brightness(1.06); }
+html[data-theme="ember"] .btn-primary:hover::before { --wedge: 28px; }
 html[data-theme="ember"] .btn-primary.btn-lg { --c: 13px; min-height: 54px; padding-inline: 1.9rem calc(1.9rem + 18px); }
 html[data-theme="ember"] .btn-primary.btn-lg::before { --wedge: 30px; }
 html[data-theme="ember"] .btn-primary.btn-lg:hover::before { --wedge: 38px; }
@@ -134,7 +135,7 @@ html[data-theme="ember"] .btn-primary:active { transform: translateY(1px); }
 }
 html[data-theme="ember"] .nav-cta { --c: 7px; }
 html[data-theme="ember"] .nav-cta::before { --bw: 1px; --wedge: 12px; }
-html[data-theme="ember"] .nav-cta:hover::before { --wedge: 17px; filter: brightness(1.06); }
+html[data-theme="ember"] .nav-cta:hover::before { --wedge: 17px; }
 /* On /download the nav's Download is the page you are on: a neutral solid instead of the crimson action. */
 html[data-theme="ember"] .nav-cta[aria-current="page"] { --face: var(--card-face-lit); --shade: var(--card-face); color: var(--fg) !important; }
 html[data-theme="ember"] .nav-cta[aria-current="page"]::before { --bevel-top: var(--card-top); --bevel-left: var(--card-left); --bevel-right: var(--card-right); --bevel-bottom: var(--card-bottom); }

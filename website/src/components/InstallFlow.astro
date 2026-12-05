@@ -178,7 +178,6 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
         px = outAt;
         points.push({ t, px });
       }
-      if (px < length) { t += (length - px) / (PACE * UNDER_PLATE); points.push({ t, px: length }); }
       return { total: t, cues, stops: points.map((point) => ({ offset: point.t / t, frac: point.px / length })) };
     };
     const keyframes = (stops: Stop[], length: number): Keyframe[] =>
@@ -216,6 +215,8 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
       try {
         await settled();
         if (id !== run) return;
+        // Scrolled away while the section was still settling: open it from the start when it is back.
+        if (!visible) { played = false; return; }
         await wait(150);
         // The plates open in one sweep (their order, --i, staggers them), and the wire's timetable starts with them.
         flow.setAttribute("data-plates", "");

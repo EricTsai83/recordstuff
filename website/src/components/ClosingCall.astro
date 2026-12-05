@@ -75,7 +75,8 @@
       </g>
     </svg>
     <div class="peak-layer peak-layer--front">
-      <button class="peak-hit" type="button" data-peak-hit aria-label="Something is hiding behind the mountain: show it"></button>
+      <!-- Hidden until the script below can answer it, so without scripting it is neither a dead tab stop nor in the way. -->
+      <button class="peak-hit" type="button" data-peak-hit aria-label="Something is hiding behind the mountain: show it" hidden></button>
     </div>
   </div>
   <div class="closing-panel">
@@ -91,6 +92,7 @@
   const peakMark = peakScene?.querySelector<HTMLAnchorElement>("[data-peak-mark]");
   if (peakScene && peakHit && peakMark) {
     peakScene.dataset.peak = "hidden";
+    peakHit.hidden = false;
     peakMark.tabIndex = -1;
     peakMark.setAttribute("aria-hidden", "true");
     const headline = peakScene.querySelector<HTMLElement>(".closing-title")!;
@@ -118,7 +120,8 @@
       peakMark.removeAttribute("aria-hidden");
       peakHit.hidden = true;
       peakMark.focus({ preventScroll: true });
-      const done = (): void => { peakScene.dataset.peak = "up"; };
+      // Landed: the focused link is brought into view if a short window left it outside (below the sticky nav).
+      const done = (): void => { peakScene.dataset.peak = "up"; peakMark.scrollIntoView({ block: "nearest" }); };
       const rise = peakMark.getAnimations({ subtree: true });
       if (rise.length) Promise.all(rise.map((animation) => animation.finished)).then(done, done); else done();
     });
@@ -209,7 +212,9 @@
     letter-spacing: -0.045em;
     text-wrap: balance;
   }
-  .closing-title span { white-space: nowrap; }
+  /* Each phrase stays whole on one line while it fits, and wraps inside itself only when it is wider than the column
+     (a narrow phone at large text sizes). */
+  .closing-title span { display: inline-block; max-width: 100%; }
   .closing-title span + span { color: #f7c994; }
 
 
@@ -362,6 +367,7 @@
   .peak-label { position: absolute; left: 50%; top: calc(100% + 0.6rem / var(--grow)); transform: translateX(-50%); font-weight: 600; font-size: calc(1rem / var(--grow)); letter-spacing: -0.01em; white-space: nowrap; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
   .peak-mark:hover .peak-dot { transform: scale(1.18); filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.75)); }
   .peak-mark:active .peak-gem { transform: scale(0.94); }
+  .peak-mark { scroll-margin-top: calc(var(--nav-h) + 1rem); }
   .peak-mark:focus-visible { outline: none; }
   .peak-mark:focus-visible .peak-gem { outline: calc(2px / var(--grow)) solid #f8eed3; outline-offset: calc(4px / var(--grow)); }
   /* Hidden: at most its two upper facets show in the notch, never the ring; the notch opens upward, so the slopes cover
