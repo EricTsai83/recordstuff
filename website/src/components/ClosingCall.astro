@@ -5,6 +5,7 @@
  * When the block comes into view the sun rises a little behind the range (the maintainer's choice, 2026-12-04).
  * It links to /download rather than to a file, so the platform is chosen there.
  */
+import BrandMark from "./BrandMark.astro";
 ---
 
 <section class="closing container" aria-labelledby="closing-title" data-reveal data-dawn-scene>
@@ -62,7 +63,8 @@
   </div>
   <div class="closing-panel">
     <h2 id="closing-title" class="closing-title display"><span>Catch what’s</span> <span>worth sharing.</span></h2>
-    <a class="btn btn-primary btn-lg" href="/download">Download RecordStuff</a>
+    <!-- The download page picks macOS or Windows from the visitor's system, with Windows' warning, so one link serves both. -->
+    <a class="btn btn-primary btn-lg closing-cta" href="/download"><BrandMark size={20} /><span>Get RecordStuff</span></a>
   </div>
 </section>
 
