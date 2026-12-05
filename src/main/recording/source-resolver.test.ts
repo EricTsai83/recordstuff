@@ -263,6 +263,15 @@ describe("SourceResolver (issue #53: the default screen, and a source chosen for
     failed.resolver.recorder({ type: "state", from: "recording", to: "idle" });
     expect(failed.resolver.lost).toMatchObject({ kind: "window", title: "Spec" });
 
+    // The same when the failure leaves capture waiting for permission.
+    const refused = setup();
+    refused.resolver.choose(chrome(7, "Spec"));
+    refused.resolver.started();
+    refused.resolver.recorder({ type: "state", from: "starting", to: "recording", session: "s1" });
+    refused.watches[0]!.gone();
+    refused.resolver.recorder({ type: "state", from: "recording", to: "needsPermission" });
+    expect(refused.resolver.lost).toMatchObject({ kind: "window", title: "Spec" });
+
     // Stopped, then its save failed: not brought back, but told as lost.
     const unsaved = setup();
     unsaved.resolver.choose(chrome(7, "Spec"));

@@ -220,9 +220,9 @@ export class SourceResolver {
         if (event.to === "recording") this.capturing = true;
         // The recording stopped and its file is being written: the choice it recorded ends now.
         else if (event.to === "stopping" && event.from === "recording" && event.session) this.stopped(event.session);
-        // Back to idle without a stop (a countdown cancelled, a start or a recording that failed): the choice stays,
-        // unless its window closed meanwhile, which is told now.
-        else if (event.to === "idle" && event.from !== "stopping") {
+        // Back to rest without a stop (a countdown cancelled, a start or a recording that failed, or capture refused for
+        // want of permission): the choice stays, unless its window closed meanwhile, which is told now (council round 5).
+        else if ((event.to === "idle" || event.to === "needsPermission") && event.from !== "stopping") {
           this.capturing = false;
           if (this.selection()?.closed) this.lose("it closed during its recording");
         }

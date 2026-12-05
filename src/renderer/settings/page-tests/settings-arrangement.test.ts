@@ -36,7 +36,7 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   expect([radio("1").style.left, radio("1").style.top, radio("1").style.width]).toEqual(["0.000%", "0.000%", "36.000%"]);
   expect([radio("2").style.left, radio("2").style.top, radio("2").style.height]).toEqual(["36.000%", "43.750%", "56.250%"]);
   expect(radio("2").hasAttribute("data-primary")).toBe(true);
-  // Following the primary marks the screen that holds the menu bar without checking it, and that screen is the Tab stop.
+  // Following the primary marks and checks the screen that holds the menu bar, and that screen is the Tab stop.
   expect(radio("primary").getAttribute("aria-checked")).toBe("true");
   expect(radio("primary").labels[0]!.textContent).toBe("Follow the primary display");
   // Read as checked too, as it is drawn (council round 4): the next recording records it.
@@ -46,7 +46,8 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
 
   // Turning following off keeps today's primary screen, now chosen for itself; turning it on follows again.
   radio("primary").click();
-  await vi.waitFor(() => expect(radio("2").getAttribute("aria-checked")).toBe("true"));
+  // Screen 2 reads as checked while followed too, so wait for following to end (council round 5).
+  await vi.waitFor(() => expect(radio("primary").getAttribute("aria-checked")).toBe("false"));
   expect(choose).toHaveBeenLastCalledWith("screen", "2");
   expect(radio("primary").getAttribute("aria-checked")).toBe("false");
   expect(radio("2").hasAttribute("data-following")).toBe(false);
