@@ -4,12 +4,16 @@
  * at your own camp. Its props stand for the list beside it: a crate holding two MP4s (your files stay yours), the tent
  * (shelter: it keeps what it can), and a signpost with an A board and a 文 board (English and 繁體中文). It fills the empty
  * column beside "What you get" on a wide screen (the maintainer's request, 2026-12-05); a picture only, so hidden from
- * assistive technology.
+ * assistive technology. It floats inside a crystal ball, which stands for "keeps what it can" (the maintainer's idea,
+ * 2026-12-05) and is the same ball as that item's glyph.
  */
+import { crystal } from "./crystal";
 interface Props { class?: string }
 const { class: className } = Astro.props;
+const ball = crystal(170, 176, 160);
 ---
-<svg class={className} viewBox="0 0 340 300" aria-hidden="true">
+<svg class={className} viewBox="0 0 340 352" aria-hidden="true">
+  <Fragment set:html={ball.back} />
   <g transform="translate(232 84) rotate(-25)"><polygon points="-3,2 16,15 2,22" fill="#d8c9a4"/>
   <polygon points="-3,2 2,22 -15,16" fill="#e8dcbc"/>
   <polygon points="-3,2 -15,16 -22,0" fill="#ece0c2"/>
@@ -59,4 +63,7 @@ const { class: className } = Astro.props;
     <polygon points="2,-21 26,-21 32,-15 26,-9 2,-9" fill="#7c879d" /><polygon points="2,-21 26,-21 32,-15 2,-17" fill="#9aa4b8" />
     <text x="15" y="-11.4" text-anchor="middle" font-family="'PingFang TC', 'Noto Sans TC', sans-serif" font-size="9.5" font-weight="700" fill="#232833">文</text>
   </g>
+  <Fragment set:html={ball.front} />
+  <!-- the glass's glints, on the side the light comes from -->
+  <polygon points="52,112 80,70 90,77 64,120" fill="rgba(255,255,255,0.26)" /><polygon points="70,136 75,126 80,129 75,140" fill="rgba(255,255,255,0.2)" />
 </svg>
