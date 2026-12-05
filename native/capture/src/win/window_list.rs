@@ -24,12 +24,15 @@ use crate::core::window_list::{Candidate, Frame, ListedWindow, pick};
 /// The shell's own top-level windows: the desktop and the taskbars.
 const SHELL_CLASSES: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
-/// Whether window `id` still exists, minimized or not: the source a person chose is followed while it does (2026-12-03,
-/// the maintainer's decision). With `pid`, it must still belong to that process, as the window list named it
-/// (`window_pid`): Windows reuses a closed window's handle for a later window, possibly another app's (issue #53).
+/// Whether window `id` is still open, minimized or not: the source a person chose is followed while it is (2026-12-03,
+/// the maintainer's decision). Some apps only hide a window when it is closed and keep it to show again (2026-12-05,
+/// issue #53, as TextEdit orders one out on macOS): a hidden window is closed, while a minimized one stays visible to
+/// `IsWindowVisible` and one on another virtual desktop is only cloaked, so both stay open. With `pid`, it must still
+/// belong to that process, as the window list named it (`window_pid`): Windows reuses a closed window's handle for a
+/// later window, possibly another app's.
 pub fn exists(id: u64, pid: Option<i32>) -> bool {
     let hwnd = HWND(id as usize as *mut std::ffi::c_void);
-    unsafe { IsWindow(Some(hwnd)) }.as_bool() && pid.is_none_or(|pid| window_pid(hwnd) == Some(pid as u32))
+    unsafe { IsWindow(Some(hwnd)) }.as_bool() && unsafe { IsWindowVisible(hwnd) }.as_bool() && pid.is_none_or(|pid| window_pid(hwnd) == Some(pid as u32))
 }
 
 /// The process a window's content belongs to, as listings name it: its owner's, or for a UWP app's frame, which
