@@ -45,8 +45,8 @@ export interface SourceResolverDeps {
   primaryId?(): string | undefined;
   /** The engine's windows on screen (plan 103, step 3); asked only when `allowed`. */
   listWindows(): Promise<readonly WindowInfo[]>;
-  /** Follows window `id`: `gone` once it closed or its app quit, `ended` when its process ended otherwise. */
-  watch(id: number, gone: () => void, ended: (detail: string) => void): WindowWatch;
+  /** Follows window `id` of process `pid`: `gone` once it closed or its app quit, `ended` when its process ended otherwise. */
+  watch(id: number, pid: number, gone: () => void, ended: (detail: string) => void): WindowWatch;
   /** Whether windows may be listed: never while a session runs, as for the devices (device-lists.ts). */
   allowed(): boolean;
   /** The source changed on its own (the chosen source went, a recording ended the choice): every surface redraws. */
@@ -318,7 +318,7 @@ export class SourceResolver {
 
   /** Follows the selection's window; a watch whose process ends is started again once, then the window stays unfollowed. */
   private follow(selection: Selection): void {
-    const watch = this.deps.watch(selection.window.id, () => {
+    const watch = this.deps.watch(selection.window.id, selection.window.pid, () => {
       if (this.selection() !== selection) return;
       selection.following = undefined;
       // Recorded until it closed: the recording ends as it does, and its stop ends the choice.

@@ -386,7 +386,7 @@ export class NativeCaptureHost implements RecorderHost {
    * process ended otherwise (it is not followed any more). `check` asks now, answering false once it is gone and
    * undefined when the process cannot answer within `WINDOW_CHECK_MS`. `close` ends it, saying nothing.
    */
-  watchWindow(windowId: number, onGone: () => void, onExit: (detail: string) => void): { check(): Promise<boolean | undefined>; close(): void } {
+  watchWindow(windowId: number, pid: number, onGone: () => void, onExit: (detail: string) => void): { check(): Promise<boolean | undefined>; close(): void } {
     let monitor: MonitorProcess | undefined;
     let over = false;
     // Checks waiting, by request: a late answer to one that timed out answers nothing.
@@ -406,7 +406,8 @@ export class NativeCaptureHost implements RecorderHost {
       answer(undefined);
       onExit(detail);
     }, "window watch");
-    monitor.post({ type: "watchWindow", windowId });
+    // The window's process too, so a later window given the same id is not taken for it (issue #53).
+    monitor.post({ type: "watchWindow", windowId, pid });
     return {
       check: () => over ? Promise.resolve(undefined) : new Promise((resolve) => {
         const request = ++requests;

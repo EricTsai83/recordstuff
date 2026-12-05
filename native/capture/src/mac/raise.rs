@@ -123,7 +123,7 @@ fn owner(window: u32) -> Option<i32> {
 }
 
 /// The process that owns the window while the window server keeps it, on screen or not.
-fn kept_owner(window: u32) -> Option<i32> {
+pub(crate) fn kept_owner(window: u32) -> Option<i32> {
     // An array of window numbers as the values themselves, which no callbacks retain (as window_watch.rs asks).
     let values = [window as usize as *const c_void];
     let ids = NonNull::new(unsafe { CFArrayCreate(std::ptr::null(), values.as_ptr(), 1, std::ptr::null()) } as *mut CFArray)?;
@@ -167,6 +167,17 @@ mod live_tests {
         println!("raised {} {:?}: {:?}", front.app_name, front.title, super::raise(front.id));
     }
 
+    /// A window on screen counts as open in its own process and not in another (issue #53: a window id given to a later
+    /// window is not the chosen one): `cargo test --lib -- --ignored --nocapture mac::raise::live_tests::checks_the_owner`.
+    #[test]
+    #[ignore = "needs a desktop session"]
+    fn checks_the_owner() {
+        let front = super::super::window_list::list().into_iter().next().expect("a window on screen");
+        assert!(super::super::window_list::exists(front.id, Some(front.pid)));
+        assert!(!super::super::window_list::exists(front.id, Some(front.pid + 1)));
+        println!("{} {:?}: open in {}, not in {}", front.app_name, front.title, front.pid, front.pid + 1);
+    }
+
     /// Whether window `RECORDSTUFF_WINDOW` (a number) is among its app's Accessibility windows, and whether
     /// `window_list::exists` counts it open: `RECORDSTUFF_WINDOW=<id> cargo test --lib -- --ignored --nocapture
     /// mac::raise::live_tests::tells_a_closed_window`, for a window closed, minimized or on another Space by hand.
@@ -179,7 +190,7 @@ mod live_tests {
             super::super::window_watch::window_exists(id),
             super::super::window_watch::window_on_screen(id),
             super::among_app_windows(id),
-            super::super::window_list::exists(u64::from(id))
+            super::super::window_list::exists(u64::from(id), None)
         );
     }
 }

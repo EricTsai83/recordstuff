@@ -780,7 +780,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     display: () => settings.display, returnsToDefault: () => settings.returnToDefaultScreen,
     connected: (display) => displayResolution(displays(), display).ok, listWindows, allowed: pickingAllowed,
     primaryId: () => displays().find((display) => display.primary)?.id,
-    watch: (id, gone, ended) => host.watchWindow(id, gone, ended),
+    watch: (id, pid, gone, ended) => host.watchWindow(id, pid, gone, ended),
     changed: () => refreshUi(), log,
   });
   const picker = new WindowPicker({
