@@ -4,7 +4,14 @@
  * is lit from the upper left like the scene's moon: its rim is four mitred facets (lit top and left, shaded right and
  * bottom), each cut corner takes the facet beside it, and its face is a lit and a base facet. The Download buttons are
  * crimson solids with a darker wedge closing the far end; the walkthrough is a laptop seen square on (EmberHero).
+ *
+ * Sections: tokens · shapes · controls (Download buttons, pause button, platform choices) · surfaces · the walkthrough
+ * · the cut demonstration · the installation diagram's plates.
  */
+
+/* ── Tokens ──────────────────────────────────────────────────────────── */
+
+/* The wedge's width animates on hover, so it is a registered length. */
 @property --wedge {
   syntax: "<length>";
   inherits: false;
@@ -14,28 +21,25 @@
 :root {
   /* The app's dark theme (src/renderer/ui.css). */
   --primary: oklch(0.5858 0.222 17.5846);
-  --primary-lit: oklch(0.635 0.215 18);
   --primary-ledge: oklch(0.43 0.17 17);
   --primary-fg: #fff;
-  --card: oklch(0.2161 0 0);
   --card-lit: oklch(0.25 0 0);
   --border: oklch(0.255 0 0);
   --border-strong: oklch(0.34 0 0);
-  /* The moon's cream: focus, the chosen platform, illustration light. */
+  /* The moon's cream: focus and the chosen platform. */
   --cream: #f8eed3;
   --accent-ring: var(--cream);
   --accent-dim: oklch(0.5858 0.222 17.5846 / 0.28);
   --bg: oklch(0.155 0.006 265);
-  --c: 14px;
-  --edge: var(--border-strong);
-  /* A card as a solid, lit from the upper left like the demo's moon and the laptop's lid: its rim is four mitred
-     facets (lightest on top, then left, right, bottom), its face a lit and a base facet. */
+  /* The neutral solid's palette: the rim's four facets (lightest on top, then left, right, bottom) and the face's two. */
   --card-top: #3d4250;
   --card-left: #343844;
   --card-right: #25282f;
   --card-bottom: #191b20;
   --card-face-lit: #27292f;
   --card-face: #212227;
+  /* What a solid is drawn with; an element overrides these to recolour it, --c to resize its cuts, --bw its rim. */
+  --c: 14px;
   --bevel-top: var(--card-top);
   --bevel-left: var(--card-left);
   --bevel-right: var(--card-right);
@@ -45,32 +49,32 @@
 }
 
 html[data-theme="ember"] body { background: var(--bg); }
-/* The shapes are declared on every element, not once on :root: a var() inside a custom property resolves where it is
-   declared, so a :root --chamfer would keep the root's cut size and edge colour everywhere. */
-html[data-theme="ember"] *,
-html[data-theme="ember"] *::before,
-html[data-theme="ember"] *::after {
-  --chamfer: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
-  --cut-tl: linear-gradient(135deg, transparent calc(50% - 0.75px), var(--edge) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)) top left / var(--c) var(--c) no-repeat border-box;
-  --cut-br: linear-gradient(135deg, transparent calc(50% - 0.75px), var(--edge) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)) bottom right / var(--c) var(--c) no-repeat border-box;
-  --cuts: var(--cut-tl), var(--cut-br);
-  /* The solid's two cut corners take the rim's facets there, as thick as its straight edges: the top-left cut faces
-     the light, the bottom-right away. */
-  --bw: 2px;
-  --cut-lit: linear-gradient(135deg, var(--bevel-top) 0 calc(50% + var(--bw)), transparent 0) top left / var(--c) var(--c) no-repeat border-box;
-  --cut-shade: linear-gradient(135deg, transparent calc(50% - var(--bw)), var(--bevel-bottom) 0) bottom right / var(--c) var(--c) no-repeat border-box;
-  --solid: var(--cut-lit), var(--cut-shade), linear-gradient(158deg, var(--face-lit) 0 42%, var(--face-base) 42%) padding-box;
-  --bevel: var(--bevel-top) var(--bevel-right) var(--bevel-bottom) var(--bevel-left);
-}
-
 html[data-theme="ember"] ::selection { background: var(--accent-dim); }
 html[data-theme="ember"] :focus-visible { outline-color: var(--cream); }
 
-/*
- * Actions and controls: the element stays a plain rectangle (its hit area, its focus ring and any ::after touch target
- * are untouched); the cut solid is drawn on ::before behind the label. The pause button and the platform choices:
- * one flat face, a shaded wedge closing the far end, a ledge along the bottom (the Download buttons follow below).
- */
+/* ── Shapes ──────────────────────────────────────────────────────────── */
+
+/* Declared on every element, not once on :root: a var() inside a custom property resolves where it is declared, so a
+   :root --chamfer would keep the root's cut size and colours everywhere. */
+html[data-theme="ember"] *,
+html[data-theme="ember"] *::before,
+html[data-theme="ember"] *::after {
+  /* The outline with its top-left and bottom-right corners cut. */
+  --chamfer: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+  /* The rim: its border colours, and its two cut corners, as thick as its straight edges (the top-left cut faces the
+     light, the bottom-right away). */
+  --bw: 2px;
+  --bevel: var(--bevel-top) var(--bevel-right) var(--bevel-bottom) var(--bevel-left);
+  --cut-lit: linear-gradient(135deg, var(--bevel-top) 0 calc(50% + var(--bw)), transparent 0) top left / var(--c) var(--c) no-repeat border-box;
+  --cut-shade: linear-gradient(135deg, transparent calc(50% - var(--bw)), var(--bevel-bottom) 0) bottom right / var(--c) var(--c) no-repeat border-box;
+  /* A whole solid's background: the cut corners over the face's lit and base facets. */
+  --solid: var(--cut-lit), var(--cut-shade), linear-gradient(158deg, var(--face-lit) 0 42%, var(--face-base) 42%) padding-box;
+}
+
+/* ── Controls ────────────────────────────────────────────────────────────
+   The element stays a plain rectangle, so its hit area, its focus ring and any ::after touch target are untouched; the
+   cut solid is drawn on ::before, behind the label. Each sets --face, --shade (the wedge closing its far end) and
+   --wedge (that wedge's width). */
 html[data-theme="ember"] :is(.btn-primary, .nav-cta, .platform-switch button) { position: relative; }
 html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform-switch button) {
   isolation: isolate;
@@ -87,55 +91,40 @@ html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform
   inset: 0;
   z-index: -1;
   clip-path: var(--chamfer);
-  background: linear-gradient(104deg, var(--face) 0 calc(100% - var(--wedge)), var(--shade) 0);
-  box-shadow: inset 0 1px 0 var(--rim, transparent), inset 0 calc(-1 * var(--ledge-w, 2px)) 0 var(--ledge);
   transition: --wedge 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.15s ease;
 }
-html[data-theme="ember"] :is(.btn-primary, .nav-cta) {
-  --face: var(--primary);
-  --shade: color-mix(in oklch, var(--primary) 45%, var(--primary-ledge));
-  --ledge: var(--primary-ledge);
-  --rim: color-mix(in oklch, var(--primary) 82%, white);
-  color: var(--primary-fg);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  transition: transform 0.15s ease;
-}
-/*
- * The Download buttons are built like the cards (the maintainer's request, 2026-12-05): a crimson face in a bevelled
- * rim, its top and left edges lit, its right and bottom in shade, the cut corners following them, and the darker
- * wedge at the far end kept.
- */
-/* (Element-qualified so this outranks the shared ::before rule above, whose :is() counts as an element and a class.) */
-html[data-theme="ember"] :is(a.btn-primary, button.btn-primary, a.nav-cta)::before {
-  --bevel-top: oklch(0.72 0.17 18);
-  --bevel-left: oklch(0.665 0.19 18);
-  --bevel-right: oklch(0.48 0.18 17);
-  --bevel-bottom: oklch(0.4 0.155 17);
-  border-style: solid;
-  border-width: var(--bw);
-  border-color: var(--bevel);
-  background: var(--cut-lit), var(--cut-shade), linear-gradient(104deg, var(--face) 0 calc(100% - var(--wedge)), var(--shade) 0) padding-box;
-  box-shadow: none;
-  transition: --wedge 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.15s ease;
-}
-/* A darker wedge closes the far end, widening a little on hover; the label keeps clear of it. */
-html[data-theme="ember"] .btn-primary { --c: 11px; padding-inline-end: calc(1.25rem + 14px); }
-html[data-theme="ember"] .btn-primary::before { --wedge: 22px; }
-html[data-theme="ember"] .btn-primary.btn-lg { --c: 13px; min-height: 54px; padding-inline: 1.9rem calc(1.9rem + 18px); }
-html[data-theme="ember"] .btn-primary.btn-lg::before { --wedge: 30px; }
-html[data-theme="ember"] .btn-primary:hover::before { --wedge: 28px; filter: brightness(1.06); }
-html[data-theme="ember"] .btn-primary.btn-lg:hover::before { --wedge: 38px; }
-html[data-theme="ember"] .nav-cta::before { --wedge: 12px; }
-html[data-theme="ember"] .nav-cta:hover::before { --wedge: 17px; filter: brightness(1.06); }
-html[data-theme="ember"] .btn-primary:active { transform: translateY(1px); }
-html[data-theme="ember"] .nav-cta { --c: 7px; }
-html[data-theme="ember"] .nav-cta::before { --bw: 1px; }
 html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform-switch button):focus-visible {
   outline: 2px solid var(--cream) !important;
   outline-offset: 3px !important;
   border-radius: 0 !important;
 }
+
+/* The Download buttons: a crimson face in a bevelled rim like the cards' (the maintainer's request, 2026-12-05). */
+html[data-theme="ember"] :is(.btn-primary, .nav-cta) {
+  --face: var(--primary);
+  --shade: color-mix(in oklch, var(--primary) 45%, var(--primary-ledge));
+  color: var(--primary-fg);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: transform 0.15s ease;
+}
+html[data-theme="ember"] :is(.btn-primary, .nav-cta)::before {
+  --bevel-top: oklch(0.72 0.17 18);
+  --bevel-left: oklch(0.665 0.19 18);
+  --bevel-right: oklch(0.48 0.18 17);
+  --bevel-bottom: oklch(0.4 0.155 17);
+  border: var(--bw) solid;
+  border-color: var(--bevel);
+  background: var(--cut-lit), var(--cut-shade), linear-gradient(104deg, var(--face) 0 calc(100% - var(--wedge)), var(--shade) 0) padding-box;
+}
+/* The wedge widens a little on hover; the label's end padding keeps it clear. */
+html[data-theme="ember"] .btn-primary { --c: 11px; padding-inline-end: calc(1.25rem + 14px); }
+html[data-theme="ember"] .btn-primary::before { --wedge: 22px; }
+html[data-theme="ember"] .btn-primary:hover::before { --wedge: 28px; filter: brightness(1.06); }
+html[data-theme="ember"] .btn-primary.btn-lg { --c: 13px; min-height: 54px; padding-inline: 1.9rem calc(1.9rem + 18px); }
+html[data-theme="ember"] .btn-primary.btn-lg::before { --wedge: 30px; }
+html[data-theme="ember"] .btn-primary.btn-lg:hover::before { --wedge: 38px; }
+html[data-theme="ember"] .btn-primary:active { transform: translateY(1px); }
 @media (prefers-reduced-motion: reduce) { html[data-theme="ember"] .btn-primary:active { transform: none; } }
 /* Phones: the hero's own, narrower padding. */
 @media (max-width: 640px) {
@@ -143,15 +132,21 @@ html[data-theme="ember"] :is(.btn-primary, .nav-cta, .workflow-toggle, .platform
   html[data-theme="ember"] .hero-actions .btn-primary.btn-lg::before { --wedge: 20px; }
   html[data-theme="ember"] .hero-actions .btn-primary.btn-lg:hover::before { --wedge: 24px; }
 }
+html[data-theme="ember"] .nav-cta { --c: 7px; }
+html[data-theme="ember"] .nav-cta::before { --bw: 1px; --wedge: 12px; }
+html[data-theme="ember"] .nav-cta:hover::before { --wedge: 17px; filter: brightness(1.06); }
 /* On /download the nav's Download is the page you are on: a neutral solid instead of the crimson action. */
 html[data-theme="ember"] .nav-cta[aria-current="page"] { --face: var(--card-face-lit); --shade: var(--card-face); color: var(--fg) !important; }
 html[data-theme="ember"] .nav-cta[aria-current="page"]::before { --bevel-top: var(--card-top); --bevel-left: var(--card-left); --bevel-right: var(--card-right); --bevel-bottom: var(--card-bottom); }
 
-/* The walkthrough's pause button: a small neutral solid. */
+/* The pause button and the platform choices: a flat face and its wedge, a ledge along the bottom (--ledge). */
+html[data-theme="ember"] :is(.workflow-toggle, .platform-switch button)::before {
+  background: linear-gradient(104deg, var(--face) 0 calc(100% - var(--wedge)), var(--shade) 0);
+  box-shadow: inset 0 -2px 0 var(--ledge);
+}
 html[data-theme="ember"] .workflow-toggle { --c: 7px; --face: rgba(56, 56, 58, 0.94); --shade: rgba(40, 40, 42, 0.94); --ledge: rgba(20, 20, 22, 0.94); }
 html[data-theme="ember"] .workflow-toggle::before { --wedge: 12px; }
-
-/* The platform switch's choices: the chosen one a raised neutral with a cream underline. */
+/* Only the chosen platform shows its solid: a raised neutral with a cream underline. */
 html[data-theme="ember"] .platform-switch button { --c: 5px; --face: transparent; --shade: transparent; --ledge: transparent; }
 html[data-theme="ember"] .platform-switch button[aria-pressed="true"] {
   --face: color-mix(in srgb, var(--card-lit) 80%, var(--border-strong));
@@ -161,45 +156,47 @@ html[data-theme="ember"] .platform-switch button[aria-pressed="true"] {
 }
 html[data-theme="ember"] .platform-switch button[aria-pressed="true"]::before { --wedge: 16px; }
 
-/* Cards and quiet surfaces: cut solids with a bevelled rim (--solid, --bevel); small ones take a 1px rim. */
-html[data-theme="ember"] :is(.cut-file, .cut-pill, .copy, .platform-switch, .how-toast) {
-  border-radius: 0 !important;
-  border-style: solid;
-  border-width: var(--bw);
+/* ── Surfaces ────────────────────────────────────────────────────────────
+   Cards, chips and keycaps are neutral solids. The switch and Copy hold focusable controls, so their solid is drawn on
+   ::before and no focus ring is clipped; so is each installation plate, which animates on its own (below). */
+html[data-theme="ember"] :is(.cut-file, .cut-pill, .how-toast, kbd, .prose code),
+html[data-theme="ember"] .copy::before,
+html[data-theme="ember"] .platform-switch::before,
+html[data-theme="ember"] .install-flow .glyph::before {
+  border: var(--bw) solid;
   border-color: var(--bevel);
+  border-radius: 0 !important;
   clip-path: var(--chamfer);
   background: var(--solid);
   box-shadow: none;
 }
+html[data-theme="ember"] :is(.cut-pill, .copy, .platform-switch) { --c: 7px; --bw: 1px; }
+html[data-theme="ember"] :is(kbd, .prose code) { --c: 4px; --bw: 1px; }
 /* The new copy catches a little more light than the original. */
 html[data-theme="ember"] .cut-new { --bevel-top: color-mix(in oklch, var(--card-top) 82%, white); --bevel-left: color-mix(in oklch, var(--card-left) 85%, white); }
-html[data-theme="ember"] :is(.cut-pill, .copy, .platform-switch) { --c: 7px; --bw: 1px; }
-/* The switch and Copy hold focusable controls: their surface moves to ::before so no focus ring is clipped. */
+/* The element keeps a transparent rim of the same width, so its size is the solid's. */
 html[data-theme="ember"] :is(.copy, .platform-switch) {
   position: relative;
   isolation: isolate;
-  clip-path: none;
-  border-color: transparent !important;
+  border: var(--bw) solid transparent !important;
+  border-radius: 0 !important;
   background: none !important;
+  box-shadow: none;
 }
-html[data-theme="ember"] :is(.copy, .platform-switch)::before {
+html[data-theme="ember"] .copy::before,
+html[data-theme="ember"] .platform-switch::before {
   content: "";
   position: absolute;
   inset: -1px;
   z-index: -1;
-  border-style: solid;
-  border-width: var(--bw);
-  border-color: var(--bevel);
-  clip-path: var(--chamfer);
-  background: var(--solid);
   pointer-events: none;
 }
 html[data-theme="ember"] .copy:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; border-radius: 0; }
 html[data-theme="ember"] .platform-switch { padding: 4px; }
-/*
- * The walkthrough is a laptop seen square on (EmberHero draws the lid and the deck): the screen sits in the lid's
- * bezel, its two lower corners cut like the lid's, the top ones square. The shadow falls from the whole laptop.
- */
+
+/* ── The walkthrough ─────────────────────────────────────────────────────
+   A laptop seen square on (EmberHero draws the lid and the deck): the screen sits in the lid's bezel, its two lower
+   corners cut like the lid's, the top ones square. The shadow falls from the whole laptop. */
 html[data-theme="ember"] .workflow { filter: drop-shadow(0 30px 40px rgba(0, 0, 0, 0.55)); }
 /* The top of the walkthrough's sky lifts a step off black, so its menu bar separates from the sky. */
 html[data-theme="ember"] #record-demo linearGradient[id$="-sky"] stop:first-child { stop-color: #10131c; }
@@ -211,7 +208,7 @@ html[data-theme="ember"] .scene-frame {
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)));
 }
 
-/* The cut demonstration: a square-cornered timeline and selection, cut thumbnails. */
+/* ── The cut demonstration: a square-cornered timeline and selection, cut thumbnails ── */
 /* (Pseudo-elements cannot sit inside :is(), so they are listed separately.) */
 html[data-theme="ember"] :is(.cut-frame, .cut-shade, .cut-sel, .cut-sel-edge),
 html[data-theme="ember"] .cut-frame::after,
@@ -219,37 +216,13 @@ html[data-theme="ember"] .cut-sel::before,
 html[data-theme="ember"] .cut-sel-edge::after { border-radius: 0 !important; }
 html[data-theme="ember"] .cut-thumb { --c: 4px; border-radius: 0 !important; clip-path: var(--chamfer); }
 
-/* Keycaps and code chips. */
-html[data-theme="ember"] :is(kbd, .prose code) {
-  --c: 4px;
-  --bw: 1px;
-  border-radius: 0;
-  border-style: solid;
-  border-width: var(--bw);
-  border-color: var(--bevel);
-  clip-path: var(--chamfer);
-  background: var(--solid);
-}
-
-/*
- * The installation diagram's line icons sit on the same cut plates as the cards, so the wire runs plate to plate.
- * The plate is its own layer (::before) behind the icon, so while the diagram is armed it can stay hidden until the
- * play starts: then all five unfold in one sweep, left to right (InstallFlow sets data-plates and
- * each step's --i), each from its top-left corner, the light's side; the wire then draws between them.
- * The still diagram (reduced motion, narrow screens, no scripting) shows its plates as they are.
- */
+/* ── The installation diagram's plates ───────────────────────────────────
+   Each line icon sits on a plate (the surface above, on the glyph's ::before), so the wire runs plate to plate. While
+   the diagram is armed the plates stay hidden until the play starts; then all five unfold in one sweep, left to right
+   (InstallFlow sets data-plates and each step's --i), each from its top-left corner, the light's side, and the wire
+   draws between them. The still diagram (reduced motion, narrow screens, no scripting) shows its plates as they are. */
 html[data-theme="ember"] .install-flow .glyph { --c: 10px; isolation: isolate; }
-html[data-theme="ember"] .install-flow .glyph::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-style: solid;
-  border-width: var(--bw);
-  border-color: var(--bevel);
-  clip-path: var(--chamfer);
-  background: var(--solid);
-}
+html[data-theme="ember"] .install-flow .glyph::before { content: ""; position: absolute; inset: 0; z-index: -1; }
 html[data-theme="ember"] .install-flow[data-armed] .glyph::before { opacity: 0; will-change: opacity, clip-path; }
 html[data-theme="ember"] .install-flow[data-plates] .glyph::before {
   opacity: 1;
@@ -263,4 +236,3 @@ html[data-theme="ember"] .install-flow[data-plates] .glyph::before {
   }
   30% { opacity: 1; }
 }
-

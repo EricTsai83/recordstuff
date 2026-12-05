@@ -91,23 +91,23 @@
   const peakMark = peakScene?.querySelector<HTMLAnchorElement>("[data-peak-mark]");
   if (peakScene && peakHit && peakMark) {
     peakScene.dataset.peak = "hidden";
-    document.documentElement.dataset.peakJs = "";
     peakMark.tabIndex = -1;
     peakMark.setAttribute("aria-hidden", "true");
-    const headline = peakScene.querySelector<HTMLElement>(".closing-title");
-    const layer = peakMark.parentElement!;
+    const headline = peakScene.querySelector<HTMLElement>(".closing-title")!;
+    const gem = peakMark.querySelector<SVGElement>(".peak-gem")!;
+    /** Sets --to-x and --to-y, the move from the notch to where the grown gem's centre lands: the headline's middle
+        across, its top a gap under the headline. Layout values only (computed left, top and width), so transforms never skew it. */
     const land = (): void => {
-      if (!headline) return;
-      const grow = Number(getComputedStyle(peakMark).getPropertyValue("--grow")) || 1;
-      const gem = peakMark.querySelector("svg")!.getBoundingClientRect().width / (peakScene.dataset.peak === "hidden" ? 1 : grow);
-      const box = layer.getBoundingClientRect();
-      const notchX = box.left + 0.5417 * box.width;
-      const notchY = box.top + 0.5636 * box.height;
+      const layer = peakMark.offsetParent!.getBoundingClientRect();
+      const mark = getComputedStyle(peakMark);
+      const notchX = layer.left + parseFloat(mark.left);
+      const notchY = layer.top + parseFloat(mark.top);
+      const size = parseFloat(getComputedStyle(gem).width);
+      const grow = parseFloat(mark.getPropertyValue("--grow"));
       const title = headline.getBoundingClientRect();
       const gap = Math.max(52, title.height * 0.75);
-      // The gem's centre: the page's middle across, its top a gap under the headline.
       peakMark.style.setProperty("--to-x", `${(title.left + title.width / 2 - notchX).toFixed(1)}px`);
-      peakMark.style.setProperty("--to-y", `${(title.bottom + gap + (gem * grow) / 2 - (notchY + gem / 2)).toFixed(1)}px`);
+      peakMark.style.setProperty("--to-y", `${(title.bottom + gap + (size * grow) / 2 - (notchY + size / 2)).toFixed(1)}px`);
     };
     addEventListener("resize", () => { if (peakScene.dataset.peak !== "hidden") land(); });
     peakHit.addEventListener("click", () => {
@@ -332,7 +332,7 @@
   /* ── The mark behind the peak ─────────────────────────────────────────
      Both layers share the range's box, so the notch (780, 124 of its 1440 × 220) sits at the same place in each: the
      mark's layer lies behind the range, the press target's in front of it. */
-  .peak-layer { position: absolute; left: 0; right: 0; bottom: 0; height: var(--range-h); pointer-events: none; }
+  .peak-layer { --notch-x: 54.17%; --notch-y: 56.36%; position: absolute; left: 0; right: 0; bottom: 0; height: var(--range-h); pointer-events: none; }
   .range { z-index: 1; }
   .peak-layer--front { z-index: 2; }
   .peak-mark {
@@ -341,8 +341,8 @@
        upper facets show and the ring's white just stays covered (the ring's top is 0.23 of the gem below its tip). */
     --rest: calc(var(--gem) * (0.25 - 0.46 * var(--sun, 1)));
     position: absolute;
-    left: 54.17%;
-    top: 56.36%;
+    left: var(--notch-x);
+    top: var(--notch-y);
     display: block;
     color: var(--fg);
     pointer-events: auto;
@@ -354,7 +354,8 @@
     transform-origin: 50% 50%;
     transform: translate(calc(-50% + var(--to-x)), var(--to-y)) scale(var(--grow));
   }
-  :global(html:not([data-peak-js])) .peak-mark { --grow: 1; }
+  /* Without scripting (no data-peak) nothing measures the landing, so it stays above the notch at its own size. */
+  .closing:not([data-peak]) .peak-mark { --grow: 1; }
   .peak-gem { display: block; width: var(--gem); height: var(--gem); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.5)); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
   .peak-dot { transform-box: fill-box; transform-origin: center; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), filter 220ms ease; }
   /* The label under the gem, centred; its size undoes the gem's growth, so it reads at the body's size. */
@@ -389,8 +390,8 @@
   /* The press target: the notch and the slopes beside it (700-860 across, 84-150 down), at least a finger's size. */
   .peak-hit {
     position: absolute;
-    left: 54.17%;
-    top: 56.36%;
+    left: var(--notch-x);
+    top: var(--notch-y);
     width: max(11.1%, 56px);
     height: max(30%, 48px);
     transform: translate(-50%, -60%);

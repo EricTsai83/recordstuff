@@ -2,6 +2,7 @@
  * The hero's recording walkthrough: its CSS animations share one clock that runs while 40% of the frame is on screen,
  * the page is visible and the visitor has not paused it. At the end the last frame rests, then the story starts again.
  */
+
 /*
  * The toggle's icon is one path that morphs between play and pause (after the play button at ui.ericts.com, with sharp
  * corners to match the site's facets): the triangle is two four-corner halves, the pause two bars, so the morph is a

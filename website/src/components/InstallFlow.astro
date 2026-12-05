@@ -51,10 +51,10 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
   // so without scripting, with reduced motion or on a narrow screen (where the diagram stacks into a column),
   // the still diagram shows.
   const still = matchMedia("(prefers-reduced-motion: reduce), (max-width: 900px)");
-  /** The plates open one after another, this far apart (each takes 340 ms; the theme draws them). */
-  const PLATE_STAGGER_MS = 70;
-  /** The wire sets off from Download's edge once the plates are mostly open; Download's icon comes in just before. */
+  /** The wire sets off from Download's edge once the plates are mostly open (the theme opens them, 70 ms apart, 340 ms
+      each); Download's icon and caption come in a little before. */
   const START_MS = 420;
+  const DOWNLOAD_LEAD_MS = 120;
   /** The wire's pace where it shows between plates, in px per millisecond. */
   const PACE = 0.45;
   /** Under a plate the wire is hidden, so it passes there this many times faster. */
@@ -63,12 +63,11 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
   const ICON_FADE_MS = 200;
   /** Radius of the wire's corners round the permissions, in px. */
   const CORNER = 10;
-  const STAGE_ATTRS = ["data-power", "data-act"];
 
   /** A point where a stage starts (the drawing reaches its box) or the drawing leaves it, as px along the wire. */
   type Mark = { stage: number; edge: "in" | "out"; at: number };
   /** The wire's progress at a moment of the play: `frac` of its length drawn at `offset` of the play's time. */
-  type Stop = { offset: number; frac: number; ease?: string };
+  type Stop = { offset: number; frac: number };
 
   for (const flow of document.querySelectorAll<HTMLElement>(".install-flow")) {
     const stages = [...flow.querySelectorAll<HTMLElement>(".stage")];
@@ -88,7 +87,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
      * they part and meet together as they draw. Columns are fifths of the width; --box and --pbox are half
      * an icon's opaque box, so the marks fall where the drawing reaches and leaves each one.
      */
-    const layout = (): { width: number; box: number; length: number; arms: string[]; marks: Mark[] } => {
+    const layout = (): { width: number; length: number; arms: string[]; marks: Mark[] } => {
       const width = flow.clientWidth;
       const style = getComputedStyle(flow);
       const box = parseFloat(style.getPropertyValue("--box"));
@@ -124,7 +123,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
         { stage: 3, edge: "out", at: acrossAt + x(70) + pbox - across },
         { stage: 4, edge: "in", at: tailAt + x(90) - box - tail },
       ];
-      return { width, box, length: tailAt + x(90) - tail, arms: [arm(-1), arm(1)], marks };
+      return { width, length: tailAt + x(90) - tail, arms: [arm(-1), arm(1)], marks };
     };
     const own = (animation: Animation): Promise<Animation> => {
       owned.push(animation);
@@ -135,13 +134,12 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     // Waits are animations too, all on the page's one timeline, so the stage cues stay in step with the
     // drawing and pausing the flow's animations holds everything where it is.
     const wait = (ms: number): Promise<Animation> => own(flow.animate([], { duration: ms }));
-    /** Shows a stage's caption. */
-    const power = (stage: HTMLElement): void => { stage.dataset.power = "on"; };
-    /** Brings a stage's icon in and sets it acting out its step. */
-    const act = (stage: HTMLElement): void => {
+    /** Brings a stage's caption and icon in, the icon acting out its step. */
+    const reach = (stage: HTMLElement): void => {
       stage.style.setProperty("--fade-in", `${ICON_FADE_MS}ms`);
       // A play starts by clearing these, a frame or more before they are set, so setting them starts the
       // stage's animations without forcing a layout.
+      stage.dataset.power = "on";
       stage.setAttribute("data-act", "");
     };
     /**
@@ -160,21 +158,22 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     };
     /**
      * The play's timetable: the plates open, then the wire runs at one pace wherever it shows (quicker where a
-     * plate hides it), each step's icon and caption cued off the moment the wire reaches it. The wire's stops are kept as fractions of its length, so a new width re-lays them
-     * without changing the timing.
+     * plate hides it), and each step is reached (`cues`, in ms) the moment the wire gets to it. The wire's stops
+     * are kept as fractions of its length, so a new width re-lays them without changing the timing.
      */
-    const timetable = (length: number, marks: Mark[]): { total: number; stops: Stop[]; cues: { stage: number; power: number; act: number }[] } => {
+    const timetable = (length: number, marks: Mark[]): { total: number; stops: Stop[]; cues: number[] } => {
+      const at = (stage: number, edge: Mark["edge"]): number | undefined => marks.find((m) => m.stage === stage && m.edge === edge)?.at;
       // From Download's edge, the wire alternates a visible run to the next plate and a quicker pass under it.
-      const out0 = marks.find((m) => m.stage === 0 && m.edge === "out")!.at;
+      const out0 = at(0, "out")!;
       const points = [{ t: 0, px: out0 }, { t: START_MS, px: out0 }];
-      const cues = [{ stage: 0, power: START_MS - 120, act: START_MS - 120 }];
+      const cues = [START_MS - DOWNLOAD_LEAD_MS];
       let t = START_MS, px = out0;
       for (let stage = 1; stage < stages.length; stage++) {
-        const inAt = marks.find((m) => m.stage === stage && m.edge === "in")!.at;
-        const outAt = marks.find((m) => m.stage === stage && m.edge === "out")?.at ?? length;
+        const inAt = at(stage, "in")!;
+        const outAt = at(stage, "out") ?? length;
         t += (inAt - px) / PACE;
         points.push({ t, px: inAt });
-        cues.push({ stage, power: t, act: t });
+        cues.push(t);
         t += (outAt - inAt) / (PACE * UNDER_PLATE);
         px = outAt;
         points.push({ t, px });
@@ -183,7 +182,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
       return { total: t, cues, stops: points.map((point) => ({ offset: point.t / t, frac: point.px / length })) };
     };
     const keyframes = (stops: Stop[], length: number): Keyframe[] =>
-      stops.map(({ offset, frac, ease }) => ({ offset, strokeDashoffset: length * (1 - frac), easing: ease ?? "linear" }));
+      stops.map(({ offset, frac }) => ({ offset, strokeDashoffset: length * (1 - frac) }));
     let stops: Stop[] = [];
     /** Starts the wire and every step's cues together; resolves when the play has reached Record. */
     const draw = (): Promise<Animation> => {
@@ -192,11 +191,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
       stops = plan.stops;
       const timing: KeyframeAnimationOptions = { duration: plan.total, easing: "linear", fill: "forwards" };
       const drawings = strokes.map((stroke) => own(stroke.animate(keyframes(stops, length), timing)));
-      for (const cue of plan.cues) {
-        const stage = stages[cue.stage];
-        void wait(cue.power).then(() => power(stage), () => undefined);
-        void wait(cue.act).then(() => act(stage), () => undefined);
-      }
+      plan.cues.forEach((ms, i) => void wait(ms).then(() => reach(stages[i]), () => undefined));
       return drawings[0];
     };
     const reset = (): void => {
@@ -204,7 +199,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
       owned.forEach((animation) => animation.cancel());
       owned = [];
       held = [];
-      stages.forEach((stage) => STAGE_ATTRS.forEach((name) => stage.removeAttribute(name)));
+      stages.forEach((stage) => { stage.removeAttribute("data-power"); stage.removeAttribute("data-act"); });
       flow.removeAttribute("data-plates");
     };
     // The section fades up into place as it scrolls in. Starting inside that move would run the first
