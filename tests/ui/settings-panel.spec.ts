@@ -209,7 +209,7 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   await page.locator("#tab-general").click();
   await host.evaluate(h => {
     h.state.cameraState = undefined;
-    h.state.cameraContext = { ...h.baseContext(), windows: { searching: false, list: [
+    h.state.cameraContext = { ...h.baseContext(), windows: { list: [
       { id: 11, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Product spec" },
       { id: 12, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes" },
     ] } };
@@ -256,7 +256,7 @@ test("S156 Recording settings' Recording source: the windows under the screens, 
   // The window closed: main went back to the display and the line says so.
   await host.evaluate(h => {
     const { source: _source, ...rest } = h.state.cameraContext!;
-    h.state.cameraContext = { ...rest, closedWindow: { app: "TextEdit", title: "Notes" }, windows: { searching: false, list: [] } };
+    h.state.cameraContext = { ...rest, closedWindow: { app: "TextEdit", title: "Notes" }, windows: { list: [] } };
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
   await expect(row.getByRole("radio", { name: /Built-in Display/ })).toHaveAttribute("data-following", "true");
@@ -1586,7 +1586,7 @@ test("S154 the Source picker in the Studio: the screens as the desktop arranges 
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 720); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
-    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false, list: [
+    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { list: [
       { id: 11, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Product spec" },
       { id: 12, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes" },
       { id: 13, pid: 503, appId: "com.apple.finder", app: "Finder", title: "" },
@@ -1662,7 +1662,7 @@ test("S155 in a short window the Source picker's menu lies inside it, its search
   await host.evaluate(async h => { h.theme("light"); await h.setSize(1000, 960); });
   await host.evaluate(h => {
     h.state.cameraState = undefined;
-    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: { searching: false,
+    h.state.cameraContext = { ...h.baseContext(), platform: "darwin", microphone: { enabled: true }, windows: {
       list: Array.from({ length: 15 }, (_, n) => ({ id: 100 + n, pid: 600 + n, appId: "com.apple.TextEdit", app: "TextEdit", title: `Note ${n + 1}` })) } };
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });

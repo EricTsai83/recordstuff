@@ -7,7 +7,6 @@
 import { useState } from "react";
 import { AppWindow } from "lucide-react";
 import type { SettingsGroup } from "../../../shared/settings-panel";
-import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import * as model from "../settings-controller";
 import { DisplayArrangement, FollowPrimary } from "./display-arrangement";
@@ -25,7 +24,6 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
 }) {
   const id = `setting-${screen.id}`;
   const value = model.confirmed(screen);
-  const search = windows?.actions?.find((action) => action.id === "search");
   const failure = !inMenu && windows ? model.failureOf(windows.id) : undefined;
   return (
     <div className="source-picker" data-in-menu={inMenu || undefined}>
@@ -49,15 +47,7 @@ export function SourcePicker({ screen, windows, describedBy, inMenu = false }: {
       )}
       {windows && (
         <div className="source-windows" role="group" aria-labelledby={`setting-${windows.id}-label`}>
-          <div className="source-windows-head">
-            <h3 id={`setting-${windows.id}-label`} className="source-windows-label">{windows.label}</h3>
-            {search && (
-              <Button id={`setting-${windows.id}-search`} variant="ghost" size="sm" className="studio-picker-action"
-                disabled={!search.enabled || search.busy} onClick={() => void model.choose(windows.id, search.id, `setting-${windows.id}-search`)}>
-                {search.label}
-              </Button>
-            )}
-          </div>
+          <h3 id={`setting-${windows.id}-label`} className="source-windows-label">{windows.label}</h3>
           <WindowGrid group={windows} />
           {/* Recording settings draw no row of their own for the windows, so their failure is said here (sol-loop S4). */}
           {failure && <p className="source-failure" role="alert">{failure.text}</p>}
@@ -78,7 +68,7 @@ function WindowGrid({ group }: { group: SettingsGroup }) {
   const [query, setQuery] = useState("");
   const words = query.trim().toLocaleLowerCase();
   const shown = words ? group.choices.filter((choice) => `${choice.label} ${choice.detail ?? ""}`.toLocaleLowerCase().includes(words)) : group.choices;
-  const empty = group.choices.length === 0 ? "No windows on screen. Open the window to record, then search again." : shown.length === 0 ? "No windows match." : undefined;
+  const empty = group.choices.length === 0 ? "No windows on screen. Open the window to record; it is listed when you come back here." : shown.length === 0 ? "No windows match." : undefined;
   return (
     <div className="studio-window-pane gap-2">
       <Input id={`${id}-filter`} type="search" value={query} onChange={(event) => setQuery(event.target.value)}

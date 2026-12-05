@@ -29,10 +29,7 @@ function setup(options: { windows?: WindowInfo[]; answers?: (ids: readonly numbe
 describe("WindowGallery (plan 103, step 4, D4)", () => {
   it("lists the windows, then fills in each one's thumbnail, which its address serves while it is the current one", async () => {
     const { gallery, deps } = setup();
-    const refreshed = gallery.refresh();
-    expect(gallery.searching).toBe(true);
-    await refreshed;
-    expect(gallery.searching).toBe(false);
+    await gallery.refresh();
     expect(deps.thumbnails).toHaveBeenCalledWith([1, 2], expect.any(Function));
     const shown = gallery.windows;
     expect(shown.map((entry) => entry.window.id)).toEqual([1, 2]);

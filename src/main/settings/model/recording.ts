@@ -108,7 +108,8 @@ function nextRecording(ctx: AppContext): string {
 
 /**
  * The Recording source control's windows (plan 103, D4; issue #53): the windows on screen as a grid of thumbnails,
- * covered ones included and minimized ones not (D18), with a search the page runs and Search again. Choosing one makes
+ * covered ones included and minimized ones not (D18), with a search the page runs; main lists them again as they come
+ * into sight (window-gallery.ts), so no button asks for it (the maintainer's decision, 2026-12-05). Choosing one makes
  * it the source; the chosen window is the one checked, by its id while it is listed, as two windows may share a title.
  * Settings shows it as `window`, the Studio as `studioWindow`.
  */
@@ -124,9 +125,7 @@ export function windowGroup(ctx: AppContext, enabled: boolean, id: "window" | "s
     enabled: true, checked: entry === checked,
     action: { chooseWindow: { id: entry.id, pid: entry.pid } },
   }));
-  return { ...group(id, t("Windows", language), enabled, choices),
-    actions: [{ id: "search", label: t(gallery?.searching ? "Searching…" : "Search again", language), enabled: enabled && !gallery?.searching,
-      checked: false, action: "searchWindows" }] };
+  return group(id, t("Windows", language), enabled, choices);
 }
 
 /**

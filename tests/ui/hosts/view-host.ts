@@ -392,7 +392,7 @@ function installPanelHandlers(): void {
       if (typeof action === "object" && "setEditableRecording" in action) state.cameraContext = { ...context, editableRecording: action.setEditableRecording, editableNext: action.setEditableRecording };
       // A display chosen forgets the window, as main's source resolver does (issue #53).
       if (typeof action === "object" && "setDisplay" in action) {
-        const { chosen: _chosen, ...windows } = context.windows ?? { searching: false, list: [] };
+        const { chosen: _chosen, ...windows } = context.windows ?? { list: [] };
         state.cameraContext = { ...context, display: action.setDisplay, source: action.setDisplay, ...(context.windows ? { windows } : {}) };
       }
       // The window grid (plan 103, D4): the window chosen becomes the source, held by its id and process as main's source

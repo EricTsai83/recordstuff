@@ -896,7 +896,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     historyLoading: recordingResults.loading,
     historyFailed: recordingResults.historyFailed,
     displays: displays(), display: settings.display, source: sources.source, ...(sources.closedWindow ? { closedWindow: sources.closedWindow } : {}), systemUi: settings.systemUi, otherAppsAudio: settings.otherAppsAudio,
-    windows: { searching: gallery.searching, ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
+    windows: { ...(sources.chosenWindow ? { chosen: sources.chosenWindow } : {}), list: gallery.windows.map(({ window, thumbnail }) => ({ id: window.id, pid: window.pid, appId: window.app.id,
       app: window.app.name || window.app.id, title: window.title, frame: { ...window.frame }, ...(thumbnail ? { thumbnail } : {}) })) },
     ...(recorder.recordingWindow && recorder.captureSize ? { windowCapture: recorder.captureSize } : {}),
     // The window being recorded (plan 103, D9), and for how long when the menu is built, which is when it opens.
@@ -1369,7 +1369,6 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     startRecording: (entry) => starts.start(entry),
     pickWindow: () => starts.pickWindow(),
     recordDisplay: (save) => starts.recordDisplay(save),
-    searchWindows: () => gallery.refresh(),
     chooseWindow: async (id, pid) => {
       const window = gallery.find(id, pid);
       if (!window) return false;

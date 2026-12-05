@@ -70,8 +70,6 @@ export type AppAction =
   | { recordDisplay: DisplayPreference }
   /** The menu bar's first line while a window records (D10): brings the recorded window's app forward. */
   | "showRecordedWindow"
-  /** The Studio's window grid (plan 103, D4): lists the windows and takes their thumbnails again. */
-  | "searchWindows"
   /** A window chosen in the Studio's grid, by the id and process it was listed with: settings remember its app and title. */
   | { chooseWindow: { id: number; pid: number } }
   /** Also record other apps' sound while a window records (2026-12-03, the maintainer's decision on issue #61). */
@@ -216,11 +214,11 @@ export interface AppContext {
   recordingWindow?: { app: string; title: string; elapsedSeconds?: number };
   /**
    * The Studio's window grid (plan 103, D4): the windows on screen front to back with their thumbnails' addresses once
-   * taken, and whether Search again runs; absent before the Studio first listed them.
+   * taken; absent before the Studio first listed them.
    */
   windows?: { list: readonly { id: number; pid: number; appId: string; app: string; title: string; thumbnail?: string;
       /** Where the window is, in Electron's coordinates: the Studio's stage takes its proportions (step 6, interrogate). */
-      frame?: { x: number; y: number; width: number; height: number } }[]; searching: boolean;
+      frame?: { x: number; y: number; width: number; height: number } }[];
     /** The window chosen during this run (source-resolver.ts `chosenWindow`), which the grid checks while it is listed. */
     chosen?: { id: number; pid: number } };
   /** The size in pixels the engine captures the window of the session in progress at (plan 103); absent without one. */

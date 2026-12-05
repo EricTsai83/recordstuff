@@ -1642,7 +1642,7 @@
     outline: none;
   }
   /* The window picker's grid (plan 103, D4; three across since 2026-12-02, the maintainer's choice from rendered options):
-     three cards a row, so six windows, Search again and the app's sound switch show at once in the default window; a
+     three cards a row, so six windows and the app's sound switch show at once in the default window; a
      menu too narrow for three 8rem cards holds two, then one. Its width is set where the menu is (studio.tsx). */
   .studio-window-grid {
     display: grid;
@@ -2118,23 +2118,11 @@
     gap: --spacing(2);
     min-width: 0;
   }
-  /* Search again wraps under the heading rather than past the card in a narrow, zoomed window (U067-2). */
-  .source-windows-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 --spacing(2);
-    min-height: --spacing(7);
-  }
   .source-windows-label {
     margin: 0;
     font-size: var(--text-xs);
     font-weight: 500;
     color: var(--muted-foreground);
-  }
-  .source-windows-head > .studio-picker-action {
-    margin-inline: 0;
   }
   .source-failure {
     margin: 0;
