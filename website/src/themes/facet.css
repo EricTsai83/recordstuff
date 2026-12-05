@@ -199,8 +199,15 @@ html[data-theme="ember"] .platform-switch { padding: 4px; }
 
 /* ── The walkthrough ─────────────────────────────────────────────────────
    A laptop seen square on (EmberHero draws the lid and the deck): the screen sits in the lid's bezel, its two lower
-   corners cut like the lid's, the top ones square. The shadow falls from the whole laptop. */
-html[data-theme="ember"] .workflow { filter: drop-shadow(0 30px 40px rgba(0, 0, 0, 0.55)); }
+   corners cut like the lid's, the top ones square. The shadow falls from the whole laptop: two empty boxes behind it,
+   one over the lid and one over the deck's surface and front lip, cast it as box-shadows. A drop-shadow filter drew
+   the same shadow, but Safari redraws a filter that large whenever it scrolls into or out of view, which stalled the
+   page under the hero for up to 0.15 s; a box-shadow it draws once. */
+html[data-theme="ember"] .laptop-body::before,
+html[data-theme="ember"] .laptop-body::after { content: ""; position: absolute; z-index: -1; box-shadow: 0 30px 40px rgba(0, 0, 0, 0.55); }
+html[data-theme="ember"] .laptop-body::before { inset: calc(-1 * var(--bezel)) calc(-1 * var(--bezel)) calc(-1 * var(--chin)); }
+/* The deck's box: the drawing's surface and lip (its rows 6 to 41 of 52), placed where EmberHero places the deck. */
+html[data-theme="ember"] .laptop-body::after { left: var(--deck-left); width: var(--deck-width); top: calc(100% + var(--deck-gap)); margin-top: calc(var(--deck-width) * 6 / 1140); aspect-ratio: 1140 / 35; }
 /* The top of the walkthrough's sky lifts a step off black, so its menu bar separates from the sky. */
 html[data-theme="ember"] #record-demo linearGradient[id$="-sky"] stop:first-child { stop-color: #10131c; }
 html[data-theme="ember"] .scene-frame {
