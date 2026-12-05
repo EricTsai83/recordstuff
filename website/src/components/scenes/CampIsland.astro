@@ -8,6 +8,7 @@
  * 2026-12-05) and is the same ball as that item's glyph.
  */
 import { crystal, ground } from "./crystal";
+import { backFile, frontFile, mp4 } from "./mp4";
 interface Props { class?: string }
 const { class: className } = Astro.props;
 
@@ -49,10 +50,9 @@ const { class: className } = Astro.props;
   <polygon points="-6,-2 0,-22 6,-2" fill="#ff8a3d"/>
   <polygon points="-3,-2 0,-14 3,-2" fill="#ffd27a"/>
   </g>
-  <!-- a crate of two MP4s, each a tiny frame of the night, in front of the tent -->
+  <!-- a crate of two MP4s in front of the tent, the same files as the folder glyph's (scenes/mp4.ts) -->
   <g transform="translate(130 190)">
-    <polygon points="2,-14 15,-14 15,-2 2,-2" fill="#141824" transform="rotate(-8 8 -8)" /><polygon points="4,-11 6,-11 6,-9 4,-9" fill="#f8eed3" transform="rotate(-8 8 -8)" />
-    <polygon points="13,-15 26,-15 26,-3 13,-3" fill="#141824" transform="rotate(7 19 -9)" /><polygon points="21,-12 23,-12 23,-10 21,-10" fill="#f8eed3" transform="rotate(7 19 -9)" />
+    <g transform="translate(1 -15) scale(0.72)"><Fragment set:html={mp4(0, 0, -9, backFile, [10, 2])} /><Fragment set:html={mp4(15, 1, 8, frontFile, [18, 3])} /></g>
     <polygon points="0,-6 28,-6 28,8 0,8" fill="#cbbd99" /><polygon points="0,-6 28,-6 0,4" fill="#e8dcbc" />
   </g>
   <!-- a signpost: one board says A, the other 文 -->
