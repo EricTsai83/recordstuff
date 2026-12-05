@@ -422,10 +422,12 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     .desktop-wires { display: none; }
     /* Stacked on a phone: short connectors and art bands, so the five steps read as one figure, not two screens of line. */
     .stages { grid-template-columns: 1fr; gap: 0.7rem; max-width: 440px; margin: 0 auto; }
-    .stage:not(:last-child)::after { content: ""; position: absolute; top: 50px; bottom: -0.7rem; left: 50%; border-left: 1px solid var(--wire); }
+    .stage:not(:last-child)::after { content: ""; position: absolute; top: 60px; bottom: -0.7rem; left: 50%; border-left: 1px solid var(--wire); }
     .stage-label { position: relative; top: auto; left: auto; width: fit-content; margin: 0 auto; padding: .15rem .75rem; background: var(--bg); z-index: 1; }
-    .stage-art { height: 50px; }
-    .glyph { padding: 0; }
+    .stage-art { height: 60px; }
+    /* The plate (the theme draws it on the glyph's box) keeps a margin round the icon, in the desktop's proportion,
+       so no stroke runs past its edge. */
+    .glyph { padding: 7px 10px; }
     .glyph :global(svg) { width: 38px; height: 38px; }
     /* The fork's crossbar starts right under the previous connector, so its lead-in is as short as the others. */
     .stage--permissions .stage-art { height: 132px; margin-top: -18px; }
@@ -435,7 +437,7 @@ const wire = `M100 120H590Q600 120 600 110V${130 - ARM}Q600 ${120 - ARM} 610 ${1
     .permission-node { top: 30px; transform: translateX(-50%); flex-direction: column; gap: 0; width: auto; background: none; }
     .permission-node--screen { left: 25%; }
     .permission-node--audio { left: 75%; }
-    .permission-node .glyph { padding: 4px 8px; }
+    .permission-node .glyph { padding: 7px 10px; }
     .permission-node .glyph :global(svg) { width: 38px; height: 38px; }
     .permission-node>span:last-child { font-size: .7rem; }
   }
