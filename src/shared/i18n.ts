@@ -235,10 +235,9 @@ export const ZH_TW = {
   "Esc to cancel": "按 Esc 取消",
   "Untitled window": "未命名視窗",
   // The Studio's window grid (plan 103, step 4, D4 and D14).
-  "Search again": "重新搜尋",
   "Search windows": "搜尋視窗",
   "No windows match.": "沒有符合的視窗。",
-  "No windows on screen. Open the window to record, then search again.": "畫面上沒有視窗。請先打開要錄的視窗，再重新搜尋。",
+  "No windows on screen. Open the window to record; it is listed when you come back here.": "畫面上沒有視窗。請先打開要錄的視窗，回到這裡時就會列出。",
   "Also record other apps' sound": "也錄其他 App 的聲音",
   // A window's recording ending or not starting (plan 103, D12 and D20).
   "Window closed — recording saved as {file}.": "視窗已關閉，錄影已儲存為 {file}。",

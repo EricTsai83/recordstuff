@@ -43,8 +43,6 @@ export interface ActionDeps {
   showRecordedWindow(): void;
   /** A Live preview of the source settings keep (plan 103, step 4): a remembered window is found first. False when none can begin. */
   startPreview(): boolean;
-  /** The Studio's Search again (plan 103, D4): the windows listed and pictured again. */
-  searchWindows(): Promise<void>;
   /** A window from the Studio's grid becomes the source (source-resolver.ts `choose`); false when it is no longer listed. */
   chooseWindow(id: number, pid: number): Promise<boolean>;
   /** Nothing is recording or quitting (`preferencesUnlocked`), so a session-touching change may apply. */
@@ -543,9 +541,6 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         return true;
       case "showRecordedWindow":
         deps.showRecordedWindow();
-        return true;
-      case "searchWindows":
-        await deps.searchWindows();
         return true;
       case "stop":
         recorder.stop();

@@ -30,8 +30,8 @@ export interface GalleryWindow {
 /**
  * The Recording Studio's windows (plan 103, step 4, D4): the windows on screen, covered ones included and minimized
  * ones not (D18), each with a thumbnail that fills in as the engine takes them, one at a time. Refreshed when the
- * Studio comes into sight, when the Settings window comes forward (issue #53: Recording settings list them too) and by
- * Search again, never while a session runs; one refresh at a time, a second one
+ * Studio comes into sight, when the Settings window comes forward (issue #53: Recording settings list them too) and after
+ * a recording while the Studio is in sight, never while a session runs; one refresh at a time, a second one
  * asked meanwhile running once the first ends. A thumbnail is served by its address until the next refresh drops it.
  */
 export class WindowGallery {
@@ -45,8 +45,6 @@ export class WindowGallery {
    * the grid does not stay half blank (plan 103 step 6, interrogate). A recording's start leaves listing not allowed.
    */
   private retried = false;
-  /** Search again is running: its button reads Searching…. */
-  searching = false;
 
   constructor(private readonly deps: WindowGalleryDeps) {}
 
@@ -70,11 +68,8 @@ export class WindowGallery {
       return this.running;
     }
     if (!this.deps.allowed()) return Promise.resolve();
-    this.searching = true;
-    this.deps.changed();
     const run = this.run().finally(() => {
       this.running = undefined;
-      this.searching = false;
       this.deps.changed();
       if (this.again) {
         this.again = false;

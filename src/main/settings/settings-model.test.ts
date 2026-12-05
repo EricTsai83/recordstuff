@@ -549,35 +549,35 @@ describe("the Recording Studio's choices (plan 097)", () => {
       { id: 12, pid: 501, appId: "com.google.Chrome", app: "Google Chrome", title: "Spec" },
       { id: 13, pid: 502, appId: "com.apple.TextEdit", app: "TextEdit", title: "" },
     ];
-    const none = group(idle, { ...context, windows: { list, searching: false } }, "studioWindow");
+    const none = group(idle, { ...context, windows: { list } }, "studioWindow");
     // The windows are part of the one Source picker (issue #53), not a picker of their own.
-    expect(none).toMatchObject({ enabled: true, label: "Windows", actions: [{ id: "search", label: "Search again", enabled: true }] });
+    expect(none).toMatchObject({ enabled: true, label: "Windows" });
+    // Main lists them again as they come into sight, so no Search again (2026-12-05).
+    expect(none).not.toHaveProperty("actions");
     expect(none).not.toHaveProperty("picker");
-    expect(group(idle, { ...context, windows: { list, searching: false } }, "window")?.choices, "Recording settings list the same windows").toEqual(none?.choices);
+    expect(group(idle, { ...context, windows: { list } }, "window")?.choices, "Recording settings list the same windows").toEqual(none?.choices);
     expect(none?.choices).toEqual([
       { id: "11:501", label: "Spec", detail: "Google Chrome", thumbnail: "recordstuff-media://window-thumb/11?v=1", enabled: true, checked: false },
       { id: "12:501", label: "Spec", detail: "Google Chrome", enabled: true, checked: false },
       { id: "13:502", label: "Untitled window", detail: "TextEdit", enabled: true, checked: false },
     ]);
-    expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "13:502")).toEqual({ chooseWindow: { id: 13, pid: 502 } });
-    expect(settingsAction(idle, { ...context, windows: { list, searching: false } }, "studioWindow", "search")).toBe("searchWindows");
+    expect(settingsAction(idle, { ...context, windows: { list } }, "studioWindow", "13:502")).toEqual({ chooseWindow: { id: 13, pid: 502 } });
     // A window as the source: the one chosen this run is checked by its id, even with another window of the same title,
     // the Source picker names it, and no screen is checked.
-    const remembered: AppContext = { ...context, windows: { list, searching: false, chosen: { id: 12, pid: 501 } }, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
+    const remembered: AppContext = { ...context, windows: { list, chosen: { id: 12, pid: 501 } }, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
     const chosen = group(idle, remembered, "studioWindow");
     expect(chosen?.choices.filter((choice) => choice.checked).map((choice) => choice.id)).toEqual(["12:501"]);
     // Not listed now (minimized, or the grid not refreshed): no card is checked.
-    const unlisted = group(idle, { ...remembered, windows: { list, searching: false, chosen: { id: 99, pid: 501 } } }, "studioWindow");
+    const unlisted = group(idle, { ...remembered, windows: { list, chosen: { id: 99, pid: 501 } } }, "studioWindow");
     expect(unlisted?.choices.some((choice) => choice.checked)).toBe(false);
     const screen = group(idle, remembered, "studioScreen");
     expect(screen?.picker).toMatchObject({ input: "source", name: "Google Chrome — Spec" });
     expect(screen?.picker).not.toHaveProperty("off");
     expect(screen?.source).toMatchObject({ windows: "studioWindow", kind: "window" });
     expect(screen?.choices.some((choice) => choice.checked)).toBe(false);
-    // Search again reads Searching… and waits; a recording locks the picker and its switch.
-    expect(group(idle, { ...context, windows: { list, searching: true } }, "studioWindow")?.actions?.[0]).toMatchObject({ label: "Searching…", enabled: false });
+    // A recording locks the picker and its switch.
     const recording = { type: "recording", startedAt: "2026-12-01T00:00:00Z" } as const;
-    expect(group(recording, remembered, "studioWindow")).toMatchObject({ enabled: false, actions: [{ enabled: false }] });
+    expect(group(recording, remembered, "studioWindow")).toMatchObject({ enabled: false });
     expect(group(recording, remembered, "studioScreen")).toMatchObject({ enabled: false, picker: { locked: true } });
     expect(settingsAction(recording, remembered, "studioWindow", "12:501")).toBeUndefined();
     expect(group(idle, context, "studioWindow")?.choices, "nothing listed yet").toEqual([]);
@@ -807,7 +807,7 @@ describe("the camera's preview (plan 075, step 7)", () => {
       workArea: { x: 0, y: 38, width: 1512, height: 900 } };
     const base: AppContext = { ...on(), platform: "darwin", displays: [display], systemUi: { menuBar: true, dock: true, desktop: false } };
     const window: AppContext = { ...base, source: { kind: "window", app: { id: "com.apple.TextEdit", name: "TextEdit" }, title: "Notes" },
-      windows: { searching: false, chosen: { id: 5, pid: 50 }, list: [{ id: 5, pid: 50, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes", frame: { x: 100, y: 100, width: 500, height: 800 } }] } };
+      windows: { chosen: { id: 5, pid: 50 }, list: [{ id: 5, pid: 50, appId: "com.apple.TextEdit", app: "TextEdit", title: "Notes", frame: { x: 100, y: 100, width: 500, height: 800 } }] } };
     const stage = (ctx: AppContext) => group(idle, ctx, "cameraPreview")?.cameraPreview?.display;
     // A display's stage is cut by the switches, as before.
     expect(stage(base)?.height).toBeLessThan(1964);
@@ -816,7 +816,7 @@ describe("the camera's preview (plan 075, step 7)", () => {
     // Once a session captures it, the engine's size.
     expect(stage({ ...window, windowCapture: { width: 1002, height: 1598 } })).toEqual({ width: 1002, height: 1598 });
     // Not listed yet: the whole display, the switches not applied.
-    expect(stage({ ...window, windows: { searching: false, list: [] } })).toEqual({ width: 3024, height: 1964 });
+    expect(stage({ ...window, windows: { list: [] } })).toEqual({ width: 3024, height: 1964 });
   });
 
   it("sends where the bubble was let go of on the display shown at any time, and nothing out of range", () => {
