@@ -73,6 +73,7 @@ describe("settingsView", () => {
     expect(view.groups.map((entry) => entry.id)).toEqual([
       "screen",
       "window",
+      "returnToDefaultScreen",
       "hideMenuBar",
       "hideDock",
       "hideDesktop",
@@ -238,7 +239,7 @@ describe("tabs follow sections", () => {
     for (const group of groups) tabs.set(group.section!, (tabs.get(group.section!) ?? new Set()).add(group.tab));
     expect([...tabs.values()].every(sectionTabs => sectionTabs.size === 1)).toBe(true);
     expect(groups.filter(group => group.tab === "recording").map(group => group.section))
-      .toEqual(["source", "source", "source", "source", "source", "source", "source", "source", "countdown", "countdown", "countdown", "countdown", "audio", "audio", "audio", "video", "video", "video"]);
+      .toEqual(["source", "source", "source", "source", "source", "source", "source", "source", "source", "countdown", "countdown", "countdown", "countdown", "audio", "audio", "audio", "video", "video", "video"]);
   });
 });
 
@@ -594,7 +595,7 @@ describe("the Recording Studio's choices (plan 097)", () => {
     const screen = group(idle, window, "screen");
     expect(screen?.choices.some((choice) => choice.checked)).toBe(false);
     expect(screen).toMatchObject({ enabled: true, source: { windows: "window", kind: "window",
-      next: "Next recording: the window TextEdit — Notes. Once it closes, recordings go back to Built-in Retina Display." } });
+      next: "Next recording: “TextEdit — Notes”, then Built-in Retina Display." } });
     expect(screen).not.toHaveProperty("note");
     expect(settingsAction(idle, window, "screen", "primary")).toEqual({ setDisplay: { kind: "primary" } });
     for (const id of ["hideMenuBar", "hideDock", "hideDesktop", "studioHideMenuBar", "studioHideDock", "studioHideDesktop"]) {
@@ -608,20 +609,58 @@ describe("the Recording Studio's choices (plan 097)", () => {
   it("says under the Recording source control what the next recording records, in Settings and the Studio alike (issue #53)", () => {
     const displays = [{ id: "1", label: "Built-in Retina Display", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true }];
     const mac: AppContext = { ...context, platform: "darwin", displays };
-    expect(group(idle, mac, "screen")?.source).toEqual({ windows: "window", kind: "display", next: "Next recording: Built-in Retina Display." });
-    expect(group(idle, mac, "studioScreen")?.source).toEqual({ windows: "studioWindow", kind: "display", next: "Next recording: Built-in Retina Display." });
-    const closed: AppContext = { ...mac, closedWindow: { app: "Google Chrome", title: "Spec" } };
-    expect(group(idle, closed, "screen")?.source?.next).toBe("The window Google Chrome — Spec closed, so the next recording records Built-in Retina Display.");
-    expect(group(idle, { ...closed, language: "zh-TW" }, "studioScreen")?.source?.next).toBe("視窗「Google Chrome — Spec」已關閉，下次錄影改回錄「Built-in Retina Display」。");
-    const window: AppContext = { ...mac, source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
-    expect(group(idle, { ...window, language: "zh-TW" }, "screen")?.source?.next).toBe("下次錄影：視窗「Google Chrome — Spec」。這個視窗關掉後，會改回錄「Built-in Retina Display」。");
-    // A chosen display that is not connected is not promised (sol-loop S2).
+    const hint = "Choose a screen to make it the default. A window you choose is used for the next recording only.";
+    expect(group(idle, mac, "screen")?.source).toEqual({ windows: "window", kind: "display", next: "Next recording: Built-in Retina Display.", hint });
+    expect(group(idle, mac, "studioScreen")?.source).toEqual({ windows: "studioWindow", kind: "display", next: "Next recording: Built-in Retina Display.", hint });
+    // A source chosen for one recording, then the default screen.
+    const window: AppContext = { ...mac, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Google Chrome" }, title: "Spec" } };
+    expect(group(idle, window, "screen")?.source?.next).toBe("Next recording: “Google Chrome — Spec”, then Built-in Retina Display.");
+    expect(group(idle, { ...window, language: "zh-TW" }, "screen")?.source?.next).toBe("下次錄影：「Google Chrome — Spec」，之後錄Built-in Retina Display。");
+    // Something went: a source must be chosen, whichever way the setting is turned.
+    const lost: AppContext = { ...mac, sourceChoice: "none", lost: { kind: "window", app: "Google Chrome", title: "Spec" } };
+    expect(group(idle, lost, "screen")?.source).toMatchObject({ kind: "none", next: "“Google Chrome — Spec” is no longer open. Choose a screen or a window." });
+    expect(group(idle, { ...lost, language: "zh-TW" }, "studioScreen")?.source?.next).toBe("「Google Chrome — Spec」已經不在了。請選一個螢幕或視窗。");
+    expect(group(idle, { ...lost, lost: { kind: "display", label: "BenQ" } }, "screen")?.source?.next).toBe("BenQ is no longer connected. Choose a screen or a window.");
+    // A default screen that is not connected is not promised (sol-loop S2).
     const away: AppContext = { ...mac, display: { kind: "display", id: "9", label: "Studio Display" } };
-    const gone: AppContext = { ...away, closedWindow: { app: "Google Chrome", title: "Spec" } };
-    expect(group(idle, gone, "screen")?.source?.next).toBe("The window Google Chrome — Spec closed, and Studio Display is unavailable. Choose another screen.");
     expect(group(idle, away, "screen")?.source?.next).toBe("Selected display is unavailable. Choose another screen.");
-    expect(group(idle, { ...away, source: window.source! }, "screen")?.source?.next)
-      .toBe("Next recording: the window Google Chrome — Spec. Once it closes, choose a screen: Studio Display is unavailable.");
+    expect(group(idle, { ...away, sourceChoice: "once", source: window.source! }, "screen")?.source?.next)
+      .toBe("Next recording: “Google Chrome — Spec”. Then choose a screen: Studio Display is unavailable.");
+  });
+
+  it("with the setting off, shows no default and no Follow the primary display, and a screen chosen is for the next recording (issue #53)", () => {
+    const displays = [{ id: "1", label: "Built-in", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true, x: 0, y: 0 },
+      { id: "2", label: "BenQ", logicalWidth: 2560, logicalHeight: 1440, scaleFactor: 1, internal: false, primary: false, x: 1512, y: 0 }];
+    const off: AppContext = { ...context, platform: "darwin", displays, returnToDefaultScreen: false, sourceChoice: "none" };
+    const screen = group(idle, off, "screen");
+    expect(screen?.choices.map((choice) => choice.id)).toEqual(["1", "2"]);
+    expect(screen?.choices.some((choice) => choice.checked || choice.display?.isDefault)).toBe(false);
+    expect(screen?.source).toMatchObject({ kind: "none", next: "Next recording: not chosen.", hint: "Choose a screen or a window for the next recording." });
+    const chosen = group(idle, { ...off, sourceChoice: "once", source: { kind: "display", id: "2", label: "BenQ" } }, "screen");
+    expect(chosen?.choices.find((choice) => choice.checked)?.id).toBe("2");
+    expect(chosen?.source?.next).toBe("Next recording: BenQ.");
+    // The Studio waits for a source: Start and the preview say so.
+    expect(group(idle, off, "studioControls")).toMatchObject({ label: "Choose a screen or a window", choices: [{ id: "start", enabled: false }] });
+    expect(group(idle, { ...off, camera: { enabled: false, available: true } }, "studioLive")).toMatchObject({ enabled: false, note: "Choose a screen or a window" });
+    expect(group(idle, off, "studioScreen")?.picker).toMatchObject({ name: "Not chosen" });
+  });
+
+  it("marks the default screen, and lets a screen chosen for one recording be chosen again to make it the default (issue #53)", () => {
+    const displays = [{ id: "1", label: "Built-in", logicalWidth: 1512, logicalHeight: 982, scaleFactor: 2, internal: true, primary: true, x: 0, y: 0 },
+      { id: "2", label: "BenQ", logicalWidth: 2560, logicalHeight: 1440, scaleFactor: 1, internal: false, primary: false, x: 1512, y: 0 }];
+    const on: AppContext = { ...context, platform: "darwin", displays, sourceChoice: "once", source: { kind: "display", id: "2", label: "BenQ" } };
+    const screen = group(idle, on, "screen");
+    const builtIn = screen?.choices.find((choice) => choice.id === "1"), benq = screen?.choices.find((choice) => choice.id === "2");
+    expect(builtIn).toMatchObject({ checked: false, display: { isDefault: true } });
+    expect(benq).toMatchObject({ checked: true, promote: true, description: "Selected for the next recording. Choose it again to set it as the default.",
+      display: { caption: "Choose again to set as default" } });
+    expect(benq?.display?.isDefault).toBeUndefined();
+    expect(settingsAction(idle, on, "screen", "2")).toEqual({ setDisplay: { kind: "display", id: "2", label: "BenQ" } });
+    expect(screen?.source?.next).toBe("Next recording: BenQ, then Built-in.");
+    // Follow the primary display shows the saved default, not the next recording (council round 1).
+    expect(screen?.following).toBe(true);
+    expect(group(idle, { ...on, display: { kind: "display", id: "1", label: "Built-in" } }, "screen")?.following).toBe(false);
+    expect(group(idle, { ...on, returnToDefaultScreen: false }, "screen")).not.toHaveProperty("following");
   });
 
   it("offers Also record other apps' sound under the window picker, off by default, waiting on System audio (issue #61)", () => {
@@ -1152,7 +1191,7 @@ describe("update actions in General", () => {
     expect(settingsAction(idle, ctx, "updates", "open")).toBeUndefined();
   });
   it("places quality controls in Recording", () => {
-    expect(settingsView(idle, context).groups.filter(g => g.tab === "recording").map(g => g.id)).toEqual(["screen", "window", "hideMenuBar", "hideDock", "hideDesktop", "outputFolder", "fileName", "editableRecording", "countdown", "countdownSound", "studioOnStart", "raiseWindow", "recordSystemAudio", "microphone", "microphoneDevice", "videoQuality", "resolutionCap", "frameRate"]);
+    expect(settingsView(idle, context).groups.filter(g => g.tab === "recording").map(g => g.id)).toEqual(["screen", "window", "returnToDefaultScreen", "hideMenuBar", "hideDock", "hideDesktop", "outputFolder", "fileName", "editableRecording", "countdown", "countdownSound", "studioOnStart", "raiseWindow", "recordSystemAudio", "microphone", "microphoneDevice", "videoQuality", "resolutionCap", "frameRate"]);
   });
 });
 
@@ -1352,7 +1391,7 @@ describe("screen choice", () => {
     for (const state of busy) expect(settingsAction(state, selected, "screen", "primary")).toBeUndefined();
   });
   it("names each live choice with its size in pixels; a missing display has none to give", () => {
-    expect(group(idle, selected, "screen")!.choices.map((c) => c.label)).toEqual(["Primary display · 3840×2160", "Studio (Primary) · 3840×2160"]);
+    expect(group(idle, selected, "screen")!.choices.map((c) => c.label)).toEqual(["Primary display · 3840×2160", "Studio (Primary) · 3840×2160 — Default"]);
     expect(group(idle, { ...selected, displays: [] }, "screen")!.choices.map((c) => c.label)).toEqual(["Primary display", "Studio — Unavailable"]);
   });
   it("retains one disabled stale choice, including duplicate ids", () => {
@@ -1373,7 +1412,7 @@ describe("screen choice", () => {
     const screen = group(idle, placed, "screen")!;
     expect(screen.control).toBe("arrangement");
     expect(screen.choices.map((c) => c.display)).toEqual([undefined,
-      { x: 0, y: 0, width: 1920, height: 1080, primary: true, name: "Studio", pixels: "3840×2160" },
+      { x: 0, y: 0, width: 1920, height: 1080, primary: true, name: "Studio", pixels: "3840×2160", isDefault: true },
       { x: -1080, y: -400, width: 1080, height: 1920, primary: false, name: "Display 8", pixels: "1080×1920" }]);
     // One screen without a place, or none at all to place, keeps the menu.
     expect(group(idle, { ...placed, displays: [{ ...d, x: 0, y: 0 }, { ...d, id: "8" }] }, "screen")!.control).toBe("menu");
@@ -1392,7 +1431,7 @@ describe("screen choice", () => {
 it("declares presentation without changing choice identities, and authorizes only fixed links", () => {
   const groups = settingsView(idle, context).groups;
   expect(groups.map(g => [g.id, g.control, g.section])).toEqual([
-    ["screen", "menu", "source"], ["window", "menu", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"], ["raiseWindow", "switch", "countdown"],
+    ["screen", "menu", "source"], ["window", "menu", "source"], ["returnToDefaultScreen", "switch", "source"], ["hideMenuBar", "switch", "source"], ["hideDock", "switch", "source"], ["hideDesktop", "switch", "source"], ["outputFolder", "menu", "source"], ["fileName", "text", "source"], ["editableRecording", "switch", "source"], ["countdown", "segmented", "countdown"], ["countdownSound", "switch", "countdown"], ["studioOnStart", "switch", "countdown"], ["raiseWindow", "switch", "countdown"],
     ["recordSystemAudio", "switch", "audio"], ["microphone", "switch", "audio"], ["microphoneDevice", "menu", "audio"], ["studioControls", "menu", "studioChoices"], ["studioType", "menu", "studioChoices"],
     ["studioScreen", "menu", "studioChoices"], ["studioHideMenuBar", "switch", "studioChoices"], ["studioHideDock", "switch", "studioChoices"], ["studioHideDesktop", "switch", "studioChoices"], ["studioWindow", "menu", "studioChoices"], ["studioOtherAppsAudio", "switch", "studioChoices"], ["studioSystemAudio", "menu", "studioChoices"], ["studioMicrophoneDevice", "menu", "studioChoices"],
     ["studioMicrophone", "switch", "studioChoices"], ["systemAudio", "meter", "studioLive"], ["systemGain", "slider", "studioLive"],
@@ -1790,6 +1829,12 @@ describe("the status card", () => {
     expect(settingsView(idle, withPrimary).status?.action).toEqual({ id: "primary", label: "Use Primary display" });
     expect(settingsAction(idle, withPrimary, "status", "primary")).toEqual({ setDisplay: { kind: "primary" } });
     expect(settingsAction(idle, withPrimary, "status", "folder")).toBeUndefined();
+    // With the setting off there is no default, so no way back to offer, and nothing to warn of (issue #53, council
+    // rounds 2 and 3); nor while a source chosen for one recording comes next.
+    expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false }).status?.action).toBeUndefined();
+    expect(settingsView(idle, { ...withPrimary, returnToDefaultScreen: false, sourceChoice: "none" }).status?.tone).not.toBe("attention");
+    expect(settingsView(idle, { ...withPrimary, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).status?.tone).not.toBe("attention");
+    expect(settingsView(idle, { ...withPrimary, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).status?.action).toBeUndefined();
   });
   it("offers Reset beside an unreadable failure history, which resolves only while the history is unreadable (plan 078)", () => {
     const failed = { ...context, historyFailed: true };

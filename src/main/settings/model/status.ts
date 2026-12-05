@@ -6,7 +6,7 @@ import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
 import type { SettingsStatus, StatusActionId } from "../../../shared/settings-panel";
 import type { RecordingState } from "../../../shared/state";
 import { QUITTING_TEXT, type AppAction, type AppContext } from "../../app/ui-model";
-import { chosenDisplayUnavailable } from "./inputs";
+import { chosenDisplayUnavailable, defaultIsNext } from "./inputs";
 
 /**
  * The status card above the tabs: the same states the tray shows, said as
@@ -46,7 +46,8 @@ function statusActionId(state: RecordingState, ctx: AppContext): StatusActionId 
       if (ctx.mediaComponentsMissing) return "mediaComponents";
       if (state.outputDirUnavailable) return "folder";
       // The Screen row's own way back (its `recovery`), when there is one.
-      return chosenDisplayUnavailable(ctx) && primaryDisplayChoosable(ctx.displays) ? "primary" : undefined;
+      // With the setting off there is no default to recover (issue #53, council round 2).
+      return defaultIsNext(ctx) && chosenDisplayUnavailable(ctx) && primaryDisplayChoosable(ctx.displays) ? "primary" : undefined;
     default: return undefined;
   }
 }
@@ -72,8 +73,10 @@ function statusText(state: RecordingState, ctx: AppContext): SettingsStatus {
   if (state.outputDirUnavailable) return { tone: "attention", title: t("Output folder unavailable", language),
     detail: t("Check the output folder, its permissions and the connected drive before recording again.", language) };
   const resolution = displayResolution(ctx.displays, ctx.display);
-  // The Screen row below says why and offers the way back; the card only names the problem.
-  if (!resolution.ok) return { tone: "attention", title: t("Selected display is unavailable", language), detail: "" };
+  // The Screen row below says why and offers the way back; the card only names the problem. Only while the default
+  // screen is what comes next: with the setting off there is none, and a source chosen for one recording is not it
+  // (issue #53, council round 3).
+  if (!resolution.ok && defaultIsNext(ctx)) return { tone: "attention", title: t("Selected display is unavailable", language), detail: "" };
   // A save in the background (2026-10-09) locks nothing, so the card names it with no lock hint below.
   const saving = ctx.saving?.[0];
   if (saving) return { tone: "busy", phase: "saving", detail: "",

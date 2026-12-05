@@ -15,6 +15,7 @@ import {
   savedNotification,
   recordMenu,
   trayModel,
+  sourcesPopup,
   type TrayMenuItem,
 } from "./tray-model";
 import type { AppContext } from "../app/ui-model";
@@ -105,9 +106,9 @@ describe("trayModel per state (docs/system-design/desktop.md)", () => {
     expect(m.icon).toBe("idle");
     expect(m.title).toBe("");
     // A plain "Ready" is left to the tooltip: Start recording already says it (2026-10-05).
-    expect(labels(m.menu)).toEqual(["開始錄影", "錄其他視窗…", "錄整個螢幕", "—", "錄影時包含", "系統聲音", "麥克風", "—", "開啟 RecordStuff", "開啟錄影工作室…", "顯示最後一個錄影", "—", "結束 RecordStuff"]);
+    expect(labels(m.menu)).toEqual(["開始錄影", "錄一個視窗…", "—", "錄影時包含", "系統聲音", "麥克風", "—", "開啟 RecordStuff", "開啟錄影工作室…", "顯示最後一個錄影", "—", "結束 RecordStuff"]);
     expect(m.tooltip).toBe("RecordStuff: 待命中");
-    expect(enabledActions(m.menu)).toEqual(["start", "pickWindow", { recordDisplay: { kind: "primary" } }, { setSystemAudio: false }, { setMicrophone: true }, "openSettings", "openStudio", "showLastRecording", "quit"]);
+    expect(enabledActions(m.menu)).toEqual(["start", "pickWindow", { setSystemAudio: false }, { setMicrophone: true }, "openSettings", "openStudio", "showLastRecording", "quit"]);
   });
 
   it("idle with editable recordings off offers one editable recording under Start, on macOS only", () => {
@@ -564,10 +565,10 @@ describe("display tray feedback", () => {
   it("leaves the default Ready to the tooltip and names an explicit target in the menu", () => {
     const ctx: AppContext = { ...mac, language: "en", displays: [{ id: "7", label: "Studio", logicalWidth: 100, logicalHeight: 100, scaleFactor: 1, internal: false, primary: true }] };
     // Start recording names the display it records (plan 103, D2), so a chosen one needs no line of its own.
-    expect(trayModel({ type: "idle" }, ctx).menu[0]).toMatchObject({ label: "Start recording: Studio" });
+    expect(trayModel({ type: "idle" }, ctx).menu[0]).toMatchObject({ label: "Start recording: Studio — Default" });
     expect(trayModel({ type: "idle" }, ctx).tooltip).toBe("RecordStuff: Ready");
     const chosen = trayModel({ type: "idle" }, { ...ctx, display: { kind: "display", id: "7", label: "Old label" } });
-    expect(chosen.menu[0]).toMatchObject({ label: "Start recording: Studio" });
+    expect(chosen.menu[0]).toMatchObject({ label: "Start recording: Studio — Default" });
     expect(statusGroup(chosen.menu)).toEqual([]);
     expect(chosen.tooltip).toBe("RecordStuff: Ready — Studio");
   });
@@ -625,7 +626,7 @@ describe("one group order in every state (plan 048)", () => {
     const idle = (history: keyof typeof histories, language: "en" | "zh-TW") =>
       labels(trayModel({ type: "idle" }, { ...mac, language, recordingResults: histories[history] }).menu);
     expect(idle("unread", "en")).toEqual([
-      "Start recording", "Record another window…", "Record screen", "—", "Include in recordings", "System audio", "Microphone", "—",
+      "Start recording", "Record a window…", "—", "Include in recordings", "System audio", "Microphone", "—",
       "Open RecordStuff", "Open Recording Studio…", "Show last recording", "—",
       "Unreviewed recording failures: 1", "View recording failures…", "—",
       "Quit RecordStuff",
@@ -715,7 +716,7 @@ describe("the menu bar's Record menu while the window is open (2026-10-04)", () 
   const actions = (menu: TrayMenuItem[]) => menu.map(m => m.kind === "separator" ? "—" : `${m.label}${m.enabled ? "" : " (disabled)"}${m.accelerator ? ` ${m.accelerator}` : ""}`);
   it("holds the tray's state actions without their lines, Stop in full, then the newest take", () => {
     const shortcut = mac.hotkey.accelerator;
-    expect(actions(recordMenu({ type: "idle" }, mac))).toEqual([`開始錄影 ${shortcut}`, "錄其他視窗…", "錄整個螢幕", "—", "顯示最後一個錄影"]);
+    expect(actions(recordMenu({ type: "idle" }, mac))).toEqual([`開始錄影 ${shortcut}`, "錄一個視窗…", "—", "顯示最後一個錄影"]);
     expect(actions(recordMenu({ type: "recording", startedAt: "2026-10-04T00:00:00Z" }, mac))).toEqual([`停止錄影 ${shortcut}`, "—", "顯示最後一個錄影"]);
     expect(actions(recordMenu({ type: "needsPermission", needsRelaunch: false }, mac))).toEqual(["開啟系統設定", "已經允許了？重新啟動 RecordStuff", "—", "顯示最後一個錄影"]);
     // Saving has no action: its line stays, so the menu never stands empty.
@@ -741,28 +742,68 @@ describe("the sources in the menu bar (plan 103, step 4)", () => {
   const en: AppContext = { ...mac, language: "en", displays: [builtIn] };
   const item = (menu: readonly TrayMenuItem[], label: string) => menu.find((entry) => entry.kind === "item" && entry.label === label);
 
-  it("names the remembered window Start recording records, by its app alone when it has no title (D2)", () => {
-    const window = (title: string): AppContext => ({ ...en, source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title } });
-    expect(trayModel({ type: "idle" }, window("Product spec")).menu[0]).toMatchObject({ label: "Start recording: Chrome — Product spec", action: "start" });
-    expect(trayModel({ type: "idle" }, window(" ")).menu[0]).toMatchObject({ label: "Start recording: Chrome" });
-    expect(trayModel({ type: "idle" }, { ...window("規格"), language: "zh-TW" }).menu[0]).toMatchObject({ label: "開始錄影：Chrome — 規格" });
+  it("names the window chosen for one recording, by its app alone when it has no title, the default screen marked (D2; issue #53)", () => {
+    const window = (title: string): AppContext => ({ ...en, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title } });
+    expect(trayModel({ type: "idle" }, window("Product spec")).menu[0]).toMatchObject({ label: "Start recording: “Chrome — Product spec”", action: "start" });
+    expect(trayModel({ type: "idle" }, window(" ")).menu[0]).toMatchObject({ label: "Start recording: “Chrome”" });
+    expect(trayModel({ type: "idle" }, { ...window("規格"), language: "zh-TW" }).menu[0]).toMatchObject({ label: "開始錄影：「Chrome — 規格」" });
+    // A long title is cut in the middle, its quotation marks kept.
+    const long = trayModel({ type: "idle" }, window("A very long document title that keeps going and going")).menu[0];
+    expect(long).toMatchObject({ label: "Start recording: “Chrome — A very long…eps going and going”" });
+    expect(trayModel({ type: "idle" }, en).menu[0]).toMatchObject({ label: "Start recording: Built-in — Default" });
+    expect(trayModel({ type: "idle" }, { ...en, returnToDefaultScreen: false, sourceChoice: "once", source: { kind: "display", id: "1", label: "Built-in" } }).menu[0])
+      .toMatchObject({ label: "Start recording: Built-in" });
   });
 
-  it("offers Record another window… and Record screen, the displays in a submenu when there are several, the primary first", () => {
+  it("offers Record a window… and the screens, each starting at once: a submenu when there are several, the default marked (issue #53)", () => {
     const one = trayModel({ type: "idle" }, en).menu;
-    expect(item(one, "Record another window…")).toMatchObject({ action: "pickWindow", enabled: true });
-    expect(item(one, "Record screen")).toMatchObject({ action: { recordDisplay: { kind: "primary" } } });
-    const several = item(trayModel({ type: "idle" }, { ...en, displays: [benq, builtIn] }).menu, "Record screen");
+    expect(item(one, "Record a window…")).toMatchObject({ action: "pickWindow", enabled: true });
+    // One screen, which the first item already records: no item of its own.
+    expect(one.some((entry) => entry.kind === "item" && entry.label.startsWith("Record Built-in"))).toBe(false);
+    // One screen, a window chosen: the screen is a way back.
+    const windowChosen: AppContext = { ...en, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title: "Spec" } };
+    expect(item(trayModel({ type: "idle" }, windowChosen).menu, "Record Built-in — Default")).toMatchObject({ action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } });
+    const several = item(trayModel({ type: "idle" }, { ...en, displays: [benq, builtIn] }).menu, "Record a screen");
     expect(several).toMatchObject({ enabled: true });
     expect(several?.kind === "item" && several.action).toBeFalsy();
     expect(several?.kind === "item" ? several.submenu : undefined).toEqual([
-      expect.objectContaining({ label: "Built-in (Primary)", action: { recordDisplay: { kind: "primary" } } }),
+      expect.objectContaining({ label: "Built-in — Default", action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } }),
       expect.objectContaining({ label: "BenQ", action: { recordDisplay: { kind: "display", id: "2", label: "BenQ" } } }),
     ]);
     for (const state of STATES.filter((candidate) => candidate.type !== "idle")) {
       const actions = enabledActions(trayModel(state, { ...en, displays: [benq, builtIn] }).menu);
       expect(actions, state.type).not.toContain("pickWindow");
     }
+  });
+
+  it("says nothing of an unavailable default screen while a source chosen for one recording comes next (council round 4)", () => {
+    const gone: AppContext = { ...en, display: { kind: "display", id: "9", label: "Studio Display" } };
+    expect(labels(trayModel({ type: "idle" }, gone).menu)).toContain("Use Primary display");
+    const window: AppContext = { ...gone, sourceChoice: "once", source: { kind: "window", app: { id: "com.google.Chrome", name: "Chrome" }, title: "Spec" } };
+    const menu = trayModel({ type: "idle" }, window);
+    expect(labels(menu.menu)).not.toContain("Use Primary display");
+    expect(statusLabels(menu.menu)).toEqual([]);
+  });
+
+  it("lists the sources under a heading when nothing is chosen, editable recording offering the same list (issue #53)", () => {
+    const none: AppContext = { ...en, displays: [builtIn, benq], editableRecording: false, returnToDefaultScreen: false, sourceChoice: "none" };
+    const menu = trayModel({ type: "idle" }, none).menu;
+    expect(labels(menu).slice(0, 5)).toEqual(["Choose a source to start recording", "Built-in", "BenQ", "Record a window…", "Start editable recording"]);
+    expect(menu[0]).toMatchObject({ enabled: false, header: true });
+    // With no default, a screen is chosen by its id, never as "the primary display" (council round 1).
+    expect(menu[1]).toMatchObject({ action: { recordDisplay: { kind: "display", id: "1", label: "Built-in" } } });
+    const editable = menu[4];
+    expect(editable?.kind === "item" ? editable.submenu?.map((entry) => entry.kind === "item" && entry.action) : undefined).toEqual([
+      { recordDisplayEditable: { kind: "display", id: "1", label: "Built-in" } }, { recordDisplayEditable: { kind: "display", id: "2", label: "BenQ" } }, "pickWindowEditable",
+    ]);
+    // Something went: the heading says what, and the default stays marked while recordings go back to it.
+    const lost: AppContext = { ...none, returnToDefaultScreen: true, lost: { kind: "window", app: "Chrome", title: "Spec" } };
+    const lostMenu = trayModel({ type: "idle" }, lost).menu;
+    expect(lostMenu.slice(0, 2)).toEqual([expect.objectContaining({ label: "“Chrome — Spec” is no longer open.", header: true }),
+      expect.objectContaining({ label: "Choose a source to start recording", header: true })]);
+    expect(labels(lostMenu).slice(2, 4)).toEqual(["Built-in — Default", "BenQ"]);
+    // The shortcut's popup shows the same heading and sources.
+    expect(labels(sourcesPopup(lost))).toEqual(["“Chrome — Spec” is no longer open.", "Choose a source to start recording", "Built-in — Default", "BenQ", "Record a window…"]);
   });
 
   it("keeps Stop first while a window records, the window and its time under it, which brings it forward (D9, D10)", () => {

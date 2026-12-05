@@ -11,8 +11,8 @@ import type { AppAction, AppContext } from "../../app/ui-model";
 import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioGroup } from "./audio";
 import { cameraGroups, cameraPreviewGroup, cameraShapeGroups } from "./camera";
 import { type Group, group, switchChoices } from "./group";
-import { inputNames, inputProblems, type InputProblem, type InputProblems } from "./inputs";
-import { systemUiGroups, screenGroup, windowGroup } from "./recording";
+import { inputNames, inputProblems, screenName, type InputProblem, type InputProblems } from "./inputs";
+import { nextSource, systemUiGroups, screenGroup, windowGroup } from "./recording";
 import { DEFAULT_STUDIO_PREVIEW, STUDIO_PREVIEW_RATES, STUDIO_VIEWS, type StudioPreviewRate, type StudioView } from "../../../shared/studio-port";
 
 const VIEW_LABELS: Record<StudioView, [PlainMessageKey, PlainMessageKey]> = {
@@ -107,12 +107,13 @@ function studioScreenGroups(ctx: AppContext, unlocked: boolean, problems: InputP
     return { ...hide, ...group(id, hide.label, hide.enabled, hide.choices), control: "switch" as const,
       ...(hide.note ? { note: hide.note } : {}), ...(hide.info ? { info: hide.info } : {}) };
   });
-  const source = ctx.source ?? ctx.display;
-  const name = source.kind === "window" ? windowName(source.app.name || source.app.id, source.title, language) : inputNames(ctx).screen;
+  const source = nextSource(ctx);
+  const name = source === undefined ? t("Not chosen", language) : source.kind === "window" ? windowName(source.app.name || source.app.id, source.title, language)
+    : ctx.sourceChoice === "once" ? screenName(ctx, source) : inputNames(ctx).screen;
   return [
     { ...group("studioScreen", t("Recording source", language), unlocked, screen.choices), ...(screen.control ? { control: screen.control } : {}),
-      ...(screen.source ? { source: screen.source } : {}),
-      picker: { input: "source", name, ...(source.kind === "window" ? {} : pickerProblem(problems.screen)), locked: !unlocked,
+      ...(screen.source ? { source: screen.source } : {}), ...(screen.following !== undefined ? { following: screen.following } : {}),
+      picker: { input: "source", name, ...(source?.kind === "window" || ctx.sourceChoice ? {} : pickerProblem(problems.screen)), locked: !unlocked,
         parts: [...hides.map((hide) => hide.id), "studioOtherAppsAudio"] },
       ...(screen.recovery ? { recovery: screen.recovery } : {}) },
     ...hides,
@@ -234,7 +235,9 @@ function studioLiveGroup(state: RecordingState, ctx: AppContext): Group | undefi
   const between = state.type === "idle" || state.type === "needsPermission";
   // During a recording the switch follows its picture; Saving… ends the session, so there is nothing left to show.
   const on = between ? preview !== undefined : ctx.studio?.pictureHidden !== true;
-  const enabled = between ? state.type === "idle" && !ctx.mediaComponentsMissing : state.type !== "stopping";
+  // Nothing chosen (issue #53): there is nothing to preview until a source is.
+  const unchosen = nextSource(ctx) === undefined;
+  const enabled = between ? state.type === "idle" && !ctx.mediaComponentsMissing && !unchosen : state.type !== "stopping";
   const choices = [true, false].map((value) => ({ id: value ? "on" : "off", label: t(value ? "On" : "Off", language), enabled: true,
     checked: value === on, action: (between ? (value ? "startPreview" : "stopPreview") : (value ? "showStudioPicture" : "hideStudioPicture")) as AppAction }));
   const failure = ctx.studio?.previewFailure;
@@ -244,7 +247,8 @@ function studioLiveGroup(state: RecordingState, ctx: AppContext): Group | undefi
     ? state.type === "needsPermission"
       // Allowed in System Settings, but macOS gives it only to a relaunched RecordStuff (review S2).
       ? t(state.needsRelaunch ? "Relaunch RecordStuff to preview" : "Preview needs screen recording permission", language)
-      : ctx.mediaComponentsMissing ? t("Preview needs Windows's media components", language) : undefined
+      : ctx.mediaComponentsMissing ? t("Preview needs Windows's media components", language)
+      : unchosen ? t("Choose a screen or a window", language) : undefined
     : undefined;
   return { ...group("studioLive", t("Live preview", language), enabled, choices), control: "switch",
     ...(unavailable ? { note: unavailable, noteKind: "explanation" as const }
@@ -260,8 +264,10 @@ function studioControlsGroup(state: RecordingState, ctx: AppContext): Group {
     ({ id, label: t(label, language), enabled, checked: false, action });
   // Start as the tray offers it: without screen recording's permission it waits, the status card above every tab
   // offering the fix (opening the pane, or relaunching once it is allowed), which is not repeated here.
+  // Nothing chosen (issue #53, 2026-12-05): Start waits for a source chosen in the picker above, which the row says.
+  const unchosen = nextSource(ctx) === undefined;
   const choices = state.type === "idle" || state.type === "needsPermission"
-    ? [choice("start", "Start recording", "start", state.type === "idle" && !ctx.mediaComponentsMissing)]
+    ? [choice("start", "Start recording", "start", state.type === "idle" && !ctx.mediaComponentsMissing && !unchosen)]
     : state.type === "starting" || state.type === "countdown" ? [choice("cancel", "Cancel recording", "cancelCountdown")]
     : state.type === "recording" ? [choice("stop", "Stop recording", "stop")]
     : [choice("saving", "Saving…", "stop", false)];
@@ -270,6 +276,7 @@ function studioControlsGroup(state: RecordingState, ctx: AppContext): Group {
     : state.type === "countdown" ? t("Recording starts in {seconds} s", language, { seconds: state.remaining })
     : state.type === "starting" ? t("Starting…", language) : state.type === "stopping" ? t("Saving…", language)
     : state.type === "needsPermission" ? t("Screen recording permission required", language)
+    : unchosen ? t("Choose a screen or a window", language)
     : t("Ready", language);
   const phase = state.type === "needsPermission" ? "blocked" : state.type === "stopping" ? "saving" : state.type;
   return { ...group("studioControls", label, true, choices), kind: "actions", phase,

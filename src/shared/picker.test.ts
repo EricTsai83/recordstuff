@@ -27,14 +27,19 @@ describe("picker hit-testing (plan 103, step 3)", () => {
   });
 
   it("accepts only a well-formed view", () => {
-    const words = { click: "c", browserHint: "b", untitled: "u", escape: "e" };
+    const words = { click: "c", browserHint: "b", untitled: "u", escape: "e", keyboard: "k" };
     expect(isPickerView({ windows: [{ id: 1, app: "Notes", title: "", browser: false, x: 0, y: 0, width: 10, height: 10 }], words })).toBe(true);
     expect(isPickerView({ windows: [{ id: 1, app: "Notes", title: "", browser: false, x: Number.NaN, y: 0, width: 10, height: 10 }], words })).toBe(false);
     expect(isPickerView({ windows: [], words: { click: "c" } })).toBe(false);
+    // The notice is optional, and a string when given (issue #53).
+    expect(isPickerView({ windows: [], words: { ...words, notice: "n" } })).toBe(true);
+    expect(isPickerView({ windows: [], words: { ...words, notice: 1 } })).toBe(false);
   });
 
   it("says its words in the app's language", () => {
-    expect(pickerWords("en")).toEqual({ click: "Click to record", escape: "Esc to cancel", untitled: "Untitled window", browserHint: "To record one tab, drag it out into its own window" });
+    expect(pickerWords("en")).toEqual({ click: "Click to record", escape: "Esc to cancel", untitled: "Untitled window", browserHint: "To record one tab, drag it out into its own window",
+      keyboard: "Using the keyboard? Press Esc, then choose a window in Recording Studio → Recording source." });
+    expect(pickerWords("en", "“Notes” is minimized.").notice).toBe("“Notes” is minimized.");
     expect(pickerWords("zh-TW").click).toBe("點一下開始錄影");
     expect(isPickerView({ windows: [], words: pickerWords("zh-TW") })).toBe(true);
   });

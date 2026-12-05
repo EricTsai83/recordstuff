@@ -2129,6 +2129,13 @@
     font-size: var(--text-2xs);
     color: var(--destructive-ink);
   }
+  /* What a choice in the control does (issue #53), over the screens. */
+  .source-hint {
+    margin: 0;
+    font-size: var(--text-2xs);
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
   .source-next {
     margin: 0;
     font-size: var(--text-2xs);
@@ -2311,6 +2318,22 @@
     font-size: calc(12px * var(--arrangement-scale, 1));
     font-variant-numeric: tabular-nums;
     color: var(--muted-foreground);
+  }
+  /* The default screen (issue #53): one short word in the accent ink, over the size. */
+  .display-default {
+    font-size: calc(11px * var(--arrangement-scale, 1));
+    font-weight: 600;
+    color: var(--primary);
+  }
+  /* How a screen chosen for one recording becomes the default: a quiet line under its size. */
+  .display-caption {
+    max-width: 100%;
+    font-size: calc(11px * var(--arrangement-scale, 1));
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .display-label[data-place="inside"] :is(.display-default, .display-caption) {
+    color: inherit;
   }
   .display-label[data-place="inside"] .display-pixels {
     color: inherit;

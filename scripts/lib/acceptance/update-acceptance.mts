@@ -65,7 +65,7 @@ export function safeCaptureShortcut(pid: number, runningPids: number[], hotkey: 
 export type BusyPolicy = "locked" | "available" | "session" | { lockedChoices: readonly string[]; session?: true };
 export const BUSY_SETTINGS_POLICY: Readonly<Record<string, BusyPolicy>> = {
   // The Recording source control's screens and windows (issue #53), locked together.
-  screen: "locked", window: "locked", outputFolder: { lockedChoices: ["change"] }, fileName: "locked", countdown: "locked", countdownSound: "locked", studioOnStart: "locked", raiseWindow: "locked", hideMenuBar: "locked", hideDock: "locked", hideDesktop: "locked", hideTaskbar: "locked", editableRecording: "locked", recordSystemAudio: "locked", microphone: "locked", videoQuality: "locked", resolutionCap: "locked", frameRate: "locked", hotkey: "locked",
+  screen: "locked", window: "locked", returnToDefaultScreen: "locked", outputFolder: { lockedChoices: ["change"] }, fileName: "locked", countdown: "locked", countdownSound: "locked", studioOnStart: "locked", raiseWindow: "locked", hideMenuBar: "locked", hideDock: "locked", hideDesktop: "locked", hideTaskbar: "locked", editableRecording: "locked", recordSystemAudio: "locked", microphone: "locked", videoQuality: "locked", resolutionCap: "locked", frameRate: "locked", hotkey: "locked",
   notifications: "locked", updateChecks: "locked", updates: "locked", localData: "locked", versionCache: "locked", keptEdits: "locked",
   language: "available", appearance: "available", trayClick: "available", log: "available", about: "available",
   // The first-launch guide's way back (2026-10-26): opening it changes nothing a recording holds; its inputs lock in it.

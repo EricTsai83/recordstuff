@@ -124,7 +124,7 @@ export const TEST_SCOPES: readonly TestScope[] = [
   {
     name: "tray",
     covers: "the menu bar icon: its menu and model, the actions it and the shortcuts run, and the interface state behind them",
-    unit: ["src/main/menus/tray", "src/main/actions/", "src/main/app/ui-model.test.ts"],
+    unit: ["src/main/menus/tray", "src/main/menus/sources-popup", "src/main/actions/", "src/main/app/ui-model.test.ts"],
     ui: [],
   },
   {

@@ -36,16 +36,18 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   expect([radio("1").style.left, radio("1").style.top, radio("1").style.width]).toEqual(["0.000%", "0.000%", "36.000%"]);
   expect([radio("2").style.left, radio("2").style.top, radio("2").style.height]).toEqual(["36.000%", "43.750%", "56.250%"]);
   expect(radio("2").hasAttribute("data-primary")).toBe(true);
-  // Following the primary marks the screen that holds the menu bar without checking it, and that screen is the Tab stop.
+  // Following the primary marks and checks the screen that holds the menu bar, and that screen is the Tab stop.
   expect(radio("primary").getAttribute("aria-checked")).toBe("true");
   expect(radio("primary").labels[0]!.textContent).toBe("Follow the primary display");
-  expect(radio("2").getAttribute("aria-checked")).toBe("false");
+  // Read as checked too, as it is drawn (council round 4): the next recording records it.
+  expect(radio("2").getAttribute("aria-checked")).toBe("true");
   expect(radio("2").hasAttribute("data-following")).toBe(true);
   expect(["1", "2"].map((id) => radio(id).tabIndex)).toEqual([-1, 0]);
 
   // Turning following off keeps today's primary screen, now chosen for itself; turning it on follows again.
   radio("primary").click();
-  await vi.waitFor(() => expect(radio("2").getAttribute("aria-checked")).toBe("true"));
+  // Screen 2 reads as checked while followed too, so wait for following to end (council round 5).
+  await vi.waitFor(() => expect(radio("primary").getAttribute("aria-checked")).toBe("false"));
   expect(choose).toHaveBeenLastCalledWith("screen", "2");
   expect(radio("primary").getAttribute("aria-checked")).toBe("false");
   expect(radio("2").hasAttribute("data-following")).toBe(false);
@@ -91,7 +93,8 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   first(); release();
   await vi.waitFor(() => expect(model.savingOf("screen")).toBeUndefined());
   expect(radio("primary").getAttribute("aria-checked")).toBe("true");
-  expect(radio("2").getAttribute("aria-checked")).toBe("false");
+  // Screen 2 is the primary display: followed, not chosen for itself.
+  expect(radio("2").hasAttribute("data-following")).toBe(true);
   choose.mockImplementation(async (_group: string, choice: string) => {
     current = structuredClone(current);
     current.groups[0]!.choices.forEach((c) => { c.checked = c.id === choice; });
@@ -107,8 +110,43 @@ it("draws the screens where they stand, chooses one by click or arrow, and follo
   expect(radio("9").disabled).toBe(true);
   expect(model.groupControl("screen")).toBe(radio("1"));
   expect(model.groupControl("screen", "2")).toBe(radio("2"));
-  const calls = choose.mock.calls.length;
 
+  // Issue #53, council round 2: the saved default follows the primary display while the primary screen is checked for one
+  // recording by its id. The switch shows the saved default, so turning it off saves that screen; an arrow onto the
+  // checked screen never makes it the default.
+  current = structuredClone(current);
+  current.groups[0]!.choices = current.groups[0]!.choices.filter((c) => c.id !== "9");
+  current.groups[0]!.choices.forEach((c) => { c.checked = c.id === "2"; if (c.id === "2") c.promote = true; });
+  current.groups[0]!.following = true;
+  push(current);
+  await vi.waitFor(() => expect(radio("2").getAttribute("aria-checked")).toBe("true"));
+  expect(radio("primary").getAttribute("aria-checked")).toBe("true");
+  choose.mockClear();
+  radio("1").focus();
+  radio("1").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  expect(document.activeElement).toBe(radio("2"));
+  expect(choose).not.toHaveBeenCalled();
+  // Even while another screen's save is pending (council round 3): the arrow onto the checked screen sends nothing for it.
+  let hold!: () => void;
+  choose.mockImplementationOnce(async (_group: string, choice: string) => {
+    await new Promise<void>((resolve) => { hold = resolve; });
+    return { view: current, applied: choice === "2" };
+  });
+  radio("1").click();
+  expect(choose).toHaveBeenLastCalledWith("screen", "1");
+  radio("1").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  expect(choose.mock.calls.filter(([, choice]) => choice === "2")).toEqual([]);
+  hold();
+  await vi.waitFor(() => expect(model.savingOf("screen")).toBeUndefined());
+  choose.mockClear();
+  radio("primary").click();
+  await vi.waitFor(() => expect(choose).toHaveBeenLastCalledWith("screen", "2"));
+  current = structuredClone(current);
+  delete current.groups[0]!.following;
+  current.groups[0]!.choices.forEach((c) => { delete c.promote; });
+  push(current);
+
+  const calls = choose.mock.calls.length;
   // Locked while recording: nothing can be chosen.
   current = structuredClone(current);
   current.groups[0]!.enabled = false;

@@ -56,13 +56,17 @@ export function placeLabels(boxes: Box[]): Array<{ place: LabelPlace; maxWidth: 
 
 /**
  * Chooses a screen, or following the primary, for the row. While another screen is being saved, choosing the committed
- * one again is a newer intent that replaces it.
+ * one again is a newer intent that replaces it. A checked screen that offers more (`promote`: chosen for one recording,
+ * made the default when chosen again, issue #53) takes an explicit choice, a click, Return or Space; an arrow key moving
+ * onto it (`explicit` false) never sends it.
  */
 function chooser(group: SettingsGroup, value: string, disabled: boolean) {
   const saving = model.savingOf(group.id);
   const pending = saving !== undefined && saving.choice !== value;
-  const choose = (choice: SettingsChoice, control = `setting-${group.id}-${choice.id}`) => {
-    if (!disabled && choice.enabled && (choice.id !== value || pending)) void model.choose(group.id, choice.id, control);
+  const choose = (choice: SettingsChoice, control = `setting-${group.id}-${choice.id}`, explicit = true) => {
+    // An arrow onto the checked screen never makes it the default, even while another save runs (council round 2).
+    if (choice.id === value && choice.promote && !explicit) return;
+    if (!disabled && choice.enabled && (choice.id !== value || pending || (explicit && choice.promote))) void model.choose(group.id, choice.id, control);
   };
   // The switch shows the newest intent, so a click while another screen saves turns following on rather than off.
   return { choose, intended: pending ? saving.choice : value };
@@ -79,7 +83,9 @@ export function FollowPrimary({ group, value, disabled, confirmedOnly = false }:
   const primaryScreen = group.choices.find((choice) => choice.display?.primary);
   if (!follow) return null;
   const { choose, intended } = chooser(group, value, disabled);
-  const followIntended = (confirmedOnly ? value : intended) === "primary";
+  // The saved default, whatever the next recording records: a window chosen once leaves it following (council round 1).
+  const followIntended = (confirmedOnly ? value : intended) === "primary"
+    || (group.following === true && (confirmedOnly || intended === value));
   return (
     <div className="arrangement-option arrangement-follow">
       <Switch
@@ -89,7 +95,11 @@ export function FollowPrimary({ group, value, disabled, confirmedOnly = false }:
         disabled={disabled || (followIntended ? !primaryScreen?.enabled : !follow.enabled)}
         onCheckedChange={(checked) => {
           const next = checked ? follow : primaryScreen;
-          if (next) choose(next, `${id}-primary`);
+          if (!next) return;
+          // Turning off a saved default that follows the primary display saves that display, even while it is the
+          // screen checked for the next recording, which the chooser would take as already chosen (council round 2).
+          if (!checked && group.following && !disabled && next.enabled) void model.choose(group.id, next.id, `${id}-primary`);
+          else choose(next, `${id}-primary`);
         }}
       />
       {/* Written at every width (2026-10-26: a narrow stage had dropped it, leaving a switch nobody could name). */}
@@ -143,7 +153,7 @@ export function DisplayArrangement({
     const next = radios[(at + step + radios.length) % radios.length]!;
     next.focus();
     const choice = group.choices.find((item) => `${id}-${item.id}` === next.id);
-    if (choice) choose(choice);
+    if (choice) choose(choice, undefined, false);
   };
   const desk = useRef<HTMLDivElement>(null);
   // The room past the desk is what its labels take (2026-10-28, the maintainer's request), measured once they are laid
@@ -191,8 +201,9 @@ export function DisplayArrangement({
                 type="button"
                 role="radio"
                 className="display-tile"
-                aria-checked={checked}
+                aria-checked={checked || (following && frame.primary)}
                 aria-label={choice.label}
+                aria-description={choice.description}
                 data-primary={frame.primary || undefined}
                 data-stand={label.place === "below" || undefined}
                 data-following={(following && frame.primary) || undefined}
@@ -211,7 +222,10 @@ export function DisplayArrangement({
                   style={label.maxWidth === undefined ? undefined : { maxWidth: `min(calc(180px * var(--arrangement-scale, 1)), ${percent(label.maxWidth)})` }}
                 >
                   <span className="display-name">{frame.name}</span>
+                  {/* The default screen, which recordings go back to (issue #53); its name in `aria-label` says it too. */}
+                  {frame.isDefault && <span className="display-default">{model.text("Default")}</span>}
                   <span className="display-pixels">{frame.pixels}</span>
+                  {frame.caption && <span className="display-caption">{frame.caption}</span>}
                 </span>
               </button>
             );

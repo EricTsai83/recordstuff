@@ -24,6 +24,11 @@ export interface SettingsChoice {
   display?: DisplayFrame;
   /** One line saying what the choice does, shown with it (the Studio's preview rates, plan 092). */
   description?: string;
+  /**
+   * Checked, yet choosing it again does something (issue #53: a screen chosen for one recording becomes the default):
+   * a click, Return or Space sends it, an arrow key moving onto it never does.
+   */
+  promote?: true;
   /** A window choice's picture (plan 103, D4): a `recordstuff-media://window-thumb/…` address; absent while none was taken. */
   thumbnail?: string;
   /** A window choice's app, shown under its title and searched with it (plan 103, D4). */
@@ -39,6 +44,10 @@ export interface DisplayFrame {
   name: string;
   /** Its size in pixels, `3024×1964`. */
   pixels: string;
+  /** The default screen, which recordings go back to (issue #53, 2026-12-05): drawn with a Default mark. */
+  isDefault?: true;
+  /** A line under its name: how a screen chosen for one recording becomes the default. */
+  caption?: string;
 }
 /**
  * The Settings window's tabs, in the sidebar's order. `failures` is the stable entry id for Troubleshooting, which also
@@ -127,7 +136,12 @@ export interface SettingsGroup {
    * The Recording source control (issue #53): a screen row that draws, under its screens, the window grid of the group
    * `windows`, and a line saying what the next recording records. `kind` is what is chosen now; one source at a time.
    */
-  source?: { windows: string; next: string; kind: "display" | "window" };
+  source?: { windows: string; next: string; kind: "display" | "window" | "none"; hint: string };
+  /**
+   * The screen row's saved default follows the primary display (issue #53, council round 1): Follow the primary display
+   * shows it, while the checked choice says what the next recording records, which a window can be.
+   */
+  following?: boolean;
   /** The recording type the Studio's live controls follow (plan 097, D6): the session's, or the next recording's. */
   recordingType?: "plain" | "editable";
   /** A device row's problem, in the words the Studio's picker uses (plan 097, D2). */

@@ -21,7 +21,8 @@ import type { ErrorCode, RecordingState } from "../../shared/state";
 import { describeAccelerator, settingsShortcut as openShortcut, type HotkeyAccelerator } from "../../shared/hotkey";
 
 import { QUITTING_TEXT, abbreviateHome, type AppAction, type AppContext } from "../app/ui-model";
-import { inputNames, inputProblems } from "../settings/model/inputs";
+import { defaultIsNext, inputNames, inputProblems, screenName } from "../settings/model/inputs";
+import { lostText, sourceName } from "../settings/model/recording";
 import { APP_NAME } from "../lib/app-name";
 import { preferencesUnlocked } from "../recording/recording-lock";
 
@@ -192,13 +193,16 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
         [text("Screen recording permission required")], true);
     case "idle": {
       const resolution = displayResolution(ctx.displays, ctx.display);
+      // Whether the default screen is connected matters only while it is what comes next: with the setting off there is
+      // none, and a source chosen for one recording is not it (issue #53, council round 4).
+      const defaultMatters = defaultIsNext(ctx);
       const status = state.outputDirUnavailable ? text("Output folder unavailable")
-        : !resolution.ok ? displayFailureText(resolution.detail, language)
-        : ctx.display.kind === "display" ? t("Ready — {label}", language, { label: displayLabel(resolution, language) }) : text("Ready");
+        : !resolution.ok && defaultMatters ? displayFailureText(resolution.detail, language)
+        : ctx.display.kind === "display" && resolution.ok && defaultMatters ? t("Ready — {label}", language, { label: displayLabel(resolution, language) }) : text("Ready");
       // A plain "Ready" says no more than Start recording below, so the line shows only when it says more: what stops
       // the next recording (2026-10-05). Start recording names the source since plan 103 (D2), so a chosen display
       // needs no line of its own either. The tooltip keeps the status.
-      const plain = !state.outputDirUnavailable && resolution.ok;
+      const plain = !state.outputDirUnavailable && (resolution.ok || !defaultMatters);
       const lines = plain ? [] : [status];
       if (ctx.displayFailure) lines.push(t("Last display failure: {reason}", language, { reason: displayFailureText(ctx.displayFailure, language) }));
       // Windows without Media Foundation (plan 078): nothing can encode, so the menu names why and the fix instead.
@@ -209,49 +213,64 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
           item(text("Open Optional features…"), "openOptionalFeatures"),
         ], [missing]);
       }
-      // Whenever a left click would start: the same toggle, countdown included (plan 048), naming what it records
-      // (plan 103, D2). A remembered window that cannot be found opens picking when chosen, so it is named all the same.
-      const source = startSourceName(ctx, resolution, language);
-      const actions = [item(source === undefined ? text("Start recording") : t("Start recording: {source}", language, { source }), "start",
-        shortcutHint(ctx, "Start / stop recording with {value}"), shortcut)];
       // With editable recordings off, one recording can be editable all the same (2026-10-25, the maintainer's
       // request): the setting stays off, and the next recording is plain again. macOS only, as the engine's tracks are.
-      if (ctx.platform === "darwin" && !ctx.editableRecording) {
-        actions.push(item(text("Start editable recording"), "startEditable", text("This recording keeps the camera and each sound apart, so Edit… can change them. Editable recordings stay off.")));
+      const offerEditable = ctx.platform === "darwin" && !ctx.editableRecording;
+      const editableTip = text("This recording keeps the camera and each sound apart, so Edit… can change them. Editable recordings stay off.");
+      // Nothing chosen (issue #53, 2026-12-05: the setting off, or the chosen source went): the sources themselves start,
+      // under a heading that says so, and what went if anything did; editable recording offers the same list.
+      if (ctx.sourceChoice === "none") {
+        const actions: TrayMenuItem[] = [...chooseHeadings(ctx), ...sourceItems(ctx, "menu")];
+        if (offerEditable) actions.push({ kind: "item", label: text("Start editable recording"), enabled: true, toolTip: editableTip, submenu: sourceItems(ctx, "editable") });
+        if (state.outputDirUnavailable) actions.push(item(text("Change output folder…"), "changeOutputDir", ctx.outputDir));
+        return model("idle", "", status, [...actions, ...inputItems()], lines, false, inputAlerts());
       }
+      // Whenever a left click would start: the same toggle, countdown included (plan 048), naming what it records
+      // (plan 103, D2; issue #53), the default screen marked as such.
+      const source = startSourceName(ctx, resolution);
+      const actions = [item(source === undefined ? text("Start recording") : t("Start recording: {source}", language, { source }), "start",
+        shortcutHint(ctx, "Start / stop recording with {value}"), shortcut)];
+      if (offerEditable) actions.push(item(text("Start editable recording"), "startEditable", editableTip));
       // The one folder item left: the fix, while the folder is what stops the next recording.
       if (state.outputDirUnavailable) actions.push(item(text("Change output folder…"), "changeOutputDir", ctx.outputDir));
       // Likewise the way back from a chosen display that is gone, as Settings offers it.
-      else if (!resolution.ok && primaryDisplayChoosable(ctx.displays)) actions.push(item(text("Use Primary display"), { setDisplay: { kind: "primary" } }));
-      // Then the other sources (D2): a window picked by click, or a display. No window is listed here: a menu has no
-      // thumbnails or highlight to tell windows with the same title apart.
-      actions.push(item(text("Record another window…"), "pickWindow", text("Click the window to record. Esc cancels.")));
-      actions.push(recordScreen(ctx, language));
+      else if (!resolution.ok && defaultMatters && primaryDisplayChoosable(ctx.displays)) actions.push(item(text("Use Primary display"), { setDisplay: { kind: "primary" } }));
+      // Then the other sources (D2), each starting at once: a window picked by click, or a screen. No window is listed
+      // here: a menu has no thumbnails or highlight to tell windows with the same title apart.
+      actions.push(...otherSources(ctx));
+      return model("idle", "", status, [...actions, ...inputItems()], lines, false, inputAlerts());
       // The one preference in the menu (plan 074, the maintainer's choice): narrating is decided per recording, where
       // recordings start. Idle's only, since a session locks it as Settings does. Under a heading that says what the
       // ticks mean (2026-10-26, the maintainer's request: "Record microphone" read as an action, or as a permission), the
       // inputs by name alone, as macOS menus group their choices.
       // Each input on is named with its device (plan 097), and a known problem adds a line under it that opens the
       // Recording Studio, where it is fixed; a problem only a session can tell waits for one.
-      const microphone = ctx.microphone?.enabled ?? false;
-      const names = inputNames(ctx);
-      const problems = inputProblems(state, ctx);
-      const named = (input: PlainMessageKey, on: boolean, device: string): string => on ? t("{input} — {device}", language, { input: text(input), device }) : text(input);
-      const problemLine = (problem: { text: string; waiting?: true } | undefined): TrayMenuItem[] =>
-        problem && !problem.waiting ? [item(problem.text, "openStudio", text("Opens the Recording Studio."))] : [];
-      actions.push(SEPARATOR, { kind: "item", label: text("Include in recordings"), enabled: false, header: true });
-      // The system's sound first (plan 101): no device and no permission of its own, so no name and no problem line.
-      const systemAudio = ctx.systemAudio ?? true;
-      actions.push({ kind: "item", label: text("System audio"), enabled: true, action: { setSystemAudio: !systemAudio }, checked: systemAudio });
-      actions.push({ kind: "item", label: named("Microphone", microphone, names.microphone), enabled: true, action: { setMicrophone: !microphone }, checked: microphone });
-      actions.push(...problemLine(problems.microphone));
-      // The camera's switch beside it (plan 075, D10), where the camera is available.
-      if (ctx.camera?.available) {
-        const camera = ctx.camera.enabled;
-        actions.push({ kind: "item", label: named("Camera", camera, names.camera), enabled: true, action: { setCamera: !camera }, checked: camera });
-        actions.push(...problemLine(problems.camera));
+      function inputItems(): TrayMenuItem[] {
+        const items: TrayMenuItem[] = [];
+        const microphone = ctx.microphone?.enabled ?? false;
+        const names = inputNames(ctx);
+        const problems = inputProblems(state, ctx);
+        const named = (input: PlainMessageKey, on: boolean, device: string): string => on ? t("{input} — {device}", language, { input: text(input), device }) : text(input);
+        const problemLine = (problem: { text: string; waiting?: true } | undefined): TrayMenuItem[] =>
+          problem && !problem.waiting ? [item(problem.text, "openStudio", text("Opens the Recording Studio."))] : [];
+        items.push(SEPARATOR, { kind: "item", label: text("Include in recordings"), enabled: false, header: true });
+        // The system's sound first (plan 101): no device and no permission of its own, so no name and no problem line.
+        const systemAudio = ctx.systemAudio ?? true;
+        items.push({ kind: "item", label: text("System audio"), enabled: true, action: { setSystemAudio: !systemAudio }, checked: systemAudio });
+        items.push({ kind: "item", label: named("Microphone", microphone, names.microphone), enabled: true, action: { setMicrophone: !microphone }, checked: microphone });
+        items.push(...problemLine(problems.microphone));
+        // The camera's switch beside it (plan 075, D10), where the camera is available.
+        if (ctx.camera?.available) {
+          const camera = ctx.camera.enabled;
+          items.push({ kind: "item", label: named("Camera", camera, names.camera), enabled: true, action: { setCamera: !camera }, checked: camera });
+          items.push(...problemLine(problems.camera));
+        }
+        return items;
       }
-      return model("idle", "", status, actions, lines, false, [problems.microphone, problems.camera].filter((problem) => problem && !problem.waiting).map((problem) => problem!.text));
+      function inputAlerts(): string[] {
+        const problems = inputProblems(state, ctx);
+        return [problems.microphone, problems.camera].filter((problem) => problem && !problem.waiting).map((problem) => problem!.text);
+      }
     }
     case "starting":
       // The shortcut cancels too once the start has lasted a second (plan 065), so it is named as in the countdown.
@@ -297,22 +316,69 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
   }
 }
 
-/** What idle's Start recording records (D2): the remembered window, or the display when it can be recorded. */
-function startSourceName(ctx: AppContext, resolution: DisplayResolution, language: Language): string | undefined {
-  const source = ctx.source ?? ctx.display;
-  if (source.kind === "window") return windowName(source.app.name || source.app.id, source.title, language);
-  // The display by the name the system gives it; one without a name leaves the item plain, as does one that is gone.
-  return resolution.ok && resolution.label.trim() ? resolution.label.trim() : undefined;
+/**
+ * What idle's Start recording records (D2; issue #53): the source chosen for one recording, or the default screen,
+ * marked as such while recordings go back to it. A default screen that is gone leaves the item plain.
+ */
+function startSourceName(ctx: AppContext, resolution: DisplayResolution): string | undefined {
+  if (ctx.sourceChoice === "once" && ctx.source) return sourceName(ctx, ctx.source);
+  if (!resolution.ok || !resolution.label.trim()) return undefined;
+  // The display by the name the system gives it now.
+  const name = resolution.label.trim();
+  return ctx.returnToDefaultScreen ?? true ? t("{label} — Default", ctx.language, { label: name }) : name;
 }
 
-/** Record screen (D2): one display is recorded at once; several are a submenu, the primary first. */
-function recordScreen(ctx: AppContext, language: Language): TrayMenuItem {
+/** The screens that can be chosen, the primary first, each by its name and the default marked (issue #53). */
+function screenItems(ctx: AppContext, entry: "menu" | "editable"): TrayMenuItem[] {
   const choosable = ctx.displays.filter((display) => uniqueDisplay(ctx.displays, display.id) !== undefined);
-  if (choosable.length <= 1) return item(t("Record screen", language), { recordDisplay: { kind: "primary" } });
   const ordered = [...choosable].sort((a, b) => Number(b.primary) - Number(a.primary));
-  return { kind: "item", label: t("Record screen", language), enabled: true,
-    submenu: ordered.map((display) => item(displayLabel(display, language),
-      display.primary ? { recordDisplay: { kind: "primary" } } : { recordDisplay: { kind: "display", id: display.id, label: display.label } })) };
+  const returns = ctx.returnToDefaultScreen ?? true;
+  const defaultId = ctx.display.kind === "display" ? ctx.display.id : ctx.displays.find((display) => display.primary)?.id;
+  return ordered.map((display) => {
+    const name = screenName(ctx, { kind: "display", id: display.id, label: display.label });
+    const label = returns && display.id === defaultId ? t("{label} — Default", ctx.language, { label: name }) : name;
+    // Every screen by the id it was shown with: the resolver tells whether it is still the default screen when it is
+    // chosen, so a choice never moves to whichever display becomes primary meanwhile (council rounds 1 and 3).
+    const preference = { kind: "display" as const, id: display.id, label: display.label };
+    return item(label, entry === "editable" ? { recordDisplayEditable: preference } : { recordDisplay: preference });
+  });
+}
+
+/** The nothing-chosen layout's sources (issue #53): every screen, then Record a window…, each starting at once. */
+function sourceItems(ctx: AppContext, entry: "menu" | "editable"): TrayMenuItem[] {
+  return [...screenItems(ctx, entry), item(t("Record a window…", ctx.language), entry === "editable" ? "pickWindowEditable" : "pickWindow",
+    t("Click the window to record. Esc cancels.", ctx.language))];
+}
+
+/**
+ * The heading over the sources when nothing is chosen (issue #53), under a line saying what went if anything did: two
+ * short lines keep the menu narrow (the desktop round of 2026-12-05).
+ */
+function chooseHeadings(ctx: AppContext): TrayMenuItem[] {
+  const heading = (label: string): TrayMenuItem => ({ kind: "item", label, enabled: false, header: true });
+  return [...(ctx.lost ? [heading(lostText(ctx, ctx.lost))] : []), heading(t("Choose a source to start recording", ctx.language))];
+}
+
+/**
+ * The shortcut's popup when nothing is chosen (issue #53, the maintainer's choices of 2026-12-05): the same heading and
+ * sources as the menu's nothing-chosen layout, at the top centre of the screen.
+ */
+export function sourcesPopup(ctx: AppContext): TrayMenuItem[] {
+  return [...chooseHeadings(ctx), ...sourceItems(ctx, "menu")];
+}
+
+/**
+ * The other sources once one is set (D2; issue #53, the review's rounds 2–6): Record a window…, then the screens, each
+ * starting at once. Several are a submenu, Record a screen ▸; one is a plain item, only when the first item does not
+ * already record it.
+ */
+function otherSources(ctx: AppContext): TrayMenuItem[] {
+  const window = item(t("Record a window…", ctx.language), "pickWindow", t("Click the window to record. Esc cancels.", ctx.language));
+  const screens = screenItems(ctx, "menu");
+  if (screens.length > 1) return [window, { kind: "item", label: t("Record a screen", ctx.language), enabled: true, submenu: screens }];
+  const only = screens[0];
+  if (!only || only.kind !== "item" || ctx.sourceChoice !== "once" || ctx.source?.kind !== "window") return [window];
+  return [window, { ...only, label: t("Record {screen}", ctx.language, { screen: only.label }) }];
 }
 
 /** The line under Stop while a window records (D9): the window, and the time when the menu opened. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SourceStart, type SourceStartDeps } from "./source-start";
-import type { WindowInfo } from "../../shared/display";
+import type { DisplayPreference, WindowInfo } from "../../shared/display";
 import type { ResolvedSource } from "./source-resolver";
 import type { PickResult } from "./window-picker";
 
@@ -15,14 +15,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup(options: { windowSource?: boolean } = {}) {
+function setup(options: { displaySource?: boolean } = {}) {
   let idle = true;
   const resolving = deferred<ResolvedSource>();
   const picking = deferred<PickResult>();
   const logs: string[] = [];
   const deps = {
-    windowSource: () => options.windowSource ?? true,
+    displaySource: () => options.displaySource ?? false,
     resolve: vi.fn(() => resolving.promise),
+    chooseDisplay: vi.fn((_display: DisplayPreference) => {}),
+    offerSources: vi.fn((_entry: string) => {}),
     pick: vi.fn(() => picking.promise),
     cancelPick: vi.fn(() => picking.resolve({ kind: "cancelled", reason: "shortcut" })),
     idle: () => idle,
@@ -37,7 +39,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("SourceStart (plan 103, step 4)", () => {
   it("starts a display at once, without listing or picking", () => {
-    const { starts, deps } = setup({ windowSource: false });
+    const { starts, deps } = setup({ displaySource: true });
     starts.start("toggle");
     expect(deps.begin).toHaveBeenCalledWith("toggle", undefined);
     expect(deps.resolve).not.toHaveBeenCalled();
@@ -89,7 +91,7 @@ describe("SourceStart (plan 103, step 4)", () => {
   });
 
   it("Record another window… picks first, whatever settings keep", async () => {
-    const { starts, deps, picking } = setup({ windowSource: false });
+    const { starts, deps, picking } = setup({ displaySource: true });
     starts.pickWindow();
     expect(deps.resolve).not.toHaveBeenCalled();
     expect(deps.pick).toHaveBeenCalledOnce();
@@ -138,23 +140,65 @@ describe("SourceStart (plan 103, step 4)", () => {
     expect(starts.busy).toBe(false);
   });
 
-  it("Record screen holds every other start off through its save, and starts the display only once saved (review pass 2)", async () => {
-    const { starts, deps } = setup();
-    const saving = deferred<boolean>();
-    starts.recordDisplay(() => saving.promise);
-    expect(starts.busy).toBe(true);
-    starts.start("toggle");
-    starts.pickWindow();
-    expect(deps.resolve).not.toHaveBeenCalled();
-    expect(deps.pick).not.toHaveBeenCalled();
-    saving.resolve(true);
-    await flush();
+  it("a screen the menus list becomes the source and starts at once, editable when chosen under Start editable recording ▸ (issue #53)", () => {
+    const builtIn: DisplayPreference = { kind: "display", id: "1", label: "Built-in Display" };
+    const { starts, deps } = setup({ displaySource: true });
+    starts.recordDisplay(builtIn);
+    expect(deps.chooseDisplay).toHaveBeenCalledWith(builtIn);
+    // A display needing nothing found starts at once.
     expect(deps.begin).toHaveBeenCalledWith("menu", undefined);
-    expect(starts.busy).toBe(false);
-    const refused = setup();
-    refused.starts.recordDisplay(async () => false);
+    starts.recordDisplay(builtIn, "editable");
+    expect(deps.begin).toHaveBeenLastCalledWith("editable", undefined);
+    const busy = setup();
+    busy.setIdle(false);
+    busy.starts.recordDisplay(builtIn);
+    expect(busy.deps.chooseDisplay).not.toHaveBeenCalled();
+  });
+
+  it("asks the resolver for a screen the menus chose once, so one unplugged meanwhile is told as lost (council round 2)", async () => {
+    const builtIn: DisplayPreference = { kind: "display", id: "1", label: "Built-in Display" };
+    const { starts, deps, resolving } = setup();
+    starts.recordDisplay(builtIn);
+    expect(deps.resolve).toHaveBeenCalledOnce();
+    resolving.resolve({ kind: "choose" });
     await flush();
-    expect(refused.deps.begin).not.toHaveBeenCalled();
-    expect(refused.starts.busy).toBe(false);
+    expect(deps.begin).not.toHaveBeenCalled();
+    expect(deps.offerSources).toHaveBeenCalledWith("menu");
+  });
+
+  it("keeps a left click set to record apart from the shortcut: it cancels picking too, and is the entry the sources are offered for (council round 4)", async () => {
+    const offered = setup();
+    offered.starts.start("click");
+    offered.resolving.resolve({ kind: "choose" });
+    await flush();
+    expect(offered.deps.offerSources).toHaveBeenCalledWith("click");
+    const picking = setup();
+    picking.starts.pickWindow();
+    await flush();
+    picking.starts.start("click");
+    expect(picking.deps.cancelPick).toHaveBeenCalledOnce();
+  });
+
+  it("offers the sources when nothing is chosen, naming the entry, and starts nothing (issue #53)", async () => {
+    const { starts, deps, resolving } = setup();
+    starts.start("toggle");
+    resolving.resolve({ kind: "choose" });
+    await flush();
+    expect(deps.offerSources).toHaveBeenCalledWith("toggle");
+    expect(deps.begin).not.toHaveBeenCalled();
+    expect(deps.pick).not.toHaveBeenCalled();
+    expect(starts.busy).toBe(false);
+  });
+
+  it("tells picking why it opened when the chosen window is not on screen, and nothing when asked for", async () => {
+    const { starts, deps, resolving, picking } = setup();
+    starts.start("menu");
+    resolving.resolve({ kind: "pick", reason: "notFound" });
+    await flush();
+    expect(deps.pick).toHaveBeenCalledWith("notFound");
+    picking.resolve({ kind: "cancelled", reason: "esc" });
+    await flush();
+    starts.pickWindow("editable");
+    expect(deps.pick).toHaveBeenLastCalledWith(undefined);
   });
 });

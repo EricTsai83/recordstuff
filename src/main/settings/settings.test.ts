@@ -169,7 +169,7 @@ describe("SettingsStore", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().outputDir).toBe("/Volumes/External/Recordings");
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
@@ -279,7 +279,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     const second = store();
     expect(second.quality).toEqual(custom);
@@ -300,7 +300,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
   });
 
@@ -355,7 +355,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -456,7 +456,7 @@ describe("hotkey settings (plan 016)", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
     });
     expect(store().hotkey).toEqual(custom);
     // Disabling remembers the chosen accelerator so re-enabling restores it.
@@ -1097,5 +1097,18 @@ describe("the file name pattern and the Recordings layout (2026-10-05)", () => {
     await expect(s.setLibraryPreviewSound("on" as never)).rejects.toThrow("unsupported preview sound");
     await s.setLibraryPreviewSound(false);
     expect(store().libraryPreviewSound).toBe(false);
+  });
+});
+
+describe("after a recording, go back to the default screen (issue #53, 2026-12-05)", () => {
+  it("is on by default, saves a change, and reads a value that is not a boolean as on", async () => {
+    const first = store();
+    expect(first.returnToDefaultScreen).toBe(true);
+    await first.setReturnToDefaultScreen(false);
+    expect(JSON.parse(await fs.readFile(filePath, "utf8")).returnToDefaultScreen).toBe(false);
+    expect(store().returnToDefaultScreen).toBe(false);
+    const raw = JSON.parse(await fs.readFile(filePath, "utf8"));
+    await fs.writeFile(filePath, JSON.stringify({ ...raw, returnToDefaultScreen: "no" }));
+    expect(store().returnToDefaultScreen).toBe(true);
   });
 });

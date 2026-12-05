@@ -13,7 +13,7 @@ import type { CameraLayout } from "../../shared/camera-layout";
 import type { AudioVolume } from "../../shared/audio-volume";
 import type { RecordingResult, RecordingResultAction } from "../../shared/recording-result";
 import type { Appearance, LibraryLayout, TrayClick } from "../../shared/appearance";
-import type { DisplayInfo, DisplayPreference, DisplayFailure, RecordingSource } from "../../shared/display";
+import type { DisplayInfo, DisplayPreference, DisplayFailure, LostSource, RecordingSource } from "../../shared/display";
 import type { SystemUiChoice } from "../../shared/system-ui";
 import type { Language, PlainMessageKey } from "../../shared/i18n";
 import type { QualitySettings } from "../../shared/quality";
@@ -64,13 +64,17 @@ export type AppAction =
   | "start"
   /** Start recording with this one recording editable (2026-10-25), while the setting stays off; macOS only. */
   | "startEditable"
-  /** Record another window… (plan 103, D2): picking by click, then recording the window picked. */
+  /** Record a window… (plan 103, D2): picking by click, then recording the window picked. */
   | "pickWindow"
-  /** Record screen ▸ (D2): the display becomes the source and its recording starts. */
+  /** Record a window… under Start editable recording ▸ (issue #53): the same, with this one recording editable. */
+  | "pickWindowEditable"
+  /** A screen the menus list (issue #53, 2026-12-05): it becomes the source (one recording's, or the default), which starts. */
   | { recordDisplay: DisplayPreference }
+  /** The same under Start editable recording ▸, with this one recording editable. */
+  | { recordDisplayEditable: DisplayPreference }
   /** The menu bar's first line while a window records (D10): brings the recorded window's app forward. */
   | "showRecordedWindow"
-  /** A window chosen in the Studio's grid, by the id and process it was listed with: settings remember its app and title. */
+  /** A window chosen in a window grid, by the id and process it was listed with, for one recording (issue #53). */
   | { chooseWindow: { id: number; pid: number } }
   /** Also record other apps' sound while a window records (2026-12-03, the maintainer's decision on issue #61). */
   | { setOtherAppsAudio: boolean }
@@ -127,6 +131,8 @@ export type AppAction =
   | { setStudioOnStart: boolean }
   /** Raise the recorded window itself, through Accessibility (2026-12-02); macOS only. */
   | { setRaiseWindow: boolean }
+  /** After a recording, go back to the default screen (issue #53, 2026-12-05). */
+  | { setReturnToDefaultScreen: boolean }
   /** The System audio switch (plan 101): whether recordings capture the system's sound. */
   | { setSystemAudio: boolean }
   | { setMicrophone: boolean }
@@ -202,11 +208,19 @@ export interface AppContext {
   historyFailed?: boolean;
   historyLimit?: number;
   displays: DisplayInfo[];
+  /** The default screen (issue #53, 2026-12-05): what recordings go back to while `returnToDefaultScreen`. */
   display: DisplayPreference;
-  /** What the next start records (plan 103): a display, or the window settings remember; absent is `display`. */
+  /** What the next start records (source-resolver.ts `source`); absent is `display`, unless `sourceChoice` is `none`. */
   source?: RecordingSource;
-  /** The chosen window that closed, so recordings went back to the display (source-resolver.ts `closedWindow`). */
-  closedWindow?: { app: string; title: string };
+  /**
+   * How `source` came (issue #53): `once` chosen for one recording, `none` nothing chosen (the setting is off), absent
+   * the default screen.
+   */
+  sourceChoice?: "once" | "none";
+  /** After a recording, go back to the default screen (issue #53, 2026-12-05); absent is on. */
+  returnToDefaultScreen?: boolean;
+  /** The chosen source that went before it was recorded, until a source is chosen (source-resolver.ts `lost`). */
+  lost?: LostSource;
   /**
    * The window the recording in progress records (plan 103, D9), named by the menu bar's first line, and the time it
    * has recorded when the menu opened; absent while a display records.

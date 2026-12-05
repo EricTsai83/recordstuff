@@ -64,6 +64,8 @@ body,
   color: #fff;
   font-family: -apple-system, system-ui, "Segoe UI", sans-serif;
   font-size: 13px;
+  /* The source on one line, what the recording starts without on the next (issue #53). */
+  white-space: pre-line;
   line-height: 1.35;
   text-align: right;
 }
