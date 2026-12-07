@@ -67,6 +67,24 @@ describe("DeviceLists", () => {
     expect(deps.log).toHaveBeenCalledWith("microphone: the inputs could not be listed: no audio media type");
   });
 
+  it("forgets the last cameras when a listing fails, so an empty list always means none connected (2026-12-07)", async () => {
+    const listCameras = vi.fn<DeviceListsDeps["listCameras"]>(async () => []);
+    const { lists } = setup({ listCameras });
+    await lists.refreshCameras();
+    expect(lists.cameras).toEqual([]);
+    // Ended by a session starting (no longer allowed): the last list stands.
+    let allowed = true;
+    const ended = setup({ listCameras, allowed: () => allowed });
+    await ended.lists.refreshCameras();
+    allowed = false;
+    listCameras.mockRejectedValueOnce(new Error("a recording started before the inputs were listed"));
+    await ended.lists.refreshCameras().catch(() => undefined);
+    expect(ended.lists.cameras).toEqual([]);
+    listCameras.mockRejectedValueOnce(new Error("camera_unavailable|the cameras could not be listed"));
+    await lists.refreshCameras();
+    expect(lists.cameras).toBeUndefined();
+  });
+
   it("lists nothing while a session runs, and no cameras where the engine records none", async () => {
     const locked = setup({ allowed: () => false });
     await locked.lists.refreshMicrophones();

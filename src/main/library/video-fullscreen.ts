@@ -8,7 +8,9 @@
  *
  * On macOS the window takes the simple fullscreen while still hidden and already the screen's size, so nothing
  * grows and no Space opens; the menu bar and the Dock step aside while it shows. Elsewhere it is created
- * fullscreen. Only one plays at a time; a new request ends the one before.
+ * fullscreen, without background throttling: hidden, its page drew nothing on Windows, so the first frame came only
+ * with the 2 s timeout, on 10 of 13 entries in a Windows log of 2026-12-07, each 10–20 ms after the window was shown.
+ * Only one plays at a time; a new request ends the one before.
  *
  * While the player's window is open, a page waits loaded and hidden on macOS (`prepare`), and a request hands it the
  * recording instead of creating a window and loading a page: 140 ms of the 200 between the click and the first frame
@@ -170,7 +172,10 @@ export class VideoFullScreen {
       skipTaskbar: true,
       title: "RecordStuff",
       ...(mac ? { fullscreenable: false, enableLargerThanScreen: true } : { fullscreen: true }),
-      webPreferences: { preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+      webPreferences: { preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        // Elsewhere a hidden page is throttled and draws no frame until shown, so it is drawn while hidden: the window
+        // lives only while it plays (the countdown overlay and the camera preview do the same).
+        ...(mac ? {} : { backgroundThrottling: false }) },
     });
     window.setOpacity(0);
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

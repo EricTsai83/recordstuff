@@ -205,8 +205,16 @@ describe("a recording played full screen in a window of its own (2026-10-05)", (
   it("is created fullscreen elsewhere, where the simple kind does not exist", async () => {
     void create("win32").play({ src: "s", state, display, language: "en" });
     const window = electron.FakeWindow.instances[0]!;
-    expect(window.options).toMatchObject({ fullscreen: true });
+    // Hidden until its first frame, but drawn meanwhile: Windows drew nothing for it hidden (2026-12-07).
+    expect(window.options).toMatchObject({ fullscreen: true, show: false, webPreferences: { backgroundThrottling: false } });
+    expect(window.shown).toBe(false);
     await ready(window);
     expect([window.shown, window.simple]).toEqual([true, false]);
+  });
+
+  it("keeps macOS's background throttling, where a hidden page draws its first frame", () => {
+    void create("darwin").play({ src: "s", state, display, language: "en" });
+    const window = electron.FakeWindow.instances[0]!;
+    expect((window.options.webPreferences as Record<string, unknown>).backgroundThrottling).toBeUndefined();
   });
 });
