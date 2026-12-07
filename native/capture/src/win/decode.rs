@@ -18,7 +18,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::core::Interface;
 
 use super::capture::{Captured, Frame, Gpu, Pool};
-use super::mft::{bytes, pack, sample, set_codec_flag};
+use super::mft::{bytes, pack, sample, set_codec, set_codec_flag};
 use super::{Mta, com, media_foundation};
 use crate::avc;
 use crate::edit::remux::VideoFormat;
@@ -207,9 +207,15 @@ impl Drop for Decoder {
 /// not decode there, in memory otherwise.
 fn open(gpu: &Gpu, width: u32, height: u32, on_gpu: bool) -> Result<(IMFTransform, Option<IMFDXGIDeviceManager>), String> {
     let transform: IMFTransform = unsafe { CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER) }.map_err(failing("the H.264 decoder"))?;
-    if let Ok(codec) = transform.cast::<ICodecAPI>() {
-        // Each picture out as its sample goes in: recordings never reorder.
-        set_codec_flag(&codec, &CODECAPI_AVLowLatencyMode, true);
+    // Each picture out as its sample goes in: recordings never reorder. Set as Chromium sets it on this decoder, as an
+    // attribute (UINT32), then through ICodecAPI as each type the decoder may want; a decoder that takes none is said in
+    // the log, as its pictures may then come out a sample late.
+    let attribute = unsafe { transform.GetAttributes() }.is_ok_and(|attributes| unsafe { attributes.SetUINT32(&CODECAPI_AVLowLatencyMode, 1) }.is_ok());
+    let codec = transform
+        .cast::<ICodecAPI>()
+        .is_ok_and(|codec| set_codec(&codec, &CODECAPI_AVLowLatencyMode, 1) || set_codec_flag(&codec, &CODECAPI_AVLowLatencyMode, true));
+    if !attribute && !codec {
+        eprintln!("export: the H.264 decoder took no low-latency mode; pictures may come out a sample late");
     }
     let manager = if on_gpu {
         let attributes = unsafe { transform.GetAttributes() }.map_err(failing("the decoder's attributes"))?;

@@ -88,6 +88,10 @@ impl Renderer for WinRenderer {
             screen.avcc.get(3).copied(),
             encoded.clone(),
             self.software.clone(),
+            {
+                let control = self.control.clone();
+                Arc::new(move || control.paused())
+            },
         )
         .map_err(|e| e.detail)?;
         eprintln!(
@@ -297,7 +301,10 @@ impl VideoRender for WinVideo {
             return Err(format!("{} kept pictures did not decode", self.pending.iter().filter(|p| p.is_some()).count()));
         }
         // A drain that failed, or an encoder that stopped, is a failure here even when every picture came back.
-        self.encoder.drained()?;
+        if let Err(detail) = self.encoder.drained() {
+            // The encoder's own words when it said them, for the log.
+            return Err(self.encoded.take().err().unwrap_or(detail));
+        }
         let media = self.encoded.take()?;
         // Every picture given to the encoder came back as a sample: one missing would hold the picture before it over
         // the gap, so the export fails (and runs again in software) instead.

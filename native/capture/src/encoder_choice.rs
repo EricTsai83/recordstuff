@@ -72,10 +72,19 @@ impl Record {
 
     /// Sets `key` and writes the record through a temporary name of this process's; a failure is ignored, as above.
     /// What the file holds now is read first and kept, so encoders that keep records at once (an editable recording's
-    /// screen and camera track, an export beside a recording) never write over each other's results.
+    /// screen and camera track, an export's process beside a recording's) never write over each other's results: the
+    /// read and the write are one step under a lock of this process's threads and a file lock beside the record, which
+    /// other processes take too (without it, as when the folder cannot be written, the write goes ahead as before).
     fn set(&mut self, key: String, value: String) {
         static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _writing = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _locked = self.path.as_ref().and_then(|path| {
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+            lock.lock().ok().map(|()| lock)
+        });
         if let Some(path) = &self.path {
             let now = Self::load(path);
             for (known, value) in now.entries {

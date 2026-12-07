@@ -75,7 +75,8 @@ impl CameraTrack {
         let encoder = H264Encoder::new(gpu, WIDTH, HEIGHT, frame_rate, bitrate, output.clone())?;
         let black = scaler.frame(None).map_err(failed)?;
         encoder.encode(&black, 0, true).map_err(failed)?;
-        encoder.flush();
+        // Its parameter sets count only once the priming drained: an encoder that failed meanwhile records no track.
+        encoder.drained().map_err(failed)?;
         let spec = output.format.lock().unwrap().clone().ok_or_else(|| failed("no parameter sets".into()))?;
         output.primed.store(true, Ordering::Release);
         let description = format!("camera track: {}x{} at {} kbps, {}", WIDTH, HEIGHT, bitrate / 1000, encoder.description);

@@ -54,25 +54,30 @@ pub struct H264Encoder {
 unsafe impl Send for H264Encoder {}
 unsafe impl Sync for H264Encoder {}
 
+/// Whether an export holds its pictures back on purpose (paused while a recording runs), for the encoder's watchdog.
+pub type Held = Arc<dyn Fn() -> bool + Send + Sync>;
+
 impl H264Encoder {
     /// The hardware encoder when encoder_choice.rs allows it and it is there and works, the software encoder otherwise.
     pub fn new(gpu: Arc<Mta<Gpu>>, width: u32, height: u32, frame_rate: u32, bitrate: u32, sink: Arc<dyn VideoSink>) -> Result<Self, CaptureError> {
-        Self::chosen(gpu, (width, height, frame_rate, bitrate), None, sink, None, true)
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), None, sink, None, None)
     }
 
     /// An export's encoder (plan 087's rendered export on Windows): chosen as a recording's, with its self-test and
     /// the record of failed adapters, the software one at the source's H.264 `level` (`level_idc`); `software` forces
     /// the software encoder, and says why (an export that failed on the GPU, run again). Unlike a recording's, a
-    /// hardware encoder that fails before its first sample does not hand its frames to the software encoder: the export
-    /// fails, and edit/render.rs runs it again wholly in software, off the GPU.
+    /// hardware encoder that fails before its first sample, or that was chosen and cannot be opened, does not give way
+    /// to the software encoder on the same device: the export fails, and edit/render.rs runs it again wholly in
+    /// software, off the GPU. `held` stops the watchdog's clock while the export is paused.
     pub fn for_export(
         gpu: Arc<Mta<Gpu>>,
         (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
         level: Option<u8>,
         sink: Arc<dyn VideoSink>,
         software: Option<String>,
+        held: Held,
     ) -> Result<Self, CaptureError> {
-        Self::chosen(gpu, (width, height, frame_rate, bitrate), level, sink, software, false)
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), level, sink, software, Some(held))
     }
 
     fn chosen(
@@ -81,7 +86,8 @@ impl H264Encoder {
         level: Option<u8>,
         sink: Arc<dyn VideoSink>,
         software: Option<String>,
-        recover: bool,
+        // An export's (its hold), or None for a recording's.
+        export: Option<Held>,
     ) -> Result<Self, CaptureError> {
         if let Some(why) = software {
             return Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, why);
@@ -120,9 +126,17 @@ impl H264Encoder {
                                         record,
                                         (width, height, frame_rate, bitrate),
                                         sink.clone(),
-                                        (level, recover),
+                                        (level, export.clone()),
                                     ) {
                                         Ok(encoder) => return Ok(encoder),
+                                        // An export's chosen hardware encoder that cannot open fails the export, which
+                                        // runs again off the GPU.
+                                        Err(why) if export.is_some() => {
+                                            return Err(CaptureError::new(
+                                                "capture_start_failed",
+                                                format!("{}'s hardware encoder could not be opened: {why}", adapter.name),
+                                            ));
+                                        }
                                         Err(why) => why,
                                     }
                                 }
@@ -159,9 +173,9 @@ impl H264Encoder {
         mut record: Record,
         (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
         sink: Arc<dyn VideoSink>,
-        // The software encoder's level when it takes over, and whether it takes over (a recording) or the failure is
-        // reported (an export, run again wholly in software).
-        (level, recover): (Option<u8>, bool),
+        // The software encoder's level when it takes over, and the export's hold: a recording's encoder (None) gives way
+        // to the software encoder before its first sample, an export's reports the failure (run again in software).
+        (level, export): (Option<u8>, Option<Held>),
     ) -> Result<Self, String> {
         let (sender, messages) = channel::<Message<Frame>>();
         let (ready, made) = channel::<Result<(), String>>();
@@ -181,13 +195,16 @@ impl H264Encoder {
                     }
                 };
                 let _ = ready.send(Ok(()));
-                let ended = async_encoder::drive(&mut transform, &messages, &sink, (width, height, frame_rate), Watchdog::default());
+                let recover = export.is_none();
+                let held = move || export.as_ref().is_some_and(|held| held());
+                let ended = async_encoder::drive_held(&mut transform, &messages, &sink, (width, height, frame_rate), Watchdog::default(), &held);
                 drop(transform);
-                let Ended::Failed { detail, fallback } = ended else { return };
+                let Ended::Failed { detail, fallback, unanswered } = ended else { return };
                 record.failed(&adapter, &detail);
-                match fallback.filter(|_| recover) {
-                    // Nothing reached the muxer: the software encoder takes over silently, from the first frame.
-                    Some(fallback) => {
+                match fallback {
+                    // Nothing reached the muxer: a recording's software encoder takes over silently, from the first
+                    // frame.
+                    Some(fallback) if recover => {
                         eprintln!("H.264: {}'s hardware encoder failed before its first sample ({detail}); the software encoder records", adapter.name);
                         let transform = match Transform::with_level(width, height, frame_rate, bitrate, level) {
                             Ok(transform) => transform,
@@ -215,9 +232,12 @@ impl H264Encoder {
                         });
                         transform.run(held.into_iter().chain(rest.flatten()), sink, width, height);
                     }
-                    None => {
+                    fallback => {
                         eprintln!("H.264: {}'s hardware encoder stopped ({detail})", adapter.name);
                         sink.failed(format!("the hardware H.264 encoder stopped: {detail}"));
+                        // Let go only now (an export's frames and flush too), so a caller waiting on its flush (an
+                        // export's `drained`) finds the failure.
+                        drop((fallback, unanswered));
                     }
                 }
             })
@@ -520,12 +540,19 @@ impl Transform {
                         sink.dropped();
                     }
                     discontinuity = true;
-                    // Answered only once it succeeded: a failed drain leaves the flush unanswered, which the caller
-                    // reads as a failure (`H264Encoder::finish`), and is reported below.
-                    if result.is_ok() {
-                        let _ = done.send(());
+                    // Answered only once it succeeded; a failed drain is reported before the flush is let go unanswered,
+                    // so the caller (`drained`) reads it as a failure and finds the encoder's own words.
+                    match result {
+                        Ok(()) => {
+                            let _ = done.send(());
+                            Ok(())
+                        }
+                        Err(detail) => {
+                            sink.failed(detail);
+                            drop(done);
+                            return;
+                        }
                     }
-                    result
                 }
             };
             if let Err(detail) = result {
