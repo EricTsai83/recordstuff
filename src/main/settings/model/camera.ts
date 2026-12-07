@@ -162,7 +162,8 @@ export function cameraGroups(ctx: AppContext, unlocked: boolean): Group[] {
     label: camera.devices ? t("{label} — Not connected", language, { label: stored.label }) : stored.label,
     enabled: !camera.devices, checked: true, action: { setCameraDevice: stored } });
   const device = group("cameraDevice", t("Camera device", language), unlocked && camera.enabled, choices);
-  if (missing && camera.devices) {
+  // None connected at all: the row says so (inputs.ts), and no default camera is there to fall back to.
+  if (missing && camera.devices && camera.devices.length > 0) {
     device.note = t("Recordings use the system default camera until {label} is connected.", language, { label: stored.label });
     device.noteKind = "status";
   }

@@ -8,7 +8,9 @@
  *
  * On macOS the window takes the simple fullscreen while still hidden and already the screen's size, so nothing
  * grows and no Space opens; the menu bar and the Dock step aside while it shows. Elsewhere it is created
- * fullscreen. Only one plays at a time; a new request ends the one before.
+ * fullscreen, without background throttling: hidden, its page drew nothing on Windows, so the first frame came only
+ * with the 2 s timeout, on 10 of 13 entries in a Windows log of 2026-12-07, each 10–20 ms after the window was shown.
+ * Only one plays at a time; a new request ends the one before.
  *
  * While the player's window is open, a page waits loaded and hidden on macOS (`prepare`), and a request hands it the
  * recording instead of creating a window and loading a page: 140 ms of the 200 between the click and the first frame
@@ -126,7 +128,7 @@ export class VideoFullScreen {
         timing: { began, warm: Boolean(standby), steps: 0, longestStep: 0, ...(standby ? {} : { created: performance.now() - began }) } };
       this.playing = playing;
       if (!standby) window.webContents.on("did-finish-load", () => { playing.timing.loaded ??= performance.now() - began; });
-      const timeout = setTimeout(() => this.show(playing), VIDEO_TIMING.readyTimeoutMs);
+      const timeout = setTimeout(() => { this.explainTimeout(playing); this.show(playing); }, VIDEO_TIMING.readyTimeoutMs);
       window.on("closed", () => {
         clearTimeout(timeout);
         clearInterval(playing.fade);
@@ -170,11 +172,15 @@ export class VideoFullScreen {
       skipTaskbar: true,
       title: "RecordStuff",
       ...(mac ? { fullscreenable: false, enableLargerThanScreen: true } : { fullscreen: true }),
-      webPreferences: { preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+      webPreferences: { preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        // Elsewhere a hidden page is throttled and draws no frame until shown, so it is drawn while hidden: the window
+        // lives only while it plays (the countdown overlay and the camera preview do the same).
+        ...(mac ? {} : { backgroundThrottling: false }) },
     });
     window.setOpacity(0);
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", event => event.preventDefault());
+    window.webContents.on("did-fail-load", (_event, code, description) => this.options.log(`video fullscreen: page failed to load (${code} ${description})`));
     // A page that died can neither show nor leave: the window goes, and `closed` ends the request (review pass 1, F2).
     window.webContents.on("render-process-gone", (_event, details) => {
       this.options.log(`video fullscreen: renderer gone (${details.reason}); closing the window`);
@@ -247,6 +253,21 @@ export class VideoFullScreen {
     window.focus();
     playing.timing.shown = performance.now() - playing.timing.began;
     this.fade(playing, 1, () => this.logTiming(playing));
+  }
+
+  /**
+   * Diagnostics only (2026-12-07): why a page reported no first frame in time, for a log a tester sends. Read from the
+   * page by main, so its preload exposes nothing more; a page that cannot answer says so.
+   */
+  private explainTimeout(playing: Playing): void {
+    const { window } = playing;
+    if (playing.timing.ready !== undefined || window.isDestroyed()) return;
+    const probe = "(() => { const v = document.querySelector('video'); return [document.visibilityState, v ? `video readyState ${v.readyState}, networkState ${v.networkState}, error ${v.error ? v.error.code : 'none'}` : 'no video element'].join('; '); })()";
+    const said = (state: string): void => this.options.log(`video fullscreen: no first frame after ${VIDEO_TIMING.readyTimeoutMs} ms; shown anyway ` +
+      `(page ${playing.timing.loaded === undefined && !playing.timing.warm ? "still loading" : "loaded"}; ${state})`);
+    window.webContents.executeJavaScript(probe, false).then(
+      (state: unknown) => said(`visibility ${String(state)}`),
+      (cause: unknown) => said(`the page did not answer: ${String(cause)}`));
   }
 
   /** Diagnostics only: which step a slow or uneven entry spent its time in. */

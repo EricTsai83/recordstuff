@@ -28,6 +28,14 @@ export interface InputProblems {
   microphone?: InputProblem;
 }
 
+/**
+ * The last listing found no camera at all (QA on Windows, 2026-12-07): a recording then starts without the camera,
+ * saying so under the countdown, instead of failing as camera_unavailable. Unknown until a listing has run.
+ */
+export function noCameraListed(devices: readonly unknown[] | undefined): boolean {
+  return devices !== undefined && devices.length === 0;
+}
+
 const refused = (access: string | undefined): boolean => access === "denied" || access === "restricted";
 
 /** Each input's problem now, if any; an input switched off has none. */
@@ -47,6 +55,7 @@ export function inputProblems(state: RecordingState, ctx: AppContext): InputProb
     else if (ctx.platform === "darwin" && camera.access === "not-determined" && !camera.session) result.camera = { text: t("Camera access not allowed yet", language) };
     else if (state === "lost") result.camera = { text: t("The camera dropped out", language), session: true };
     else if (state === "notReady") result.camera = { text: t("The camera is not ready", language), session: true };
+    else if (!camera.session && noCameraListed(camera.devices)) result.camera = { text: t("No camera connected", language) };
     else if (missing) result.camera = { text: t("{label} not found", language, { label: stored.label }) };
     else if (state === "waiting") result.camera = { text: t("Waiting for the camera…", language), session: true, waiting: true };
   }

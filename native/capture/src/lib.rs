@@ -906,7 +906,8 @@ impl Task for CamerasTask {
         }
         #[cfg(windows)]
         {
-            Ok(win::camera::list().into_iter().map(|c| CameraInfo { id: c.id, name: c.name, default: c.default }).collect())
+            let cameras = win::camera::list().map_err(|e| failure(e.code, e.detail))?;
+            Ok(cameras.into_iter().map(|c| CameraInfo { id: c.id, name: c.name, default: c.default }).collect())
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         Ok(Vec::new())

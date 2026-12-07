@@ -70,7 +70,7 @@ import { createBringForward } from "./recording/bring-forward";
 import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings, openAccessibilitySettings, openLoginItemSettings } from "./permission/permission";
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
-import { startProblems } from "./settings/model/inputs";
+import { noCameraListed, startProblems } from "./settings/model/inputs";
 import { sourceName } from "./settings/model/recording";
 import { Recorder, savedName } from "./recording/recorder";
 import { SessionSentinels, reportInterruptions } from "./recording/session-sentinel";
@@ -655,6 +655,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         return undefined;
       }
       if (!settings.camera || !cameraAvailable() || (process.platform === "darwin" ? cameraAccess() !== "granted" : accessRefused(cameraAccess()))) return undefined;
+      // No camera connected, as last listed: the recording starts without it, the countdown saying so (inputs.ts).
+      if (noCameraListed(devices.cameras)) { log("camera: none connected when last listed; recording without it"); return undefined; }
       const device = settings.cameraDevice;
       return { ...(device ? { deviceId: device.id } : {}), layout: settings.cameraLayout };
     },
