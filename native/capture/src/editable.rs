@@ -27,6 +27,19 @@ pub const MIX_VERSION: u32 = 2;
 /// A description larger than this is not one the engine wrote, and is not read.
 pub const MAX_BYTES: usize = 4096;
 
+/// The camera's own track's size on every platform: AVCaptureSession's 1280×720 preset on macOS (mac/camera.rs);
+/// other sizes are scaled to it (mac/camera_track.rs, win/camera_track.rs).
+pub const CAMERA_WIDTH: u32 = 1280;
+pub const CAMERA_HEIGHT: u32 = 720;
+/// The camera track's bit rate is the screen's per pixel, not below this.
+const CAMERA_MIN_BITRATE: u32 = 2_000_000;
+
+/// The camera track's bit rate for a screen of `width`×`height` encoded at `bitrate`: the same bits per pixel.
+pub fn camera_bitrate(width: u32, height: u32, bitrate: u32) -> u32 {
+    let scaled = u64::from(bitrate) * u64::from(CAMERA_WIDTH * CAMERA_HEIGHT) / u64::from(width.max(1) * height.max(1)).max(1);
+    (scaled.min(u64::from(bitrate)) as u32).max(CAMERA_MIN_BITRATE)
+}
+
 /// What a sound track holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
@@ -75,6 +88,15 @@ impl Description {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_camera_track_keeps_the_screen_s_bits_per_pixel_within_bounds() {
+        // 1080p at 12 Mbps: 720p is 4/9 of its pixels.
+        assert_eq!(camera_bitrate(1920, 1080, 12_000_000), 5_333_333);
+        // A small screen: the floor, above its own rate; a large one: its bits per pixel.
+        assert_eq!(camera_bitrate(640, 360, 1_000_000), CAMERA_MIN_BITRATE);
+        assert_eq!(camera_bitrate(2880, 1800, 20_000_000), 3_555_555);
+    }
 
     #[test]
     fn a_description_is_json_main_can_read() {

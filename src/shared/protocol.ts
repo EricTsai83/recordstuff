@@ -116,7 +116,7 @@ export interface NativeStart {
   microphone?: MicrophoneChoice;
   /** Compose the camera into the frames (plan 075); absent is off. */
   camera?: CameraChoice;
-  /** Plan 087: record editable (the screen, each sound and the camera on tracks of their own; macOS); absent is off. */
+  /** Plan 087: record editable (the screen, each sound and the camera on tracks of their own; macOS and Windows); absent is off. */
   editable?: boolean;
 }
 

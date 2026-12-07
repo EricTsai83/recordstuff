@@ -47,6 +47,8 @@ pub struct H264Encoder {
     thread: Mutex<Option<JoinHandle<()>>>,
     /// Which encoder records, and why, for the log.
     pub description: String,
+    /// The hardware encoder was chosen (it may since have handed its frames to the software encoder).
+    pub hardware_chosen: bool,
 }
 
 unsafe impl Send for H264Encoder {}
@@ -55,8 +57,34 @@ unsafe impl Sync for H264Encoder {}
 impl H264Encoder {
     /// The hardware encoder when encoder_choice.rs allows it and it is there and works, the software encoder otherwise.
     pub fn new(gpu: Arc<Mta<Gpu>>, width: u32, height: u32, frame_rate: u32, bitrate: u32, sink: Arc<dyn VideoSink>) -> Result<Self, CaptureError> {
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), None, sink, None)
+    }
+
+    /// An export's encoder (plan 087's rendered export on Windows): chosen as a recording's, with its self-test and
+    /// the record of failed adapters, the software one at the source's H.264 `level` (`level_idc`); `software` forces
+    /// the software encoder, and says why (an export that failed on the GPU, run again).
+    pub fn for_export(
+        gpu: Arc<Mta<Gpu>>,
+        (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
+        level: Option<u8>,
+        sink: Arc<dyn VideoSink>,
+        software: Option<String>,
+    ) -> Result<Self, CaptureError> {
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), level, sink, software)
+    }
+
+    fn chosen(
+        gpu: Arc<Mta<Gpu>>,
+        (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
+        level: Option<u8>,
+        sink: Arc<dyn VideoSink>,
+        software: Option<String>,
+    ) -> Result<Self, CaptureError> {
+        if let Some(why) = software {
+            return Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, why);
+        }
         let Some((adapter, luid)) = hardware::adapter(&gpu.0) else {
-            return Self::software(gpu, width, height, frame_rate, bitrate, sink, "the adapter could not be read".into());
+            return Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, "the adapter could not be read".into());
         };
         let mut record = Record::from_env();
         let choice = encoder_choice::choose(&adapter, (width, height), encoder_choice::forced_software(), &record);
@@ -82,7 +110,15 @@ impl H264Encoder {
                             // A fresh activation object: the self-test's shut its own down.
                             match hardware::find(luid) {
                                 Ok(Some(activate)) => {
-                                    match Self::hardware(gpu.clone(), activate, adapter.clone(), record, (width, height, frame_rate, bitrate), sink.clone()) {
+                                    match Self::hardware(
+                                        gpu.clone(),
+                                        activate,
+                                        adapter.clone(),
+                                        record,
+                                        (width, height, frame_rate, bitrate),
+                                        level,
+                                        sink.clone(),
+                                    ) {
                                         Ok(encoder) => return Ok(encoder),
                                         Err(why) => why,
                                     }
@@ -95,7 +131,7 @@ impl H264Encoder {
                 }
             },
         };
-        Self::software(gpu, width, height, frame_rate, bitrate, sink, why)
+        Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, why)
     }
 
     /// The hardware encoder on its own thread, driven by async_encoder.rs.
@@ -105,6 +141,7 @@ impl H264Encoder {
         adapter: Adapter,
         mut record: Record,
         (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
+        level: Option<u8>,
         sink: Arc<dyn VideoSink>,
     ) -> Result<Self, String> {
         let (sender, messages) = channel::<Message<Frame>>();
@@ -133,7 +170,7 @@ impl H264Encoder {
                     // Nothing reached the muxer: the software encoder takes over silently, from the first frame.
                     Some(fallback) => {
                         eprintln!("H.264: {}'s hardware encoder failed before its first sample ({detail}); the software encoder records", adapter.name);
-                        let transform = match Transform::new(width, height, frame_rate, bitrate) {
+                        let transform = match Transform::with_level(width, height, frame_rate, bitrate, level) {
                             Ok(transform) => transform,
                             Err(error) => {
                                 sink.failed(format!("the hardware H.264 encoder failed ({detail}) and the software encoder could not start: {}", error.detail));
@@ -171,21 +208,20 @@ impl H264Encoder {
             hardware: Mutex::new(Some(sender)),
             thread: Mutex::new(Some(thread)),
             description: format!("H.264: the hardware encoder of {name}"),
+            hardware_chosen: true,
         })
     }
 
     /// The preview's encoder (plan 075, D17): Microsoft's software encoder, leaving the GPU's to the recording.
     pub fn for_preview(gpu: Arc<Mta<Gpu>>, width: u32, height: u32, frame_rate: u32, bitrate: u32, sink: Arc<dyn VideoSink>) -> Result<Self, CaptureError> {
-        Self::software(gpu, width, height, frame_rate, bitrate, sink, "the preview".into())
+        Self::software(gpu, (width, height, frame_rate, bitrate), None, sink, "the preview".into())
     }
 
-    /// Microsoft's software encoder, and why it records.
+    /// Microsoft's software encoder, at H.264 `level` when given, and why it records.
     fn software(
         gpu: Arc<Mta<Gpu>>,
-        width: u32,
-        height: u32,
-        frame_rate: u32,
-        bitrate: u32,
+        (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
+        level: Option<u8>,
         sink: Arc<dyn VideoSink>,
         why: String,
     ) -> Result<Self, CaptureError> {
@@ -196,7 +232,7 @@ impl H264Encoder {
             .name("recordstuff-h264".into())
             .spawn(move || {
                 com();
-                match Transform::new(width, height, frame_rate, bitrate) {
+                match Transform::with_level(width, height, frame_rate, bitrate, level) {
                     Ok(transform) => {
                         let _ = ready.send(Ok(()));
                         transform.run(received.into_iter().map(Ok), sink, width, height);
@@ -215,6 +251,7 @@ impl H264Encoder {
             hardware: Mutex::new(None),
             thread: Mutex::new(Some(thread)),
             description: format!("H.264: the software encoder ({why})"),
+            hardware_chosen: false,
         })
     }
 }
@@ -321,10 +358,6 @@ pub(crate) fn encode_pictures(
 }
 
 impl Transform {
-    fn new(width: u32, height: u32, frame_rate: u32, bitrate: u32) -> Result<Self, CaptureError> {
-        Self::with_level(width, height, frame_rate, bitrate, None)
-    }
-
     fn with_level(width: u32, height: u32, frame_rate: u32, bitrate: u32, level: Option<u8>) -> Result<Self, CaptureError> {
         super::media_foundation()?;
         let fail = super::failing;

@@ -1,0 +1,158 @@
+//! The camera's own track on Windows (plan 087's editable recording, as mac/camera_track.rs): instead of being composed
+//! into the screen's frames, the camera's newest frame is scaled on the GPU to the track's size (compositor.rs's
+//! `CameraScaler`, the compositor's own kernels) and encoded at its capture time by an H.264 encoder of its own into the
+//! file's last track, so the edit can place it later. The encoder is chosen as the screen's is (the GPU's hardware
+//! encoder when encoder_choice.rs allows it and its self-test passes at this size, Microsoft's software encoder
+//! otherwise; which one goes to the log). It is made at `prepare` and given one black frame there, whose sample is
+//! dropped: the file's header, written with the screen's first frame, needs the track's parameter sets however late the
+//! camera's first frame comes.
+//!
+//! A thread polls the camera's feed twice per frame interval while recording; the track's first frame is at the
+//! recording's start (`Shared::camera_pts`), so the track starts with the screen's. While the camera delivers nothing
+//! the last frame lasts on; while the user hides the camera (075's D13) the track is black, on the clock whether the
+//! camera delivers or not, so nothing it sees then enters the file. A camera of another size is scaled into the track,
+//! one of another shape stretched to 16:9, as on macOS. A failure of the track's encoder loses the camera, told once,
+//! not the recording (core's `CameraTrackSink`).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use super::capture::{Frame, Gpu};
+use super::compositor::{CameraScaler, Feed};
+use super::session::Win;
+use super::video::H264Encoder;
+use super::{Mta, com, now_ns};
+use crate::core::{CaptureError, Shared, VideoEncode, VideoSink};
+use crate::writer::{Media, VideoSpec};
+
+/// The camera track's size and bit rate, as macOS's (editable.rs).
+pub use crate::editable::{CAMERA_HEIGHT as HEIGHT, CAMERA_WIDTH as WIDTH, camera_bitrate as bitrate};
+
+/// Passes the encoder's samples on once primed, keeping its configuration.
+struct Output {
+    inner: Arc<dyn VideoSink>,
+    format: Mutex<Option<VideoSpec>>,
+    primed: AtomicBool,
+}
+
+impl VideoSink for Output {
+    fn media(&self, media: Media) {
+        match media {
+            Media::VideoFormat { avcc, width, height } => *self.format.lock().unwrap() = Some(VideoSpec { avcc, width, height }),
+            // The black frame's sample: never the recording's.
+            media if !self.primed.load(Ordering::Acquire) => drop(media),
+            media => self.inner.media(media),
+        }
+    }
+
+    fn failed(&self, detail: String) {
+        self.inner.failed(detail);
+    }
+}
+
+/// The camera track's encoder and scaler, made and primed at `prepare`.
+pub struct CameraTrack {
+    encoder: Arc<H264Encoder>,
+    scaler: Arc<CameraScaler>,
+    pub spec: VideoSpec,
+    /// Which encoder records the track, and why, for the log.
+    pub description: String,
+}
+
+impl CameraTrack {
+    pub fn new(gpu: Arc<Mta<Gpu>>, shared: &Arc<Shared<Win>>, frame_rate: u32, bitrate: u32) -> Result<Self, CaptureError> {
+        let failed = |detail: String| CaptureError::new("capture_start_failed", format!("camera track: {detail}"));
+        let output = Arc::new(Output { inner: shared.camera_track_sink(), format: Mutex::new(None), primed: AtomicBool::new(false) });
+        let scaler = CameraScaler::new(gpu.clone(), WIDTH, HEIGHT).map_err(failed)?;
+        let encoder = H264Encoder::new(gpu, WIDTH, HEIGHT, frame_rate, bitrate, output.clone())?;
+        let black = scaler.frame(None).map_err(failed)?;
+        encoder.encode(&black, 0, true).map_err(failed)?;
+        encoder.flush();
+        let spec = output.format.lock().unwrap().clone().ok_or_else(|| failed("no parameter sets".into()))?;
+        output.primed.store(true, Ordering::Release);
+        let description = format!("camera track: {}x{} at {} kbps, {}", WIDTH, HEIGHT, bitrate / 1000, encoder.description);
+        Ok(Self { encoder: Arc::new(encoder), scaler: Arc::new(scaler), spec, description })
+    }
+
+    /// Starts encoding the feed's frames into the track, black ones while `hidden`; called once the recording is
+    /// started.
+    pub fn start(&self, shared: Arc<Shared<Win>>, feed: Arc<Feed>, frame_rate: u32, hidden: Arc<AtomicBool>) -> Result<Running, CaptureError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let encoder = self.encoder.clone();
+        let scaler = self.scaler.clone();
+        let interval = Duration::from_nanos(crate::timing::NANOS_PER_SECOND / u64::from(frame_rate.max(1)) / 2);
+        let thread = std::thread::Builder::new()
+            .name("recordstuff-camera-track".into())
+            .spawn(move || {
+                com();
+                let fail = |detail: String| {
+                    eprintln!("camera track: {detail}");
+                    shared.camera_track_sink().failed(detail);
+                };
+                let encode = |frame: Result<Frame, String>, pts: u64, key: bool| frame.and_then(|frame| encoder.encode(&frame, pts, key));
+                let mut last = None;
+                let mut sizes_told = None;
+                // When black was last encoded while hidden; None while shown.
+                let mut black_at: Option<u64> = None;
+                while !stopping.load(Ordering::Acquire) {
+                    std::thread::sleep(interval);
+                    if hidden.load(Ordering::Acquire) {
+                        // On the clock, not the camera's frames: a camera that stalled or was lost before it was hidden
+                        // delivers none, and its last picture must not last through the hidden time. Black at once,
+                        // then once a second, as a still screen is refreshed.
+                        let now = now_ns();
+                        if black_at.is_some_and(|at| now < at + crate::timing::NANOS_PER_SECOND) {
+                            continue;
+                        }
+                        let Some((pts, first)) = shared.camera_pts(now, last) else { continue };
+                        if let Err(detail) = encode(scaler.frame(None), pts, first) {
+                            return fail(detail);
+                        }
+                        last = Some(now.max(pts));
+                        black_at = Some(now);
+                        continue;
+                    }
+                    black_at = None;
+                    if let Some((frame, captured)) = feed.latest()
+                        && let Some((pts, first)) = shared.camera_pts(captured, last)
+                    {
+                        let size = (frame.0.image.width, frame.0.image.height);
+                        if size != (WIDTH, HEIGHT) && sizes_told != Some(size) {
+                            // Scaled into the track on the GPU; said once a size for the log.
+                            sizes_told = Some(size);
+                            eprintln!("camera track: the camera delivers {}x{} frames, scaled to {WIDTH}x{HEIGHT}", size.0, size.1);
+                        }
+                        if let Err(detail) = encode(scaler.frame(Some(&frame.0)), pts, first) {
+                            return fail(detail);
+                        }
+                        // The capture time, not the track's: a first frame stamped at the start is followed by the
+                        // camera's next one.
+                        last = Some(captured.max(pts));
+                    }
+                }
+            })
+            .map_err(|e| CaptureError::new("capture_start_failed", format!("camera track thread: {e}")))?;
+        Ok(Running { stop, thread: Some(thread), encoder: self.encoder.clone() })
+    }
+}
+
+/// The camera track while recording.
+pub struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    encoder: Arc<H264Encoder>,
+}
+
+impl Running {
+    /// Ends the track: no frame after this is encoded, and every encoded one has reached the writer.
+    pub fn stop(mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        self.encoder.flush();
+    }
+}

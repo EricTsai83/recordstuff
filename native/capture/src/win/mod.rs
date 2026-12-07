@@ -6,12 +6,15 @@
 pub mod aac;
 pub mod audio;
 pub mod camera;
+pub mod camera_track;
 pub mod capture;
 pub mod compositor;
+pub mod decode;
 pub mod edit;
 pub mod hardware;
 mod mft;
 pub mod raise;
+pub mod render;
 pub mod session;
 pub mod thumbnail;
 pub mod video;

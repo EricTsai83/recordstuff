@@ -69,6 +69,12 @@ pub trait Renderer {
     /// their predecessors, so a caller starts `PRE_ROLL_PACKETS` early.
     fn decode_audio(&mut self, format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String>;
     fn audio_encoder(&mut self, format: &AudioFormat, bitrate: u32) -> Result<Box<dyn AudioEncode>, String>;
+    /// After an export failed while encoding: whether the renderer can run it again in software, having used the GPU
+    /// (its decoder or its encoder) this time, and why. From then on it uses software only. None: nothing to fall back
+    /// to (macOS's VideoToolbox, or software already).
+    fn software_fallback(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// One export's pictures: called in the order they are needed.
@@ -134,6 +140,53 @@ pub fn export(
     let (bytes, frames) = render(&source, &index, &plan, options, renderer, out, report, cancel)?;
     let facts = (index.video.timescale, index.video.end(), index.video.times.len());
     Ok(RenderReport { plan, bytes, frames, source: facts, description: index.description })
+}
+
+/// `export`, run once more in software when it failed while encoding and the renderer used the GPU (best practice for
+/// hardware encoders, as Cap and OBS do: a GPU's decoder or encoder can fail partway, and an MP4 cannot change its
+/// encoder midway, so the whole export starts again). The failed attempt's partial file is removed first. A cancel, a
+/// file already there or a recording that cannot be rendered is never retried. Each step is logged.
+pub fn export_with_fallback(
+    source_path: &Path,
+    output_path: &Path,
+    removed: &[(u64, u64)],
+    options: &RenderOptions,
+    renderer: &mut dyn Renderer,
+    report: &mut dyn FnMut(f64),
+    cancel: &Control,
+) -> Result<RenderReport, ExportError> {
+    let began = Instant::now();
+    let error = match export(source_path, output_path, removed, options, renderer, report, cancel) {
+        Ok(done) => {
+            eprintln!("export: rendered {} pictures in {} ms", done.frames, began.elapsed().as_millis());
+            return Ok(done);
+        }
+        Err(error) => error,
+    };
+    if error.code != "encode_failed" || cancel.cancelled() {
+        return Err(error);
+    }
+    let Some(why) = renderer.software_fallback() else {
+        eprintln!("export: failed ({}: {}); no software fallback", error.code, error.detail);
+        return Err(error);
+    };
+    eprintln!("export: failed after {} ms ({}: {}); running it again in software: {why}", began.elapsed().as_millis(), error.code, error.detail);
+    match std::fs::remove_file(output_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => {
+            eprintln!("export: the failed attempt's file could not be removed ({e}); not running it again");
+            return Err(error);
+        }
+    }
+    report(0.0);
+    let again = Instant::now();
+    let done = export(source_path, output_path, removed, options, renderer, report, cancel);
+    match &done {
+        Ok(done) => eprintln!("export: rendered {} pictures in software in {} ms", done.frames, again.elapsed().as_millis()),
+        Err(error) => eprintln!("export: failed in software too ({}: {})", error.code, error.detail),
+    }
+    done
 }
 
 /// A track copied as it is: the screen, the camera, or a sound track by its place among the file's (0 the one players
@@ -828,6 +881,109 @@ mod tests {
         fn audio_encoder(&mut self, _format: &AudioFormat, _bitrate: u32) -> Result<Box<dyn AudioEncode>, String> {
             Ok(Box::new(KeepingEncoder(self.0.clone(), 0)))
         }
+    }
+
+    /// The fake renderer, whose pictures fail while it "uses the GPU" (`gpu`), as a GPU's encoder that stops partway.
+    struct GpuThenSoftware {
+        inner: FakeRenderer,
+        gpu: bool,
+        /// Whether a software attempt fails as well.
+        software_fails: bool,
+        /// Whether the renderer has a software path to offer.
+        offers: bool,
+        fallbacks: usize,
+    }
+
+    struct FailingVideo(Box<dyn VideoRender>, usize);
+
+    impl VideoRender for FailingVideo {
+        fn camera(&mut self, data: &[u8]) -> Result<(), String> {
+            self.0.camera(data)
+        }
+        fn screen(&mut self, data: &[u8], out_ns: Option<u64>, with_camera: bool) -> Result<(), String> {
+            self.1 += 1;
+            if self.1 > 5 {
+                return Err("the hardware H.264 encoder stopped".into());
+            }
+            self.0.screen(data, out_ns, with_camera)
+        }
+        fn take(&mut self) -> Result<Vec<Media>, String> {
+            self.0.take()
+        }
+        fn finish(&mut self) -> Result<Vec<Media>, String> {
+            self.0.finish()
+        }
+    }
+
+    impl Renderer for GpuThenSoftware {
+        fn video(&mut self, screen: &VideoFormat, camera: Option<(&VideoFormat, Layout)>, bitrate: u32) -> Result<Box<dyn VideoRender>, String> {
+            let video = self.inner.video(screen, camera, bitrate)?;
+            Ok(if self.gpu || self.software_fails { Box::new(FailingVideo(video, 0)) } else { video })
+        }
+        fn decode_audio(&mut self, format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String> {
+            self.inner.decode_audio(format, packets)
+        }
+        fn audio_encoder(&mut self, format: &AudioFormat, bitrate: u32) -> Result<Box<dyn AudioEncode>, String> {
+            self.inner.audio_encoder(format, bitrate)
+        }
+        fn software_fallback(&mut self) -> Option<String> {
+            self.fallbacks += 1;
+            (self.offers && std::mem::replace(&mut self.gpu, false)).then(|| "the GPU's encoder failed".to_string())
+        }
+    }
+
+    fn fallback_case(name: &str, software_fails: bool, offers: bool, cancel: bool) -> (Result<RenderReport, ExportError>, usize, std::path::PathBuf) {
+        let source = temp(&format!("{name}-source"));
+        std::fs::write(&source, editable_recording(2, true)).unwrap();
+        let output = temp(name);
+        let mut renderer = GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails, offers, fallbacks: 0 };
+        let options = RenderOptions { gain_stretches: Vec::new(), camera_hidden: Vec::new(), camera: None, gains: vec![1.0, 1.0], sound_tracks: None };
+        let mut reported = Vec::new();
+        let result = export_with_fallback(&source, &output, &[], &options, &mut renderer, &mut |f| reported.push(f), &Control::new(cancel));
+        std::fs::remove_file(&source).unwrap();
+        if result.is_ok() {
+            // Progress starts again from nothing for the second attempt and ends at 1.
+            assert!(reported.contains(&0.0) && reported.last() == Some(&1.0), "{reported:?}");
+        }
+        (result, renderer.fallbacks, output)
+    }
+
+    #[test]
+    fn an_export_that_fails_on_the_gpu_runs_again_in_software_into_a_fresh_file() {
+        let (result, fallbacks, output) = fallback_case("fallback-ok", false, true, false);
+        let done = result.unwrap();
+        assert_eq!((fallbacks, done.frames), (1, 60));
+        let parsed = parse(&std::fs::read(&output).unwrap()).unwrap();
+        assert_eq!(parsed.tracks[0].samples.len(), 60);
+        std::fs::remove_file(&output).unwrap();
+    }
+
+    #[test]
+    fn an_export_is_run_again_at_most_once_and_only_when_the_renderer_offers_software() {
+        let (result, fallbacks, output) = fallback_case("fallback-twice", true, true, false);
+        assert_eq!((result.err().map(|e| e.code), fallbacks), (Some("encode_failed"), 1));
+        let _ = std::fs::remove_file(&output);
+        let (result, fallbacks, output) = fallback_case("fallback-none", false, false, false);
+        assert_eq!((result.err().map(|e| e.code), fallbacks), (Some("encode_failed"), 1));
+        let _ = std::fs::remove_file(&output);
+    }
+
+    #[test]
+    fn a_cancelled_export_or_a_file_already_there_is_never_run_again() {
+        let (result, fallbacks, output) = fallback_case("fallback-cancel", false, true, true);
+        assert_eq!((result.err().map(|e| e.code), fallbacks), (Some("cancelled"), 0));
+        let _ = std::fs::remove_file(&output);
+        let source = temp("fallback-exists-source");
+        std::fs::write(&source, editable_recording(2, true)).unwrap();
+        let output = temp("fallback-exists");
+        std::fs::write(&output, b"someone's file").unwrap();
+        let mut renderer = GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails: false, offers: true, fallbacks: 0 };
+        let options = RenderOptions { gain_stretches: Vec::new(), camera_hidden: Vec::new(), camera: None, gains: vec![1.0, 1.0], sound_tracks: None };
+        let result = export_with_fallback(&source, &output, &[], &options, &mut renderer, &mut |_| {}, &Control::new(false));
+        assert_eq!((result.err().map(|e| e.code), renderer.fallbacks), (Some("output_exists"), 0));
+        assert_eq!(std::fs::read(&output).unwrap(), b"someone's file");
+        std::fs::remove_file(&output).unwrap();
+        std::fs::remove_file(&source).unwrap();
     }
 
     fn temp(name: &str) -> std::path::PathBuf {

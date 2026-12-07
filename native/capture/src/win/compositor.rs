@@ -69,6 +69,17 @@ impl CameraFrame {
         let chroma = shader_view(&gpu.device, &texture, DXGI_FORMAT_R8G8_UNORM).map_err(|e| format!("the camera's chroma: {e}"))?;
         Ok(Self { _texture: texture, luma, chroma, image })
     }
+
+    /// A frame already on the GPU, an NV12 texture of exactly `image`'s size (an export's decoded camera, plan 087 on
+    /// Windows), copied into one the kernels can read.
+    pub fn from_texture(gpu: &Gpu, image: CameraImage, source: &ID3D11Texture2D) -> Result<Self, String> {
+        let texture = texture(&gpu.device, image.width, image.height, DXGI_FORMAT_NV12, D3D11_BIND_SHADER_RESOURCE, None)
+            .map_err(|e| format!("a camera frame's texture: {e}"))?;
+        unsafe { gpu.context.lock().unwrap().CopyResource(&texture, source) };
+        let luma = shader_view(&gpu.device, &texture, DXGI_FORMAT_R8_UNORM).map_err(|e| format!("the camera's luma: {e}"))?;
+        let chroma = shader_view(&gpu.device, &texture, DXGI_FORMAT_R8G8_UNORM).map_err(|e| format!("the camera's chroma: {e}"))?;
+        Ok(Self { _texture: texture, luma, chroma, image })
+    }
 }
 
 pub type Feed = CameraFeed<Arc<Mta<CameraFrame>>>;
@@ -241,6 +252,105 @@ impl Target {
     }
 }
 
+/// Runs the kernels for `params` into `output`, an NV12 texture of `target`'s size: the screen from `target`'s input
+/// (filled by the caller, or not read when `params.screen_on` is 0) and the camera from `camera` when given.
+fn dispatch(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    kernels: &Kernels,
+    target: &Target,
+    params: &ComposeParams,
+    camera: Option<&CameraFrame>,
+    output: &ID3D11Texture2D,
+) -> Result<(), String> {
+    let output_luma = target_view(device, output, DXGI_FORMAT_R8_UNORM).map_err(|e| format!("the output's luma: {e}"))?;
+    let output_chroma = target_view(device, output, DXGI_FORMAT_R8G8_UNORM).map_err(|e| format!("the output's chroma: {e}"))?;
+    let source = (target.input_luma.clone(), target.input_chroma.clone());
+    unsafe {
+        let mapped = {
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&kernels.params, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).map_err(|e| format!("the parameters: {e}"))?;
+            mapped
+        };
+        std::ptr::copy_nonoverlapping(std::ptr::from_ref(params).cast::<u8>(), mapped.pData.cast::<u8>(), size_of::<ComposeParams>());
+        context.Unmap(&kernels.params, 0);
+        // Without a camera frame the kernels read the screen in its place and cover nothing with it.
+        let (camera_luma, camera_chroma) = match camera {
+            Some(frame) => (frame.luma.clone(), frame.chroma.clone()),
+            None => (source.0.clone(), source.1.clone()),
+        };
+        context.CSSetConstantBuffers(0, Some(&[Some(kernels.params.clone())]));
+        context.CSSetShaderResources(1, Some(&[Some(source.0.clone()), Some(source.1.clone()), Some(camera_luma), Some(camera_chroma)]));
+        let (width, height) = target.size;
+        for (shader, slot, view, (w, h)) in
+            [(&kernels.luma, 5, &target.luma.0, (width, height)), (&kernels.chroma, 6, &target.chroma.0, (width / 2, height / 2))]
+        {
+            context.CSSetShader(shader, None);
+            context.CSSetUnorderedAccessViews(slot, 1, Some(&Some(view.clone())), None);
+            context.Dispatch(w.div_ceil(16), h.div_ceil(16), 1);
+            context.CSSetUnorderedAccessViews(slot, 1, Some(&None), None);
+        }
+        context.CSSetShaderResources(1, Some(&[None, None, None, None]));
+        context.CSSetShader(None, None);
+        // Each plane into the output's, one triangle over the whole of it.
+        context.IASetInputLayout(None);
+        context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context.VSSetShader(&kernels.vertex, None);
+        context.PSSetShader(&kernels.pixel, None);
+        for (view, plane, (w, h)) in [(&output_luma, &target.luma.1, (width, height)), (&output_chroma, &target.chroma.1, (width / 2, height / 2))] {
+            context.OMSetRenderTargets(Some(&[Some(view.clone())]), None);
+            context.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
+            context.PSSetShaderResources(0, Some(&[Some(plane.clone())]));
+            context.Draw(3, 0);
+        }
+        context.PSSetShaderResources(0, Some(&[None]));
+        context.OMSetRenderTargets(None, None);
+        context.VSSetShader(None, None);
+        context.PSSetShader(None, None);
+    }
+    Ok(())
+}
+
+/// The camera's own track's pictures (plan 087's editable recording on Windows): the camera's newest frame scaled to
+/// the track's size by the compositor's kernels, filling the whole picture (a camera of another shape is stretched,
+/// as macOS's pixel transfer stretches it), BT.601 converted to the track's BT.709; black without a frame.
+pub struct CameraScaler {
+    gpu: Arc<Mta<Gpu>>,
+    kernels: Kernels,
+    target: Mutex<Target>,
+}
+
+/// Black in BT.709 video range, Y then Cb and Cr in 0–1.
+const BLACK: [f32; 4] = [16.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 0.0];
+
+impl CameraScaler {
+    pub fn new(gpu: Arc<Mta<Gpu>>, width: u32, height: u32) -> Result<Self, String> {
+        let device = &gpu.0.device;
+        // The screen's input is never read (`screen_on` 0); it is the output's size so nothing reads past it.
+        Ok(Self { kernels: Kernels::new(device)?, target: Mutex::new(Target::new(device, (width, height), (width, height))?), gpu })
+    }
+
+    /// `camera` filling a picture of the track's size, or black.
+    pub fn frame(&self, camera: Option<&CameraFrame>) -> Result<Frame, String> {
+        let target = self.target.lock().unwrap();
+        let gpu = &self.gpu.0;
+        let (width, height) = target.size;
+        let mut params = ComposeParams::default();
+        params.out_size = [width as f32, height as f32];
+        params.bubble_size = [width as f32, height as f32];
+        params.crop_size = [1.0, 1.0];
+        params.surround = BLACK;
+        if let Some(frame) = camera {
+            params.camera_on = 1.0;
+            params.camera_601 = if frame.image.bt601 { 1.0 } else { 0.0 };
+        }
+        let output = target.output(&gpu.device)?;
+        let context = gpu.context.lock().unwrap();
+        dispatch(&gpu.device, &context, &self.kernels, &target, &params, camera, &output)?;
+        Ok(Arc::new(Mta(Captured::pooled(output, target.pool.clone()))))
+    }
+}
+
 pub struct Compositor {
     gpu: Arc<Mta<Gpu>>,
     kernels: Kernels,
@@ -334,8 +444,6 @@ impl Compositor {
             None => camera_layout::compose_params(&self.layout(), self.size, target.size, image),
         };
         let output = target.output(&gpu.device)?;
-        let output_luma = target_view(&gpu.device, &output, DXGI_FORMAT_R8_UNORM).map_err(|e| format!("the output's luma: {e}"))?;
-        let output_chroma = target_view(&gpu.device, &output, DXGI_FORMAT_R8G8_UNORM).map_err(|e| format!("the output's chroma: {e}"))?;
         // In memory on a device without a video processor: converted as the encoder would, to be uploaded.
         let screen_bytes = match screen.0.image {
             Image::Nv12 => None,
@@ -349,56 +457,7 @@ impl Compositor {
         let context = gpu.context.lock().unwrap();
         let Target { input, upload, .. } = &mut *target;
         self.fill(&context, input, upload, screen, screen_bytes.as_deref(), self.size)?;
-        let source = (target.input_luma.clone(), target.input_chroma.clone());
-        unsafe {
-            let mapped = {
-                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                context.Map(&self.kernels.params, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).map_err(|e| format!("the parameters: {e}"))?;
-                mapped
-            };
-            std::ptr::copy_nonoverlapping(std::ptr::from_ref(&params).cast::<u8>(), mapped.pData.cast::<u8>(), size_of::<ComposeParams>());
-            context.Unmap(&self.kernels.params, 0);
-            // Without a camera frame the kernels read the screen in its place and cover nothing with it.
-            let (camera_luma, camera_chroma) = match camera.as_ref() {
-                Some(frame) => (frame.0.luma.clone(), frame.0.chroma.clone()),
-                None => (source.0.clone(), source.1.clone()),
-            };
-            context.CSSetConstantBuffers(0, Some(&[Some(self.kernels.params.clone())]));
-            context.CSSetShaderResources(1, Some(&[Some(source.0.clone()), Some(source.1.clone()), Some(camera_luma), Some(camera_chroma)]));
-            let (width, height) = target.size;
-            for (shader, slot, view, (w, h)) in
-                [(&self.kernels.luma, 5, &target.luma.0, (width, height)), (&self.kernels.chroma, 6, &target.chroma.0, (width / 2, height / 2))]
-            {
-                context.CSSetShader(shader, None);
-                context.CSSetUnorderedAccessViews(slot, 1, Some(&Some(view.clone())), None);
-                context.Dispatch(w.div_ceil(16), h.div_ceil(16), 1);
-                context.CSSetUnorderedAccessViews(slot, 1, Some(&None), None);
-            }
-            context.CSSetShaderResources(1, Some(&[None, None, None, None]));
-            context.CSSetShader(None, None);
-            // Each plane into the output's, one triangle over the whole of it.
-            context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            context.VSSetShader(&self.kernels.vertex, None);
-            context.PSSetShader(&self.kernels.pixel, None);
-            for (view, plane, (w, h)) in [(&output_luma, &target.luma.1, (width, height)), (&output_chroma, &target.chroma.1, (width / 2, height / 2))] {
-                context.OMSetRenderTargets(Some(&[Some(view.clone())]), None);
-                context.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                    TopLeftX: 0.0,
-                    TopLeftY: 0.0,
-                    Width: w as f32,
-                    Height: h as f32,
-                    MinDepth: 0.0,
-                    MaxDepth: 1.0,
-                }]));
-                context.PSSetShaderResources(0, Some(&[Some(plane.clone())]));
-                context.Draw(3, 0);
-            }
-            context.PSSetShaderResources(0, Some(&[None]));
-            context.OMSetRenderTargets(None, None);
-            context.VSSetShader(None, None);
-            context.PSSetShader(None, None);
-        }
+        dispatch(&gpu.device, &context, &self.kernels, &target, &params, camera.as_ref().map(|frame| &frame.0), &output)?;
         Ok(Arc::new(Mta(Captured::pooled(output, target.pool.clone()))))
     }
 
@@ -627,6 +686,37 @@ mod tests {
         compositor.set_hidden(true);
         let hidden = read(&gpu.0, &compositor.preview(&screen(&gpu.0, &data, 1280, 720), PreviewView::Camera).unwrap(), 960, 540);
         assert!(near(hidden[270 * 960 + 480], sy), "hidden {}", hidden[270 * 960 + 480]);
+    }
+
+    #[test]
+    fn the_camera_track_s_picture_is_the_camera_stretched_over_it_or_black() {
+        let gpu = gpu();
+        let scaler = CameraScaler::new(gpu.clone(), W, H).unwrap();
+        let black = read(&gpu.0, &scaler.frame(None).unwrap(), W, H);
+        assert!(black[..(W * H) as usize].iter().all(|&y| y == 16) && black[(W * H) as usize..].iter().all(|&c| c == 128), "black without a frame");
+        // A 4:3 camera, left half bright: stretched over the whole 16:9 picture, its left half bright, edges included.
+        let image = CameraImage { width: 96, height: 72, bt601: false };
+        let frame = CameraFrame::from_nv12(&gpu.0, image, &nv12(96, 72, |x, _| if x < 48 { BRIGHT } else { DARK }, (200, 60))).unwrap();
+        let data = read(&gpu.0, &scaler.frame(Some(&frame)).unwrap(), W, H);
+        let luma = |x: usize, y: usize| data[y * W as usize + x];
+        assert!(near(luma(0, 0), BRIGHT) && near(luma(W as usize / 4, H as usize - 1), BRIGHT), "{} {}", luma(0, 0), luma(W as usize / 4, H as usize - 1));
+        assert!(near(luma(W as usize - 1, 0), DARK) && near(luma(W as usize * 3 / 4, H as usize / 2), DARK));
+        let at = (W * H) as usize;
+        assert!(near(data[at], 200) && near(data[at + 1], 60), "the camera's colour {} {}", data[at], data[at + 1]);
+    }
+
+    #[test]
+    fn a_camera_frame_already_on_the_gpu_is_read_as_one_uploaded() {
+        let gpu = gpu();
+        let bytes = nv12(128, 72, |x, y| (x + y) as u8, (90, 170));
+        let image = CameraImage { width: 128, height: 72, bt601: false };
+        let source = screen(&gpu.0, &bytes, 128, 72);
+        let from_gpu = CameraFrame::from_texture(&gpu.0, image, &source.0.texture).unwrap();
+        let scaler = CameraScaler::new(gpu.clone(), 128, 72).unwrap();
+        let uploaded = CameraFrame::from_nv12(&gpu.0, image, &bytes).unwrap();
+        let a = read(&gpu.0, &scaler.frame(Some(&from_gpu)).unwrap(), 128, 72);
+        let b = read(&gpu.0, &scaler.frame(Some(&uploaded)).unwrap(), 128, 72);
+        assert!(a == b, "the two frames compose differently");
     }
 
     #[test]

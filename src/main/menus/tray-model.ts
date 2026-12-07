@@ -11,6 +11,7 @@
  */
 import { failureReason } from "../recording/recording-result";
 import { displayLabel, displayFailureText, windowName } from "../../shared/display";
+import { editableRecordingsAvailable } from "../../shared/editable";
 import { displayResolution, primaryDisplayChoosable, uniqueDisplay, type DisplayResolution } from "../display/display-source";
 import type { EarlyStop } from "../../shared/session-record";
 import type { TrayClick } from "../../shared/appearance";
@@ -214,8 +215,8 @@ function trayParts(state: RecordingState, ctx: AppContext): { model: TrayModel; 
         ], [missing]);
       }
       // With editable recordings off, one recording can be editable all the same (2026-10-25, the maintainer's
-      // request): the setting stays off, and the next recording is plain again. macOS only, as the engine's tracks are.
-      const offerEditable = ctx.platform === "darwin" && !ctx.editableRecording;
+      // request): the setting stays off, and the next recording is plain again. macOS and Windows, where the engine records tracks.
+      const offerEditable = editableRecordingsAvailable(ctx.platform) && !ctx.editableRecording;
       const editableTip = text("This recording keeps the camera and each sound apart, so Edit… can change them. Editable recordings stay off.");
       // Nothing chosen (issue #53, 2026-12-05: the setting off, or the chosen source went): the sources themselves start,
       // under a heading that says so, and what went if anything did; editable recording offers the same list.

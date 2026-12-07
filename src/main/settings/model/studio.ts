@@ -6,6 +6,7 @@
 import { failureReason } from "../../recording/recording-result";
 import { translate as t, type PlainMessageKey } from "../../../shared/i18n";
 import { windowName } from "../../../shared/display";
+import { editableRecordingsAvailable } from "../../../shared/editable";
 import type { RecordingState } from "../../../shared/state";
 import type { AppAction, AppContext } from "../../app/ui-model";
 import { microphoneDeviceGroup, microphoneGroup, studioAudioGroups, systemAudioGroup } from "./audio";
@@ -72,20 +73,20 @@ export function liveRecordingType(ctx: AppContext): "plain" | "editable" {
 /**
  * The recording type (D6): the same Editable recordings setting as Recording settings' switch, locked while recording,
  * where it shows the recording's own type (the tray's Start editable recording makes one editable while the setting
- * stays off). Where the engine records no editable file (Windows), Editable recording is listed but unavailable, with why.
+ * stays off). Where the engine records no editable file (neither macOS nor Windows), Editable recording is listed but unavailable, with why.
  */
 function studioTypeGroup(ctx: AppContext, unlocked: boolean): Group {
   const language = ctx.language;
-  const darwin = ctx.platform === "darwin";
-  const editable = !unlocked && ctx.editableSession !== undefined ? ctx.editableSession : darwin && (ctx.editableRecording ?? false);
+  const available = editableRecordingsAvailable(ctx.platform);
+  const editable = !unlocked && ctx.editableSession !== undefined ? ctx.editableSession : available && (ctx.editableRecording ?? false);
   const type = liveRecordingType(ctx);
   return { ...group("studioType", t("Recording type", language), unlocked, [
     { id: "plain", label: t("Plain recording", language), description: t("Ready to share as soon as it stops.", language),
       enabled: true, checked: !editable, action: { setEditableRecording: false } },
     { id: "editable", label: t("Editable recording", language),
-      description: darwin ? t("Move the camera and set the volumes afterwards in Edit…. Share… gives the finished video; files are about twice as large.", language)
-        : t("Editable recordings are available on macOS only.", language),
-      enabled: darwin, checked: editable, action: { setEditableRecording: true } },
+      description: available ? t("Move the camera and set the volumes afterwards in Edit…. Share… gives the finished video; files are about twice as large.", language)
+        : t("Editable recordings are available on macOS and Windows.", language),
+      enabled: available, checked: editable, action: { setEditableRecording: true } },
   ]), recordingType: type };
 }
 

@@ -931,7 +931,7 @@ export const ZH_TW = {
   "Start editable recording": "開始可編輯錄影",
   "This recording keeps the camera and each sound apart, so Edit… can change them. Editable recordings stay off.":
     "這次錄影會把相機與各個聲音分開保存，之後可在「編輯…」中調整；「可編輯錄影」設定維持關閉。",
-  "Editable recordings are available on macOS only.": "可編輯錄影只支援 macOS。",
+  "Editable recordings are available on macOS and Windows.": "可編輯錄影只支援 macOS 與 Windows。",
   "Keeps the screen, the camera and each sound apart, so Edit… can place the camera and set the volumes after recording. Files are about twice as large, and other apps opening the file itself show only the screen with system audio; Share… gives the finished video.":
     "把螢幕、相機與各個聲音分開保存，錄完後可在「編輯…」中擺放相機、調整音量。檔案約大一倍；其他 App 直接開啟檔案時只會顯示螢幕與系統聲音，用「分享…」才會給出完成的影片。",
   "Editable": "可編輯",
