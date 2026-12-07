@@ -49,9 +49,10 @@ pub trait AsyncTransform {
     /// Asks for everything queued; `DrainComplete` follows.
     fn drain(&mut self) -> Result<(), String>;
     /// Starts a new stream after a drain: an asynchronous transform asks for no input after `DrainComplete` until it
-    /// is told the stream starts again (Microsoft's "Asynchronous MFTs", Draining), and its pending requests end with
-    /// the old stream. Called at every `DrainComplete`, so an encoder primed with one frame and drained (the camera
-    /// track's parameter sets) goes on taking frames.
+    /// is told the stream starts again (Microsoft's "Asynchronous MFTs", Draining), its pending requests end with the
+    /// old stream, and the first sample after a drain is marked a discontinuity (MFT_MESSAGE_COMMAND_DRAIN). Called
+    /// only when a frame follows a drain, so an encoder primed with one frame and drained (the camera track's parameter
+    /// sets) goes on taking frames, and a final drain never restarts anything.
     fn restart(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -132,6 +133,8 @@ pub fn drive<T: AsyncTransform>(
     let mut silent_since: Option<Instant> = None;
     let mut flush: Option<Sender<()>> = None;
     let mut draining = false;
+    // Drained, and to be restarted before the next frame goes in.
+    let mut restart_due = false;
 
     let failed =
         |detail: String, format_sent: bool, taken: VecDeque<(i64, Queued<T::Frame>)>, waiting: VecDeque<Queued<T::Frame>>, flush: Option<Sender<()>>| {
@@ -141,6 +144,12 @@ pub fn drive<T: AsyncTransform>(
         };
 
     loop {
+        if restart_due && !waiting.is_empty() && !draining {
+            restart_due = false;
+            if let Err(detail) = transform.restart() {
+                return failed(format!("restarting the encoder after a drain failed: {detail}"), format_sent, taken, waiting, flush);
+            }
+        }
         // Feed what the encoder asked for.
         while asked > 0 && !draining {
             let Some(next) = waiting.pop_front() else { break };
@@ -243,20 +252,19 @@ pub fn drive<T: AsyncTransform>(
                 }
             }
             Some(Message::Event(EncoderEvent::DrainComplete)) => {
-                if let Some(done) = flush.take() {
-                    let _ = done.send(());
-                }
                 draining = false;
-                // Frames still without a sample once drained were dropped by the encoder.
+                // Frames still without a sample once drained were dropped by the encoder: told before the flush is
+                // answered, so whoever waits on it hears of them first.
                 for _ in taken.drain(..) {
                     sink.dropped();
                 }
-                silent_since = None;
-                // A new stream, whose requests the encoder makes afresh.
-                asked = 0;
-                if let Err(detail) = transform.restart() {
-                    return failed(format!("restarting the encoder after a drain failed: {detail}"), format_sent, taken, waiting, flush);
+                if let Some(done) = flush.take() {
+                    let _ = done.send(());
                 }
+                silent_since = None;
+                // The old stream's requests end with it; a frame that follows restarts the encoder first.
+                asked = 0;
+                restart_due = true;
             }
             Some(Message::Event(EncoderEvent::Error(detail))) => {
                 return failed(format!("the encoder reported an error: {detail}"), format_sent, taken, waiting, flush);
@@ -321,6 +329,9 @@ mod tests {
         drained: bool,
         /// The input, counted from 0, whose sample the encoder loses.
         lose: Option<u32>,
+        /// Refuses to start a stream again after a drain.
+        restart_fails: bool,
+        restarts: u32,
         inputs: u32,
     }
 
@@ -329,7 +340,19 @@ mod tests {
             if behaviour != Behaviour::Silent {
                 events.send(Message::Event(EncoderEvent::NeedInput)).unwrap();
             }
-            Self { events, behaviour, pending: VecDeque::new(), outputs: 0, changed: false, keys: Vec::new(), drained: false, lose: None, inputs: 0 }
+            Self {
+                events,
+                behaviour,
+                pending: VecDeque::new(),
+                outputs: 0,
+                changed: false,
+                keys: Vec::new(),
+                drained: false,
+                lose: None,
+                restart_fails: false,
+                restarts: 0,
+                inputs: 0,
+            }
         }
         fn event(&self, event: EncoderEvent) {
             let _ = self.events.send(Message::Event(event));
@@ -385,6 +408,10 @@ mod tests {
             Ok(())
         }
         fn restart(&mut self) -> Result<(), String> {
+            self.restarts += 1;
+            if self.restart_fails {
+                return Err("MF_E_INVALIDREQUEST".into());
+            }
             self.drained = false;
             if self.behaviour != Behaviour::Silent {
                 self.event(EncoderEvent::NeedInput);
@@ -444,6 +471,32 @@ mod tests {
         assert!(driver.join().unwrap());
         assert_eq!(samples(&sink.0.lock().unwrap()).len(), 6, "every frame after the drain is encoded");
         assert_eq!(sink.1.load(std::sync::atomic::Ordering::Relaxed), 0, "none dropped");
+    }
+
+    #[test]
+    fn a_final_drain_never_restarts_the_encoder() {
+        // An encoder that would refuse a new stream: the recording's or export's last flush ends without trying one.
+        let (sender, messages) = channel();
+        let mut fake = Fake::new(sender.clone(), Behaviour::Healthy);
+        fake.restart_fails = true;
+        let start = 1_000 * NANOS_PER_SECOND;
+        for n in 0..3u32 {
+            sender.send(Message::Frame { frame: n, pts_ns: start + u64::from(n) * 33_333_333, key_frame: n == 0 }).unwrap();
+        }
+        let (done, flushed) = channel();
+        sender.send(Message::Flush(done)).unwrap();
+        let closer = sender.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = closer.send(Message::Close);
+        });
+        drop(sender);
+        let sink = Arc::new(Collect::default());
+        let as_sink: Arc<dyn VideoSink> = sink.clone();
+        let ended = drive(&mut fake, &messages, &as_sink, (640, 360, 30), FAST);
+        assert!(matches!(ended, Ended::Closed));
+        assert!(flushed.try_recv().is_ok());
+        assert_eq!((samples(&sink.0.lock().unwrap()).len(), fake.restarts), (3, 0));
     }
 
     #[test]

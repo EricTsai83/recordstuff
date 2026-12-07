@@ -57,12 +57,14 @@ unsafe impl Sync for H264Encoder {}
 impl H264Encoder {
     /// The hardware encoder when encoder_choice.rs allows it and it is there and works, the software encoder otherwise.
     pub fn new(gpu: Arc<Mta<Gpu>>, width: u32, height: u32, frame_rate: u32, bitrate: u32, sink: Arc<dyn VideoSink>) -> Result<Self, CaptureError> {
-        Self::chosen(gpu, (width, height, frame_rate, bitrate), None, sink, None)
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), None, sink, None, true)
     }
 
     /// An export's encoder (plan 087's rendered export on Windows): chosen as a recording's, with its self-test and
     /// the record of failed adapters, the software one at the source's H.264 `level` (`level_idc`); `software` forces
-    /// the software encoder, and says why (an export that failed on the GPU, run again).
+    /// the software encoder, and says why (an export that failed on the GPU, run again). Unlike a recording's, a
+    /// hardware encoder that fails before its first sample does not hand its frames to the software encoder: the export
+    /// fails, and edit/render.rs runs it again wholly in software, off the GPU.
     pub fn for_export(
         gpu: Arc<Mta<Gpu>>,
         (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
@@ -70,7 +72,7 @@ impl H264Encoder {
         sink: Arc<dyn VideoSink>,
         software: Option<String>,
     ) -> Result<Self, CaptureError> {
-        Self::chosen(gpu, (width, height, frame_rate, bitrate), level, sink, software)
+        Self::chosen(gpu, (width, height, frame_rate, bitrate), level, sink, software, false)
     }
 
     fn chosen(
@@ -79,6 +81,7 @@ impl H264Encoder {
         level: Option<u8>,
         sink: Arc<dyn VideoSink>,
         software: Option<String>,
+        recover: bool,
     ) -> Result<Self, CaptureError> {
         if let Some(why) = software {
             return Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, why);
@@ -116,8 +119,8 @@ impl H264Encoder {
                                         adapter.clone(),
                                         record,
                                         (width, height, frame_rate, bitrate),
-                                        level,
                                         sink.clone(),
+                                        (level, recover),
                                     ) {
                                         Ok(encoder) => return Ok(encoder),
                                         Err(why) => why,
@@ -134,6 +137,20 @@ impl H264Encoder {
         Self::software(gpu, (width, height, frame_rate, bitrate), level, sink, why)
     }
 
+    /// Waits until every frame given so far has come out as a sample or been told dropped: Err when the encoder
+    /// stopped or failed while draining, which `flush` (a recording's) cannot say.
+    pub fn drained(&self) -> Result<(), String> {
+        let (done, flushed) = channel();
+        let sent = match self.hardware.lock().unwrap().as_ref() {
+            Some(hardware) => hardware.send(Message::Flush(done)).is_ok(),
+            None => self.jobs.lock().unwrap().as_ref().is_some_and(|jobs| jobs.send(Job::Flush(done)).is_ok()),
+        };
+        if !sent {
+            return Err("the H.264 encoder had stopped".into());
+        }
+        flushed.recv().map_err(|_| "the H.264 encoder failed while draining".to_string())
+    }
+
     /// The hardware encoder on its own thread, driven by async_encoder.rs.
     fn hardware(
         gpu: Arc<Mta<Gpu>>,
@@ -141,8 +158,10 @@ impl H264Encoder {
         adapter: Adapter,
         mut record: Record,
         (width, height, frame_rate, bitrate): (u32, u32, u32, u32),
-        level: Option<u8>,
         sink: Arc<dyn VideoSink>,
+        // The software encoder's level when it takes over, and whether it takes over (a recording) or the failure is
+        // reported (an export, run again wholly in software).
+        (level, recover): (Option<u8>, bool),
     ) -> Result<Self, String> {
         let (sender, messages) = channel::<Message<Frame>>();
         let (ready, made) = channel::<Result<(), String>>();
@@ -166,7 +185,7 @@ impl H264Encoder {
                 drop(transform);
                 let Ended::Failed { detail, fallback } = ended else { return };
                 record.failed(&adapter, &detail);
-                match fallback {
+                match fallback.filter(|_| recover) {
                     // Nothing reached the muxer: the software encoder takes over silently, from the first frame.
                     Some(fallback) => {
                         eprintln!("H.264: {}'s hardware encoder failed before its first sample ({detail}); the software encoder records", adapter.name);
@@ -196,7 +215,10 @@ impl H264Encoder {
                         });
                         transform.run(held.into_iter().chain(rest.flatten()), sink, width, height);
                     }
-                    None => sink.failed(format!("the hardware H.264 encoder stopped: {detail}")),
+                    None => {
+                        eprintln!("H.264: {}'s hardware encoder stopped ({detail})", adapter.name);
+                        sink.failed(format!("the hardware H.264 encoder stopped: {detail}"));
+                    }
                 }
             })
             .map_err(|e| format!("H.264 thread: {e}"))?;
@@ -280,14 +302,7 @@ impl VideoEncode<Frame> for H264Encoder {
     }
 
     fn flush(&self) {
-        let (done, flushed) = channel();
-        let sent = match self.hardware.lock().unwrap().as_ref() {
-            Some(hardware) => hardware.send(Message::Flush(done)).is_ok(),
-            None => self.jobs.lock().unwrap().as_ref().is_some_and(|jobs| jobs.send(Job::Flush(done)).is_ok()),
-        };
-        if sent {
-            let _ = flushed.recv();
-        }
+        let _ = self.drained();
     }
 }
 
@@ -434,11 +449,15 @@ impl Transform {
         // A key frame at least every second of presentation time, as on macOS, however few frames a still screen
         // sends: video fragments close at key frames.
         let mut last_key: Option<u64> = None;
+        // The next frame is the first after a drain: marked a discontinuity, as MFT_MESSAGE_COMMAND_DRAIN requires.
+        let mut discontinuity = false;
         let mut deliver = |samples: Vec<IMFSample>, times: &mut VecDeque<(i64, u64)>, origin: u64| -> Result<(), String> {
             for produced in samples {
                 let (data, time) = bytes(&produced).map_err(|e| format!("reading an H.264 sample: {e}"))?;
+                // Frames before this sample's that gave none were left out by the encoder.
                 while times.front().is_some_and(|&(queued, _)| queued < time) {
                     times.pop_front();
+                    sink.dropped();
                 }
                 let pts_ns = match times.front() {
                     Some(&(queued, pts)) if queued == time => {
@@ -477,8 +496,14 @@ impl Transform {
                     }
                     let time = ((pts_ns - origin) / 100) as i64;
                     times.push_back((time, pts_ns));
+                    let first_after_drain = std::mem::replace(&mut discontinuity, false);
                     sample(&data, time, self.frame_duration)
-                        .and_then(|input| unsafe { self.transform.ProcessInput(0, &input, 0) })
+                        .and_then(|input| unsafe {
+                            if first_after_drain {
+                                input.SetUINT32(&MFSampleExtension_Discontinuity, 1)?;
+                            }
+                            self.transform.ProcessInput(0, &input, 0)
+                        })
                         .and_then(|()| outputs(&self.transform, self.frame_bytes))
                         .map_err(|e| format!("H.264 encoding failed: {e}"))
                         .and_then(|samples| deliver(samples, &mut times, origin))
@@ -489,10 +514,17 @@ impl Transform {
                         .and_then(|()| outputs(&self.transform, self.frame_bytes))
                         .map_err(|e| format!("H.264 encoding failed: {e}"))
                         .and_then(|samples| deliver(samples, &mut times, origin));
-                    // A new stream, should more frames follow (the camera track's priming); optional for a synchronous
-                    // transform, so a refusal is no failure.
-                    let _ = unsafe { self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) };
-                    let _ = done.send(());
+                    // Drained: frames still without a sample were left out, and a frame that follows (the camera
+                    // track's, after its priming) starts a new stream.
+                    for _ in times.drain(..) {
+                        sink.dropped();
+                    }
+                    discontinuity = true;
+                    // Answered only once it succeeded: a failed drain leaves the flush unanswered, which the caller
+                    // reads as a failure (`H264Encoder::finish`), and is reported below.
+                    if result.is_ok() {
+                        let _ = done.send(());
+                    }
                     result
                 }
             };

@@ -616,7 +616,9 @@ export class Sharing {
     const pending = await cache.begin(this.keyOf(described, kind));
     let lastShown = 0, lastDrawn = -Infinity;
     const progress = (fraction: number): void => {
-      if (fraction - lastShown < 0.01) return;
+      // Forward only, except back to the start: the engine starts a failed render again in software (Windows).
+      const restarted = fraction === 0 && lastShown > 0;
+      if (!restarted && fraction - lastShown < 0.01) return;
       lastShown = fraction;
       job.progress = fraction;
       // Settings draws again at most every PROGRESS_DRAW_MS (2026-11-01): each draw builds and sends the whole view and

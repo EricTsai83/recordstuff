@@ -608,6 +608,21 @@ describe("preparing alongside what the person does (D2)", () => {
     expect(await sharing.handOut(file, "video")).toMatchObject({ file: expect.any(String) });
   });
 
+  it("shows a Video's progress back at the start when the engine renders it again in software", async () => {
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(file);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    runner.hold?.progress?.(0.9);
+    runner.hold?.progress?.(0);
+    expect(sharing.videoState(file)).toEqual(preparing(0));
+    runner.hold?.progress?.(0.2);
+    expect(sharing.videoState(file)).toEqual(preparing(0.2));
+    runner.release();
+    await settle();
+  });
+
   it("draws a version's progress at most four times a second, while its state reads the latest at once", async () => {
     const file = recording("Meeting.mp4");
     edits.set(file, { removed: [[0, 9000]] });

@@ -38,8 +38,10 @@ use crate::writer::{Media, WriteFailure};
 
 /// Pictures handed to the encoder and not yet back, at most: enough to keep it busy, bounded so memory is.
 const IN_FLIGHT: usize = 8;
-/// The same while a recording runs and the export is told to be careful (plan 100 step 4).
+/// The same while a recording runs and the export is told to be careful (plan 100 step 4): one, or two for a hardware
+/// encoder, some of which hold a picture back until the next comes (asynchronous depth) and would otherwise stall.
 const IN_FLIGHT_CAREFUL: usize = 1;
+const IN_FLIGHT_CAREFUL_HARDWARE: usize = 2;
 /// How long the encoder may hold one picture before the export is told it stalled.
 const ENCODER_STALL: Duration = Duration::from_secs(10);
 
@@ -236,7 +238,12 @@ impl WinVideo {
     fn place(&mut self, picture: Frame) -> Result<(), String> {
         let wanted = self.pending.pop_front().ok_or("the decoder returned a picture for no sample")?;
         let Some((at, camera)) = wanted else { return Ok(()) };
-        self.encoded.wait_below(if self.control.careful() { IN_FLIGHT_CAREFUL } else { IN_FLIGHT })?;
+        let limit = match (self.control.careful(), self.encoder.hardware_chosen) {
+            (false, _) => IN_FLIGHT,
+            (true, false) => IN_FLIGHT_CAREFUL,
+            (true, true) => IN_FLIGHT_CAREFUL_HARDWARE,
+        };
+        self.encoded.wait_below(limit)?;
         self.encoded.state.lock().unwrap().in_flight += 1;
         self.encoded_in += 1;
         let key = std::mem::replace(&mut self.first, false);
@@ -254,15 +261,13 @@ impl WinVideo {
 impl VideoRender for WinVideo {
     fn camera(&mut self, data: &[u8]) -> Result<(), String> {
         let Some(composed) = self.composed.as_mut() else { return Ok(()) };
-        let mut pictures = composed.decoder.decode(data)?;
-        if pictures.is_empty() {
-            // The decoder held this sample's picture back (low-latency mode should not): drained, so the picture the
-            // screen's next sample wants is this one, not the one before it.
-            if !composed.held_told {
-                composed.held_told = true;
-                eprintln!("export: the camera's decoder held a picture back; draining it for each such picture");
-            }
-            pictures = composed.decoder.drain()?;
+        let pictures = composed.decoder.decode(data)?;
+        if pictures.is_empty() && !composed.held_told {
+            // In low-latency mode the decoder gives each picture back at once. One that holds a picture back is not
+            // drained mid-stream (the sample after a drain must be a discontinuity, which a decoder may answer by
+            // waiting for a key frame): the camera then lags a picture, said once for the log.
+            composed.held_told = true;
+            eprintln!("export: the camera's decoder held a picture back; the camera may lag by one picture");
         }
         for picture in pictures {
             let frame = CameraFrame::from_texture(&self.gpu.0, composed.image, &picture.0.texture)?;
@@ -291,7 +296,8 @@ impl VideoRender for WinVideo {
         if self.pending.iter().any(Option::is_some) {
             return Err(format!("{} kept pictures did not decode", self.pending.iter().filter(|p| p.is_some()).count()));
         }
-        self.encoder.flush();
+        // A drain that failed, or an encoder that stopped, is a failure here even when every picture came back.
+        self.encoder.drained()?;
         let media = self.encoded.take()?;
         // Every picture given to the encoder came back as a sample: one missing would hold the picture before it over
         // the gap, so the export fails (and runs again in software) instead.

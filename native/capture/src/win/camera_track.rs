@@ -10,7 +10,8 @@
 //! A thread polls the camera's feed twice per frame interval while recording; the track's first frame is at the
 //! recording's start (`Shared::camera_pts`), so the track starts with the screen's. While the camera delivers nothing
 //! the last frame lasts on; while the user hides the camera (075's D13) the track is black, on the clock whether the
-//! camera delivers or not, so nothing it sees then enters the file. A camera of another size is scaled into the track,
+//! camera delivers or not, and once shown again only a frame captured after that enters it, so nothing the camera saw
+//! while hidden enters the file. A camera of another size is scaled into the track,
 //! one of another shape stretched to 16:9, as on macOS. A failure of the track's encoder loses the camera, told once,
 //! not the recording (core's `CameraTrackSink`).
 
@@ -102,9 +103,14 @@ impl CameraTrack {
                 let mut sizes_told = None;
                 // When black was last encoded while hidden; None while shown.
                 let mut black_at: Option<u64> = None;
+                // Whether the last pass found the camera hidden, and when it was found shown again: a frame captured
+                // before then was captured while hidden and never enters the track.
+                let mut was_hidden = false;
+                let mut shown_at: Option<u64> = None;
                 while !stopping.load(Ordering::Acquire) {
                     std::thread::sleep(interval);
                     if hidden.load(Ordering::Acquire) {
+                        was_hidden = true;
                         // On the clock, not the camera's frames: a camera that stalled or was lost before it was hidden
                         // delivers none, and its last picture must not last through the hidden time. Black at once,
                         // then once a second, as a still screen is refreshed.
@@ -121,7 +127,11 @@ impl CameraTrack {
                         continue;
                     }
                     black_at = None;
+                    if std::mem::replace(&mut was_hidden, false) {
+                        shown_at = Some(now_ns());
+                    }
                     if let Some((frame, captured)) = feed.latest()
+                        && shown_at.is_none_or(|at| captured >= at)
                         && let Some((pts, first)) = shared.camera_pts(captured, last)
                     {
                         let size = (frame.0.image.width, frame.0.image.height);
