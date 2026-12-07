@@ -144,6 +144,8 @@ pub fn drive_held<T: AsyncTransform>(
     let mut format_sent = false;
     let mut since_output = 0u32;
     let mut refused = 0u32;
+    // Every frame refused and left out, for the log.
+    let mut refusals = 0u64;
     // Since when frames have waited for a sample, or a drain for its end.
     let mut silent_since: Option<Instant> = None;
     let mut flush: Option<Sender<()>> = None;
@@ -199,8 +201,12 @@ pub fn drive_held<T: AsyncTransform>(
                     }
                     // This frame is left out, told to the sink (a recording counts it, an export fails on it); the next
                     // one is tried at the next request. The encoder's own error goes to the log, which the sink's
-                    // count cannot carry.
-                    eprintln!("H.264 encoder: a frame was refused and left out: {detail}");
+                    // count cannot carry: the first few, then one in a hundred, so an encoder refusing now and then
+                    // does not flood it.
+                    refusals += 1;
+                    if refusals <= 3 || refusals.is_multiple_of(100) {
+                        eprintln!("H.264 encoder: a frame was refused and left out ({refusals} so far): {detail}");
+                    }
                     asked -= 1;
                     sink.dropped();
                 }

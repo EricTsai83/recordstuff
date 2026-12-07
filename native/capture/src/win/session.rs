@@ -424,12 +424,13 @@ impl Session {
         let Some(compositor) = self.compositor.as_ref() else { return false };
         compositor.set_layout(layout);
         compositor.set_hidden(hidden);
-        // An editable recording's screen never holds the camera: its own track goes black while it is hidden. Either
-        // way the screen goes at every slot only while the camera is shown (see `prepare`).
+        // An editable recording's screen never holds the camera: its own track goes black while it is hidden, and the
+        // screen stays at every slot, so the export (one picture per screen sample) shows the camera's black at once.
+        // Otherwise the screen goes at every slot only while the camera is shown (see `prepare`).
         if self.editable {
             self.camera_hidden.set(hidden);
         }
-        self.core.encode_every_slot(!hidden);
+        self.core.encode_every_slot(self.editable || !hidden);
         eprintln!("camera: layout {:?}, {}", compositor.layout(), if hidden { "hidden" } else { "shown" });
         true
     }

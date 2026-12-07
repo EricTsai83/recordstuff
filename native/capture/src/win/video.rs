@@ -199,8 +199,11 @@ impl H264Encoder {
                 };
                 let _ = ready.send(Ok(()));
                 let recover = export.is_none();
+                // An export fails on any frame left out, so a refused one ends the encoder at once: the failure is
+                // recorded for the adapter, and the next export does not try the same encoder first.
+                let watchdog = if recover { Watchdog::default() } else { Watchdog { input_failures: 1, ..Watchdog::default() } };
                 let held = move || export.as_ref().is_some_and(|held| held());
-                let ended = async_encoder::drive_held(&mut transform, &messages, &sink, (width, height, frame_rate), Watchdog::default(), &held);
+                let ended = async_encoder::drive_held(&mut transform, &messages, &sink, (width, height, frame_rate), watchdog, &held);
                 drop(transform);
                 let Ended::Failed { detail, fallback, unanswered } = ended else { return };
                 record.failed(&adapter, &detail);
