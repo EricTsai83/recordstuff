@@ -12,7 +12,6 @@
 
 use std::fs::OpenOptions;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -198,7 +197,7 @@ pub struct Session {
     camera_track: Option<CameraTrack>,
     camera_recording: Option<camera_track::Running>,
     /// Whether the user hides the camera (D13): the editable recording's camera track is black meanwhile.
-    camera_hidden: Arc<AtomicBool>,
+    camera_hidden: Arc<super::camera_track::Visibility>,
     editable: bool,
     frame_rate: u32,
     core: Core<Win>,
@@ -326,7 +325,7 @@ impl Session {
             countdown_watch,
             camera_track,
             camera_recording: None,
-            camera_hidden: Arc::new(AtomicBool::new(false)),
+            camera_hidden: Arc::default(),
             editable: request.editable,
             frame_rate: request.frame_rate,
             core,
@@ -428,7 +427,7 @@ impl Session {
         // An editable recording's screen never holds the camera: its own track goes black while it is hidden. Either
         // way the screen goes at every slot only while the camera is shown (see `prepare`).
         if self.editable {
-            self.camera_hidden.store(hidden, Ordering::Release);
+            self.camera_hidden.set(hidden);
         }
         self.core.encode_every_slot(!hidden);
         eprintln!("camera: layout {:?}, {}", compositor.layout(), if hidden { "hidden" } else { "shown" });

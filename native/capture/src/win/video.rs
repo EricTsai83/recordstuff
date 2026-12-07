@@ -285,7 +285,11 @@ impl H264Encoder {
                 }
             })
             .map_err(|e| CaptureError::new("capture_start_failed", format!("H.264 thread: {e}")))?;
-        made.recv().unwrap_or_else(|_| Err(CaptureError::new("capture_start_failed", "the H.264 encoder thread ended")))?;
+        // Why the software encoder was chosen goes with its failure: a hardware encoder's self-test failure would
+        // otherwise be lost from the log when the software one cannot open either.
+        made.recv()
+            .unwrap_or_else(|_| Err(CaptureError::new("capture_start_failed", "the H.264 encoder thread ended")))
+            .map_err(|e| CaptureError::new(e.code, format!("{} (the software encoder, chosen as {why})", e.detail)))?;
         Ok(Self {
             gpu,
             readback: Mutex::new((readback, Vec::new())),

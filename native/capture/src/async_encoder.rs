@@ -295,9 +295,9 @@ pub fn drive_held<T: AsyncTransform>(
                 return failed(format!("the encoder reported an error: {detail}"), format_sent, taken, waiting, flush);
             }
         }
-        // Held on purpose: the silence counts from when the hold ends. Never while draining: a final drain only
-        // starts after the last picture was given, and an encoder that does not finish it is stuck, paused or not.
-        if !draining && held() && silent_since.is_some() {
+        // Held on purpose: the silence counts from when the hold ends. Never once a flush came: it comes after the last
+        // picture was given, so an encoder that does not take the rest or finish the drain is stuck, paused or not.
+        if flush.is_none() && !draining && held() && silent_since.is_some() {
             silent_since = Some(Instant::now());
         }
         if silent_since.is_some_and(|since| since.elapsed() >= watchdog.silence) {
@@ -580,6 +580,28 @@ mod tests {
         let (failed, took) = driver.join().unwrap();
         drop(sender);
         assert!(failed, "given up on the stuck drain");
+        assert!(took < Duration::from_secs(3), "within the silence, not held off by the pause: {took:?}");
+    }
+
+    #[test]
+    fn an_encoder_that_stops_asking_before_a_flush_is_given_up_even_while_the_export_is_paused() {
+        // The last picture waits for a request that never comes, so the flush cannot start its drain.
+        let (sender, messages) = channel();
+        let mut fake = Fake::new(sender.clone(), Behaviour::Silent);
+        let sink = Arc::new(Collect::default());
+        let as_sink: Arc<dyn VideoSink> = sink.clone();
+        sender.send(Message::Frame { frame: 0, pts_ns: 1_000 * NANOS_PER_SECOND, key_frame: true }).unwrap();
+        let (done, _answered) = channel();
+        sender.send(Message::Flush(done)).unwrap();
+        let driver = std::thread::spawn(move || {
+            let watchdog = Watchdog { silence: Duration::from_secs(1), ..FAST };
+            let started = Instant::now();
+            let ended = drive_held(&mut fake, &messages, &as_sink, (640, 360, 30), watchdog, &|| true);
+            (matches!(ended, Ended::Failed { .. }), started.elapsed())
+        });
+        let (failed, took) = driver.join().unwrap();
+        drop(sender);
+        assert!(failed, "given up on the encoder that stopped asking");
         assert!(took < Duration::from_secs(3), "within the silence, not held off by the pause: {took:?}");
     }
 

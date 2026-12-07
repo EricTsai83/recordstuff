@@ -6,7 +6,9 @@
 //! either encoder takes.
 //!
 //! Recordings never reorder pictures and the decoder runs in low-latency mode, so a picture normally comes out for
-//! each sample as it goes in; one that comes out later is still matched to its sample by order (the caller's queue).
+//! each sample as it goes in; a screen picture that comes out later is still matched to its sample by order (the
+//! caller's queue), while a camera decoder holding one back fails the export (win/render.rs), as the camera would be
+//! shown a picture late.
 //! A decoder that fails partway returns the error, and the export is run again in software (edit/render.rs).
 
 use std::sync::{Arc, Mutex};
@@ -223,7 +225,9 @@ fn open(gpu: &Gpu, width: u32, height: u32, on_gpu: bool) -> Result<(IMFTransfor
         .cast::<ICodecAPI>()
         .is_ok_and(|codec| set_codec(&codec, &CODECAPI_AVLowLatencyMode, 1) || set_codec_flag(&codec, &CODECAPI_AVLowLatencyMode, true));
     if !attribute && !codec {
-        eprintln!("export: the H.264 decoder took no low-latency mode; pictures may come out a sample late");
+        eprintln!(
+            "export: the H.264 decoder took no low-latency mode; pictures may come out a sample late (the screen's keep their order; a camera that does fails the export)"
+        );
     }
     let manager = if on_gpu {
         let attributes = unsafe { transform.GetAttributes() }.map_err(failing("the decoder's attributes"))?;

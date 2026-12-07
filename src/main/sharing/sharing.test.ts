@@ -615,7 +615,10 @@ describe("preparing alongside what the person does (D2)", () => {
     sharing.prepare(file);
     await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
     runner.hold?.progress?.(0.9);
+    const before = changes;
+    // Within the quarter second a step waits for, the start again still draws at once.
     runner.hold?.progress?.(0);
+    expect(changes - before).toBe(1);
     expect(sharing.videoState(file)).toEqual(preparing(0));
     runner.hold?.progress?.(0.2);
     expect(sharing.videoState(file)).toEqual(preparing(0.2));

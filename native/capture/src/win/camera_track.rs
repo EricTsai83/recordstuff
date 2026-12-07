@@ -10,8 +10,10 @@
 //! A thread polls the camera's feed twice per frame interval while recording; the track's first frame is at the
 //! recording's start (`Shared::camera_pts`), so the track starts with the screen's. While the camera delivers nothing
 //! the last frame lasts on; while the user hides the camera (075's D13) the track is black, on the clock whether the
-//! camera delivers or not, and once shown again only a frame captured after that enters it, so nothing the camera saw
-//! while hidden enters the file. A camera of another size is scaled into the track,
+//! camera delivers or not, and once shown again only a frame captured after the moment it was shown enters it, so
+//! nothing the camera saw while hidden enters the file. The moment is taken when it is set (`Visibility`), not when
+//! the thread next looks, and the thread takes the newest frame before it reads it: a frame captured after a hide that
+//! the thread has not seen yet is left out, and none captured after a show is. A camera of another size is scaled into the track,
 //! one of another shape stretched to 16:9, as on macOS. A failure of the track's encoder loses the camera, told once,
 //! not the recording (core's `CameraTrackSink`).
 
@@ -83,9 +85,9 @@ impl CameraTrack {
         Ok(Self { encoder: Arc::new(encoder), scaler: Arc::new(scaler), spec, description })
     }
 
-    /// Starts encoding the feed's frames into the track, black ones while `hidden`; called once the recording is
-    /// started.
-    pub fn start(&self, shared: Arc<Shared<Win>>, feed: Arc<Feed>, frame_rate: u32, hidden: Arc<AtomicBool>) -> Result<Running, CaptureError> {
+    /// Starts encoding the feed's frames into the track, black ones while `visibility` says hidden; called once the
+    /// recording is started.
+    pub fn start(&self, shared: Arc<Shared<Win>>, feed: Arc<Feed>, frame_rate: u32, visibility: Arc<Visibility>) -> Result<Running, CaptureError> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let encoder = self.encoder.clone();
@@ -104,10 +106,6 @@ impl CameraTrack {
                 let mut sizes_told = None;
                 // When black was last encoded while hidden; None while shown.
                 let mut black_at: Option<u64> = None;
-                // Whether the last pass found the camera hidden, and when it was found shown again: a frame captured
-                // before then was captured while hidden and never enters the track.
-                let mut was_hidden = false;
-                let mut shown_at: Option<u64> = None;
                 // The picture last encoded (None: black, while hidden), and when: encoded again once a second while
                 // the camera gives nothing new (stalled, reconnecting, or nothing captured since it was shown again),
                 // as a still screen is, so an encoder that holds its last picture until the next one is never left
@@ -116,8 +114,11 @@ impl CameraTrack {
                 let mut held: Option<(Option<Arc<Mta<super::compositor::CameraFrame>>>, u64)> = None;
                 while !stopping.load(Ordering::Acquire) {
                     std::thread::sleep(interval);
-                    if hidden.load(Ordering::Acquire) {
-                        was_hidden = true;
+                    // The frame first, then whether the camera is shown and since when: a frame captured before the
+                    // moment it was last shown, the start aside, was captured while hidden.
+                    let newest = feed.latest();
+                    let (hidden, since) = visibility.get();
+                    if hidden {
                         // On the clock, not the camera's frames: a camera that stalled or was lost before it was hidden
                         // delivers none, and its last picture must not last through the hidden time. Black at once,
                         // then once a second, as a still screen is refreshed.
@@ -135,10 +136,7 @@ impl CameraTrack {
                         continue;
                     }
                     black_at = None;
-                    if std::mem::replace(&mut was_hidden, false) {
-                        shown_at = Some(now_ns());
-                    }
-                    let fresh = feed.latest().filter(|(_, captured)| shown_at.is_none_or(|at| *captured >= at));
+                    let fresh = newest.filter(|(_, captured)| *captured >= since);
                     if fresh.as_ref().is_none_or(|(_, captured)| last.is_some_and(|last| *captured <= last))
                         && let Some((frame, at)) = held.as_ref()
                     {
@@ -175,6 +173,24 @@ impl CameraTrack {
             })
             .map_err(|e| CaptureError::new("capture_start_failed", format!("camera track thread: {e}")))?;
         Ok(Running { stop, thread: Some(thread), encoder: self.encoder.clone() })
+    }
+}
+
+/// Whether the camera is hidden, and since when it is hidden or shown (`now_ns`; 0 until it first changes).
+#[derive(Default)]
+pub struct Visibility(Mutex<(bool, u64)>);
+
+impl Visibility {
+    /// Hides or shows the camera from now on; the moment moves only when it changes.
+    pub fn set(&self, hidden: bool) {
+        let mut state = self.0.lock().unwrap();
+        if state.0 != hidden {
+            *state = (hidden, now_ns());
+        }
+    }
+
+    fn get(&self) -> (bool, u64) {
+        *self.0.lock().unwrap()
     }
 }
 
