@@ -116,32 +116,35 @@ impl H264Encoder {
                             if choice == Choice::SelfTest {
                                 record.passed(&adapter, (width, height));
                             }
-                            // A fresh activation object: the self-test's shut its own down.
-                            match hardware::find(luid) {
-                                Ok(Some(activate)) => {
-                                    match Self::hardware(
-                                        gpu.clone(),
-                                        activate,
-                                        adapter.clone(),
-                                        record,
-                                        (width, height, frame_rate, bitrate),
-                                        sink.clone(),
-                                        (level, export.clone()),
-                                    ) {
-                                        Ok(encoder) => return Ok(encoder),
-                                        // An export's chosen hardware encoder that cannot open fails the export, which
-                                        // runs again off the GPU.
-                                        Err(why) if export.is_some() => {
-                                            return Err(CaptureError::new(
-                                                "capture_start_failed",
-                                                format!("{}'s hardware encoder could not be opened: {why}", adapter.name),
-                                            ));
-                                        }
-                                        Err(why) => why,
-                                    }
+                            // A fresh activation object after a self-test, which shut its own down.
+                            let activate = match choice {
+                                Choice::SelfTest => hardware::find(luid),
+                                _ => Ok(Some(activate)),
+                            };
+                            let opened = match activate {
+                                Ok(Some(activate)) => Self::hardware(
+                                    gpu.clone(),
+                                    activate,
+                                    adapter.clone(),
+                                    record,
+                                    (width, height, frame_rate, bitrate),
+                                    sink.clone(),
+                                    (level, export.clone()),
+                                ),
+                                Ok(None) => Err("it went away".to_string()),
+                                Err(why) => Err(why),
+                            };
+                            match opened {
+                                Ok(encoder) => return Ok(encoder),
+                                // An export's chosen hardware encoder that cannot open fails the export, which runs
+                                // again off the GPU.
+                                Err(why) if export.is_some() => {
+                                    return Err(CaptureError::new(
+                                        "capture_start_failed",
+                                        format!("{}'s hardware encoder could not be opened: {why}", adapter.name),
+                                    ));
                                 }
-                                Ok(None) => format!("{}'s hardware encoder went away", adapter.name),
-                                Err(why) => why,
+                                Err(why) => format!("{}'s hardware encoder could not be opened: {why}", adapter.name),
                             }
                         }
                     }
@@ -289,7 +292,7 @@ impl H264Encoder {
         // otherwise be lost from the log when the software one cannot open either.
         made.recv()
             .unwrap_or_else(|_| Err(CaptureError::new("capture_start_failed", "the H.264 encoder thread ended")))
-            .map_err(|e| CaptureError::new(e.code, format!("{} (the software encoder, chosen as {why})", e.detail)))?;
+            .map_err(|e| CaptureError::new(e.code, format!("{} (the software encoder, chosen because: {why})", e.detail)))?;
         Ok(Self {
             gpu,
             readback: Mutex::new((readback, Vec::new())),

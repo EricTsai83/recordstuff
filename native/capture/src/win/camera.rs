@@ -280,10 +280,11 @@ impl Inner {
             }
             let Some(sample) = sample else { continue };
             let arrived = now_ns();
+            let captured = captured_at(&sample, arrived);
             let frame = nv12(&sample, image, stride, &mut bytes).and_then(|()| CameraFrame::from_nv12(&self.gpu.0, image, &bytes));
             match frame {
                 Ok(frame) => {
-                    self.feed.deliver(Arc::new(Mta(frame)), arrived, arrived, &*self.events);
+                    self.feed.deliver(Arc::new(Mta(frame)), captured, arrived, &*self.events);
                     self.heard_ns.store(arrived, Ordering::Release);
                     delivered = true;
                 }
@@ -424,4 +425,15 @@ impl Drop for CameraCapture {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// When the camera captured `sample`, on `now_ns`'s clock: the device's own timestamp (`MFSampleExtension_DeviceTimestamp`,
+/// QPC in 100 ns units, set by the frame server on Windows 10 and later) when it has one no later than `arrived` and no
+/// more than a second before it, else `arrived`. An editable recording's camera track keeps a frame captured while the
+/// camera was hidden out by it (camera_track.rs); without a device timestamp, a frame captured just before a Show and
+/// read just after it can still enter, at most the camera's own latency late.
+fn captured_at(sample: &IMFSample, arrived: u64) -> u64 {
+    let Ok(device) = (unsafe { sample.GetUINT64(&MFSampleExtension_DeviceTimestamp) }) else { return arrived };
+    let captured = device.saturating_mul(100);
+    if captured <= arrived && arrived - captured <= crate::timing::NANOS_PER_SECOND { captured } else { arrived }
 }

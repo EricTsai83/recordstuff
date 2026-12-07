@@ -571,14 +571,18 @@ mod tests {
         sender.send(Message::Frame { frame: 0, pts_ns: 1_000 * NANOS_PER_SECOND, key_frame: true }).unwrap();
         let (done, _answered) = channel();
         sender.send(Message::Flush(done)).unwrap();
+        let (told, result) = channel();
         let driver = std::thread::spawn(move || {
             let watchdog = Watchdog { silence: Duration::from_secs(1), ..FAST };
             let started = Instant::now();
             let ended = drive_held(&mut fake, &messages, &as_sink, (640, 360, 30), watchdog, &|| true);
-            (matches!(ended, Ended::Failed { .. }), started.elapsed())
+            let _ = told.send((matches!(ended, Ended::Failed { .. }), started.elapsed()));
         });
-        let (failed, took) = driver.join().unwrap();
-        drop(sender);
+        // Bounded: a watchdog held off by the pause would otherwise wait for ever; Close ends the driver either way.
+        let outcome = result.recv_timeout(Duration::from_secs(5));
+        let _ = sender.send(Message::Close);
+        driver.join().unwrap();
+        let (failed, took) = outcome.expect("the driver gave up within 5 s");
         assert!(failed, "given up on the stuck drain");
         assert!(took < Duration::from_secs(3), "within the silence, not held off by the pause: {took:?}");
     }
@@ -593,14 +597,18 @@ mod tests {
         sender.send(Message::Frame { frame: 0, pts_ns: 1_000 * NANOS_PER_SECOND, key_frame: true }).unwrap();
         let (done, _answered) = channel();
         sender.send(Message::Flush(done)).unwrap();
+        let (told, result) = channel();
         let driver = std::thread::spawn(move || {
             let watchdog = Watchdog { silence: Duration::from_secs(1), ..FAST };
             let started = Instant::now();
             let ended = drive_held(&mut fake, &messages, &as_sink, (640, 360, 30), watchdog, &|| true);
-            (matches!(ended, Ended::Failed { .. }), started.elapsed())
+            let _ = told.send((matches!(ended, Ended::Failed { .. }), started.elapsed()));
         });
-        let (failed, took) = driver.join().unwrap();
-        drop(sender);
+        // Bounded: a watchdog held off by the pause would otherwise wait for ever; Close ends the driver either way.
+        let outcome = result.recv_timeout(Duration::from_secs(5));
+        let _ = sender.send(Message::Close);
+        driver.join().unwrap();
+        let (failed, took) = outcome.expect("the driver gave up within 5 s");
         assert!(failed, "given up on the encoder that stopped asking");
         assert!(took < Duration::from_secs(3), "within the silence, not held off by the pause: {took:?}");
     }
