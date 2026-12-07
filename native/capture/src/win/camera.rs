@@ -1,6 +1,7 @@
 //! The camera on Windows (plan 075, D12, D16): Media Foundation's source reader in the engine, NV12 near 1280×720 at
 //! up to 30 frames a second (the reader decodes a camera's MJPEG and scales, `ENABLE_ADVANCED_VIDEO_PROCESSING`), read
-//! on a thread of its own, uploaded to the GPU and stamped on the host clock as each frame arrives. Each frame goes to
+//! on a thread of its own, uploaded to the GPU and stamped on the host clock with the device's capture time where the
+//! camera gives one, otherwise as each frame arrives (`captured_at`). Each frame goes to
 //! the core's `CameraFeed`, which keeps the newest only and tells the camera's loss and return; the compositor takes
 //! the newest frame when it encodes one.
 //!
