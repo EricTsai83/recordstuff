@@ -65,6 +65,12 @@
 | 同一元素加上 `overflow-clip-margin: 8px` | `content-visibility` 帶來的 paint containment 不會切掉畫在卡片外 5 px 的狀態外框 | — |
 | 搜尋過濾的是延後的搜尋字（`useDeferredValue`） | 輸入框每個按鍵都立即回應，清單在可中斷的背景渲染中跟上，不像 debounce 有固定延遲 | 清單會短暫落後輸入框。由程式自己清除的搜尋（從通知跳到某支錄影）改用即時的值（`queryNow`），確保要聚焦的卡片存在，代價是一次同步渲染 |
 
+### 分享…的展開動畫
+
+分享…開關時是一段 view transition（`share-morph`，[library.ts](../../../src/renderer/settings/controller/library.ts)）。新建置、更新後或隔一段時間沒用時第一次播放，可能有一兩格畫面卡住 100–270 ms；之後就順了（2026-12-08）。在 macOS 上量到的是：當時頁面和 main 都閒著，GPU 行程在等 Metal 編譯這段動畫需要的 render pipeline；這些 pipeline 存在系統自己的快取，何時清掉由系統決定。拿掉動畫的模糊也避不開，又無法刻意重現，所以還沒修。
+
+改為每次動畫都量它的每一格，有一格達 100 ms 以上（`SHARE_STUTTER_FRAME_MS`，[share-stutter.ts](../../../src/shared/share-stutter.ts)）就在 App 的 log 寫一行，開頭是 `share: the opening stuttered`：最長的幾格和發生時間、頁面在慢格裡自己做的工作（取自瀏覽器的 long animation frames）、從要求打開分享…起 main 的最長 event-loop 延遲、這是頁面載入後第幾次打開、App 開了多久、是否正在準備檔案。格子很長而頁面工作和 main 延遲都很少，指向 GPU，與量測相符；頁面工作或 main 延遲很多則指向 App 本身。之後依這些 log 決定怎麼修（先暖身播一次，或改成只用 transform 的動畫）。
+
 ## 刻意不做的事
 
 ### 清單虛擬化

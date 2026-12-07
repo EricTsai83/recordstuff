@@ -11,6 +11,8 @@
 import { DEFAULT_SETTINGS_SIZE, MIN_SETTINGS_SIZE, fitSettingsSize, restoredPosition, type SettingsWindowState, type WindowPosition, type WindowSize } from "./settings-window-state";
 import { BrowserWindow, app, ipcMain, screen, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContents } from "electron";
 import path from "node:path";
+import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
+import { isShareStutter, shareStutterLine } from "../../shared/share-stutter";
 import { SETTINGS_CHANNELS, SHORTCUT_CAPTURE_TIMEOUT_MS, ZOOM_STEPS, isFolderChoice, isMoveChoice, isRenameChoice, type FolderChoice, type MoveChoice, type RenameChoice, type SettingsChoiceResult, type SettingsTab, type SettingsView } from "../../shared/settings-panel";
 import { fileNameProblemText, fileNameTemplateProblem, folderProblemText, type FolderProblem } from "../../shared/file-name";
 import type { MoveFailure, MoveProblem, RenameProblem } from "../library/recordings-library";
@@ -85,6 +87,8 @@ export function settingsWindowOptions(options: {
 }
 /** How long a painted page that never reports its content may stay hidden: a broken page still opens. */
 const REVEAL_FALLBACK_MS = 1000;
+/** How long main's delay is watched after Share… is asked to open: past its answer, the wait and the longest morph. */
+const SHARE_WATCH_MS = 3000;
 
 export interface SettingsWindowOptions {
   state: () => RecordingState;
@@ -155,6 +159,8 @@ export interface SettingsWindowOptions {
   levels?: (page: WebContents | undefined) => void;
   /** The Recording Studio is open in a window in sight, or not (plan 075, D20); told closed as `levels` is cleared. */
   studio?: (open: boolean) => void;
+  /** Whether Share… versions are being made or wait to be (sharing.ts `working`), for a stutter's log line. */
+  sharePreparing?: () => boolean;
   log?: (message: string) => void;
 }
 
@@ -203,6 +209,11 @@ export class SettingsWindow {
   private watched = { preview: false, levels: false, studio: false, microphoneLevel: false };
   /** The last view the page received by any route; an identical refresh is not pushed again. */
   private delivered: string | undefined;
+  /**
+   * Main's event-loop delay from Share… being asked to open until the page's stutter report or `SHARE_WATCH_MS`
+   * (share-stutter.ts): whether main was busy while the panel grew.
+   */
+  private shareWatch: { delay: IntervalHistogram; timer: ReturnType<typeof setTimeout> } | undefined;
 
   constructor(private readonly options: SettingsWindowOptions) {
     const authorize = (event: IpcMainInvokeEvent): BrowserWindow => {
@@ -265,6 +276,14 @@ export class SettingsWindow {
       if (typeof open !== "boolean") throw new Error("Invalid studio request");
       this.watched.studio = open;
       this.options.studio?.(open && window.isVisible());
+    });
+    ipcMain.handle(SETTINGS_CHANNELS.shareStutter, (event, report: unknown) => {
+      authorize(event);
+      if (!isShareStutter(report)) throw new Error("Invalid share stutter report");
+      const delay = report.opening ? this.shareWatch?.delay : undefined;
+      const mainLongestMs = delay ? delay.max / 1e6 : undefined;
+      this.endShareWatch();
+      this.log(shareStutterLine(report, { upMs: process.uptime() * 1000, preparing: this.options.sharePreparing?.() ?? false, mainLongestMs }));
     });
     ipcMain.handle(SETTINGS_CHANNELS.choose, (event, group: unknown, choice: unknown) => {
       const window = authorize(event);
@@ -584,6 +603,8 @@ export class SettingsWindow {
     ipcMain.removeHandler(SETTINGS_CHANNELS.watchLevels);
     ipcMain.removeHandler(SETTINGS_CHANNELS.watchMicrophoneLevel);
     ipcMain.removeHandler(SETTINGS_CHANNELS.watchStudio);
+    ipcMain.removeHandler(SETTINGS_CHANNELS.shareStutter);
+    this.endShareWatch();
     this.window?.destroy();
     this.window = undefined;
   }
@@ -777,6 +798,7 @@ export class SettingsWindow {
       const view = this.view();
       return this.deliver({ view, applied: false, failure: translate("Could not complete this action. Try again.", view.language) }, recipient);
     }
+    if (choice.action === "open") this.startShareWatch();
     const outcome = await this.options.share(recipient.webContents, id, choice);
     const view = this.view();
     if (outcome === true) return this.deliver({ view, applied: true }, recipient);
@@ -902,6 +924,20 @@ export class SettingsWindow {
       applied,
       ...(actionFailure && !applied ? { failure: actionFailure } : {}),
     }, recipient);
+  }
+
+  private startShareWatch(): void {
+    this.endShareWatch();
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
+    this.shareWatch = { delay, timer: setTimeout(() => this.endShareWatch(), SHARE_WATCH_MS) };
+  }
+
+  private endShareWatch(): void {
+    if (!this.shareWatch) return;
+    this.shareWatch.delay.disable();
+    clearTimeout(this.shareWatch.timer);
+    this.shareWatch = undefined;
   }
 
   private log(message: string): void {
