@@ -1,15 +1,17 @@
 //! The rendered export's pictures and sound on Windows (plan 087's editable recordings, edit/render.rs), as on macOS
 //! with Windows's parts: the screen and the camera are decoded on the GPU where the H.264 decoder can (decode.rs), the
-//! recording's Direct3D 11 compositor (compositor.rs) composes the camera's newest decoded picture onto each screen
-//! picture where the edit placed its bubble, and the recording's H.264 encoder (video.rs) encodes the result: the GPU's
+//! recording's Direct3D 11 compositor (compositor.rs) composes onto each screen picture the camera picture decoded
+//! for that picture's time (kept with the screen sample while the screen's decoder holds it) where the edit placed its
+//! bubble, and the recording's H.264 encoder (video.rs) encodes the result: the GPU's
 //! hardware encoder when encoder_choice.rs allows it and its self-test passes, Microsoft's software encoder otherwise.
 //! A camera left out, throughout or over a stretch the edit hides it in, skips the compositor: the screen's own
 //! picture is encoded. Pictures in flight in the encoder are bounded, so decoding never runs far ahead of it.
 //!
 //! Best practice for a GPU's decoder and encoder (Cap, OBS, Chromium): never trusted without a way back. A failure
-//! partway through an export makes `software_fallback` answer, and edit/render.rs runs the whole export again with
-//! software decoding and Microsoft's software encoder; the adapter's hardware encoder is also remembered as failed
-//! (encoder_choice.rs), so later recordings and exports on it use the software encoder. Every choice goes to the log:
+//! partway through an export that ran on the GPU makes `software_fallback` answer, and edit/render.rs runs the whole
+//! export again on WARP, Windows's software renderer, with software decoding and Microsoft's software encoder; a
+//! hardware encoder that failed is also remembered (encoder_choice.rs), so later recordings and exports on that adapter
+//! use the software encoder. Every choice goes to the log:
 //! the export worker's stderr reaches main's `recordstuff.log`, which Troubleshooting's Show log opens.
 //!
 //! Sound uses 085's AAC decoder and the recording's AAC encoder (edit.rs, aac.rs).
@@ -46,7 +48,7 @@ pub struct WinRenderer {
     control: Arc<Control>,
     /// Set once an export on the GPU failed: why the next runs in software.
     software: Option<String>,
-    /// Whether the last export used the GPU's decoder or encoder.
+    /// Whether the last export ran on the GPU (its device, and so its compositor, decoders or encoder).
     used_gpu: bool,
 }
 
@@ -60,7 +62,10 @@ impl Renderer for WinRenderer {
     fn video(&mut self, screen: &VideoFormat, camera: Option<(&VideoFormat, Layout)>, bitrate: u32) -> Result<Box<dyn VideoRender>, String> {
         com();
         let (width, height) = (u32::from(screen.width), u32::from(screen.height));
-        let gpu = Gpu::new().map_err(|e| e.detail)?;
+        // The second attempt never touches the GPU: WARP composes, and the codecs run in software.
+        let gpu = if self.software.is_some() { Gpu::warp() } else { Gpu::new() }.map_err(|e| e.detail)?;
+        // Set before anything else can fail, so a failure setting up on the GPU is run again in software too.
+        self.used_gpu = !gpu.0.software;
         let adapter = super::hardware::adapter(&gpu.0).map_or_else(|| "an unknown adapter".to_string(), |(adapter, _)| adapter.name);
         let allow_gpu = self.software.is_none();
         let screen_decoder = Decoder::new(&gpu, screen, allow_gpu, "screen")?;
@@ -70,7 +75,7 @@ impl Renderer for WinRenderer {
                 let compositor = Compositor::new(gpu.clone(), width, height, layout, feed.clone())?;
                 let decoder = Decoder::new(&gpu, format, allow_gpu, "camera")?;
                 let image = CameraImage { width: u32::from(format.width), height: u32::from(format.height), bt601: false };
-                Some(Composed { compositor, decoder, feed, image })
+                Some(Composed { compositor, decoder, feed, image, latest: None, held_told: false })
             }
             None => None,
         };
@@ -83,7 +88,6 @@ impl Renderer for WinRenderer {
             self.software.clone(),
         )
         .map_err(|e| e.detail)?;
-        self.used_gpu = screen_decoder.on_gpu || encoder.hardware_chosen || composed.as_ref().is_some_and(|c| c.decoder.on_gpu);
         eprintln!(
             "export: {width}x{height} at {} fps on {adapter}{}; {}; {}; {}",
             screen.frame_rate,
@@ -92,7 +96,17 @@ impl Renderer for WinRenderer {
             composed.as_ref().map_or_else(|| "no camera composed".to_string(), |c| c.decoder.description.clone()),
             encoder.description,
         );
-        Ok(Box::new(WinVideo { screen: screen_decoder, composed, gpu, encoder, encoded, pending: VecDeque::new(), first: true, control: self.control.clone() }))
+        Ok(Box::new(WinVideo {
+            screen: screen_decoder,
+            composed,
+            gpu,
+            encoder,
+            encoded,
+            pending: VecDeque::new(),
+            encoded_in: 0,
+            first: true,
+            control: self.control.clone(),
+        }))
     }
 
     fn decode_audio(&mut self, format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String> {
@@ -114,12 +128,19 @@ impl Renderer for WinRenderer {
     }
 }
 
+/// A decoded camera picture, ready to compose.
+type Camera = Arc<Mta<CameraFrame>>;
+
 /// The camera's decoder and the compositor it feeds.
 struct Composed {
     compositor: Compositor,
     decoder: Decoder,
     feed: Arc<Feed>,
     image: CameraImage,
+    /// The camera picture decoded last, for the screen sample given next.
+    latest: Option<Camera>,
+    /// Whether the camera's decoder was found holding a picture back, said once to the log.
+    held_told: bool,
 }
 
 /// The encoder's output, and how many pictures it still holds.
@@ -199,8 +220,12 @@ struct WinVideo {
     encoder: H264Encoder,
     encoded: Arc<Encoded>,
     /// For each screen sample given to the decoder and not yet come out as a picture, in order: when to encode it and
-    /// whether with the camera, or None for a picture decoded only as a reference.
-    pending: VecDeque<Option<(u64, bool)>>,
+    /// the camera picture of its time to compose (None without the camera), or None for a picture decoded only as a
+    /// reference. The camera's picture goes with the sample, so a screen decoder that holds a picture back still
+    /// composes it with its own time's camera.
+    pending: VecDeque<Option<(u64, Option<Camera>)>>,
+    /// Pictures given to the encoder, and samples that came back, for the check at the end.
+    encoded_in: usize,
     /// The next picture encoded is the export's first, a key frame.
     first: bool,
     control: Arc<Control>,
@@ -210,13 +235,17 @@ impl WinVideo {
     /// Encodes a screen picture that came out of the decoder, as its sample asked.
     fn place(&mut self, picture: Frame) -> Result<(), String> {
         let wanted = self.pending.pop_front().ok_or("the decoder returned a picture for no sample")?;
-        let Some((at, with_camera)) = wanted else { return Ok(()) };
+        let Some((at, camera)) = wanted else { return Ok(()) };
         self.encoded.wait_below(if self.control.careful() { IN_FLIGHT_CAREFUL } else { IN_FLIGHT })?;
         self.encoded.state.lock().unwrap().in_flight += 1;
+        self.encoded_in += 1;
         let key = std::mem::replace(&mut self.first, false);
-        let picture = match self.composed.as_ref().filter(|_| with_camera) {
-            Some(composed) => composed.compositor.compose(&picture, at)?,
-            None => picture,
+        let picture = match (self.composed.as_ref(), camera) {
+            (Some(composed), Some(camera)) => {
+                composed.feed.deliver(camera, 0, 0, &Quiet);
+                composed.compositor.compose(&picture, at)?
+            }
+            _ => picture,
         };
         self.encoder.encode(&picture, at, key)
     }
@@ -225,15 +254,26 @@ impl WinVideo {
 impl VideoRender for WinVideo {
     fn camera(&mut self, data: &[u8]) -> Result<(), String> {
         let Some(composed) = self.composed.as_mut() else { return Ok(()) };
-        for picture in composed.decoder.decode(data)? {
+        let mut pictures = composed.decoder.decode(data)?;
+        if pictures.is_empty() {
+            // The decoder held this sample's picture back (low-latency mode should not): drained, so the picture the
+            // screen's next sample wants is this one, not the one before it.
+            if !composed.held_told {
+                composed.held_told = true;
+                eprintln!("export: the camera's decoder held a picture back; draining it for each such picture");
+            }
+            pictures = composed.decoder.drain()?;
+        }
+        for picture in pictures {
             let frame = CameraFrame::from_texture(&self.gpu.0, composed.image, &picture.0.texture)?;
-            composed.feed.deliver(Arc::new(Mta(frame)), 0, 0, &Quiet);
+            composed.latest = Some(Arc::new(Mta(frame)));
         }
         Ok(())
     }
 
     fn screen(&mut self, data: &[u8], out_ns: Option<u64>, with_camera: bool) -> Result<(), String> {
-        self.pending.push_back(out_ns.map(|at| (at, with_camera)));
+        let camera = self.composed.as_ref().filter(|_| with_camera).and_then(|composed| composed.latest.clone());
+        self.pending.push_back(out_ns.map(|at| (at, camera)));
         for picture in self.screen.decode(data)? {
             self.place(picture)?;
         }
@@ -252,7 +292,14 @@ impl VideoRender for WinVideo {
             return Err(format!("{} kept pictures did not decode", self.pending.iter().filter(|p| p.is_some()).count()));
         }
         self.encoder.flush();
-        self.encoded.take()
+        let media = self.encoded.take()?;
+        // Every picture given to the encoder came back as a sample: one missing would hold the picture before it over
+        // the gap, so the export fails (and runs again in software) instead.
+        let back = self.encoded.state.lock().unwrap().in_flight;
+        if back != 0 {
+            return Err(format!("{back} of {} pictures did not come back from the H.264 encoder", self.encoded_in));
+        }
+        Ok(media)
     }
 }
 

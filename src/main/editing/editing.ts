@@ -867,7 +867,9 @@ export class Editing {
       let settledPaths: string[] = [];
       try {
         const shownProgress = (fraction: number): void => {
-          if (open.export.phase !== "exporting" || fraction - lastShown < 0.01) return;
+          // Forward only, except back to the start: the engine starts a failed render again in software (Windows).
+          const restarted = fraction === 0 && lastShown > 0;
+          if (open.export.phase !== "exporting" || (!restarted && fraction - lastShown < 0.01)) return;
           lastShown = fraction;
           open.export = { ...open.export, progress: fraction };
           this.deps.changed();

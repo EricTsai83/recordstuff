@@ -288,6 +288,14 @@ impl AsyncTransform for HardwareTransform {
     fn drain(&mut self) -> Result<(), String> {
         unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }.map_err(|e| e.to_string())
     }
+
+    fn restart(&mut self) -> Result<(), String> {
+        // End of stream resets the transform's count of pending input requests; start of stream makes it ask again.
+        unsafe {
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0).map_err(|e| format!("end of stream: {e}"))?;
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(|e| format!("start of stream: {e}"))
+        }
+    }
 }
 
 impl Drop for HardwareTransform {

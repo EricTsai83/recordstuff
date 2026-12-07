@@ -63,8 +63,13 @@ pub struct CameraTrack {
 
 impl CameraTrack {
     pub fn new(gpu: Arc<Mta<Gpu>>, shared: &Arc<Shared<Win>>, frame_rate: u32, bitrate: u32) -> Result<Self, CaptureError> {
+        Self::primed(gpu, shared.camera_track_sink(), frame_rate, bitrate)
+    }
+
+    /// The track's encoder and scaler, primed with one black frame whose sample `sink` never sees.
+    fn primed(gpu: Arc<Mta<Gpu>>, sink: Arc<dyn VideoSink>, frame_rate: u32, bitrate: u32) -> Result<Self, CaptureError> {
         let failed = |detail: String| CaptureError::new("capture_start_failed", format!("camera track: {detail}"));
-        let output = Arc::new(Output { inner: shared.camera_track_sink(), format: Mutex::new(None), primed: AtomicBool::new(false) });
+        let output = Arc::new(Output { inner: sink, format: Mutex::new(None), primed: AtomicBool::new(false) });
         let scaler = CameraScaler::new(gpu.clone(), WIDTH, HEIGHT).map_err(failed)?;
         let encoder = H264Encoder::new(gpu, WIDTH, HEIGHT, frame_rate, bitrate, output.clone())?;
         let black = scaler.frame(None).map_err(failed)?;
@@ -154,5 +159,50 @@ impl Running {
             let _ = thread.join();
         }
         self.encoder.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Collect(Mutex<Vec<u64>>, AtomicBool);
+
+    impl VideoSink for Collect {
+        fn media(&self, media: Media) {
+            if let Media::Video { pts_ns, .. } = media {
+                self.0.lock().unwrap().push(pts_ns);
+            }
+        }
+        fn failed(&self, detail: String) {
+            panic!("the camera track failed: {detail}");
+        }
+        fn dropped(&self) {
+            self.1.store(true, Ordering::Release);
+        }
+    }
+
+    /// As a recording uses it: primed at prepare (its black sample kept out), then every frame encoded after the
+    /// priming drain comes back, in order, at its time. On CI's runner this is WARP and the software encoder; the
+    /// hardware encoder's restart after the drain is covered by async_encoder.rs's fake.
+    #[test]
+    fn a_primed_camera_track_encodes_every_frame_after_its_priming() {
+        com();
+        let gpu = Gpu::new().unwrap();
+        let sink = Arc::new(Collect::default());
+        let track = CameraTrack::primed(gpu, sink.clone(), 30, bitrate(WIDTH, HEIGHT, 4_000_000)).unwrap();
+        assert!(sink.0.lock().unwrap().is_empty(), "the priming sample is kept out");
+        assert_eq!((track.spec.width, track.spec.height), (WIDTH as u16, HEIGHT as u16));
+        let start = 5_000_000_000u64;
+        for n in 0..10u64 {
+            let frame = track.scaler.frame(None).unwrap();
+            track.encoder.encode(&frame, start + n * 33_333_333, n == 0).unwrap();
+        }
+        track.encoder.flush();
+        let times = sink.0.lock().unwrap().clone();
+        assert_eq!(times.len(), 10, "{times:?}");
+        assert!(times.windows(2).all(|pair| pair[0] < pair[1]) && times[0] == start, "{times:?}");
+        assert!(!sink.1.load(Ordering::Acquire), "nothing dropped");
     }
 }

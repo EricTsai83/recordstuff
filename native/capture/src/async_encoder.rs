@@ -48,6 +48,13 @@ pub trait AsyncTransform {
     fn output(&mut self) -> Result<Output, String>;
     /// Asks for everything queued; `DrainComplete` follows.
     fn drain(&mut self) -> Result<(), String>;
+    /// Starts a new stream after a drain: an asynchronous transform asks for no input after `DrainComplete` until it
+    /// is told the stream starts again (Microsoft's "Asynchronous MFTs", Draining), and its pending requests end with
+    /// the old stream. Called at every `DrainComplete`, so an encoder primed with one frame and drained (the camera
+    /// track's parameter sets) goes on taking frames.
+    fn restart(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub enum Message<F> {
@@ -164,8 +171,10 @@ pub fn drive<T: AsyncTransform>(
                         waiting.push_front(next);
                         return failed(format!("the encoder refused {refused} frames in a row: {detail}"), format_sent, taken, waiting, flush);
                     }
-                    // This frame is left out; the next one is tried at the next request.
+                    // This frame is left out, told to the sink (a recording counts it, an export fails on it); the next
+                    // one is tried at the next request.
                     asked -= 1;
+                    sink.dropped();
                 }
             }
         }
@@ -211,8 +220,10 @@ pub fn drive<T: AsyncTransform>(
                             };
                             Some(avc::decoder_config(sps, pps))
                         };
+                        // Frames before this sample's that gave none were dropped by the encoder.
                         while taken.front().is_some_and(|(queued, _)| *queued < time) {
                             taken.pop_front();
+                            sink.dropped();
                         }
                         let pts_ns = match taken.front() {
                             Some((queued, _)) if *queued == time => taken.pop_front().map(|(_, q)| q.pts_ns).unwrap_or_default(),
@@ -236,8 +247,16 @@ pub fn drive<T: AsyncTransform>(
                     let _ = done.send(());
                 }
                 draining = false;
-                taken.clear();
+                // Frames still without a sample once drained were dropped by the encoder.
+                for _ in taken.drain(..) {
+                    sink.dropped();
+                }
                 silent_since = None;
+                // A new stream, whose requests the encoder makes afresh.
+                asked = 0;
+                if let Err(detail) = transform.restart() {
+                    return failed(format!("restarting the encoder after a drain failed: {detail}"), format_sent, taken, waiting, flush);
+                }
             }
             Some(Message::Event(EncoderEvent::Error(detail))) => {
                 return failed(format!("the encoder reported an error: {detail}"), format_sent, taken, waiting, flush);
@@ -261,13 +280,16 @@ mod tests {
     const DELTA: &[u8] = &[0, 0, 0, 1, 0x41, 0x9a];
 
     #[derive(Default)]
-    struct Collect(Mutex<Vec<Media>>);
+    struct Collect(Mutex<Vec<Media>>, std::sync::atomic::AtomicU32);
     impl VideoSink for Collect {
         fn media(&self, media: Media) {
             self.0.lock().unwrap().push(media);
         }
         fn failed(&self, detail: String) {
             panic!("the driver reports nothing itself: {detail}");
+        }
+        fn dropped(&self) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -295,6 +317,11 @@ mod tests {
         outputs: u32,
         changed: bool,
         keys: Vec<bool>,
+        /// Drained and not yet told the stream starts again: as Media Foundation's, it asks for and takes nothing.
+        drained: bool,
+        /// The input, counted from 0, whose sample the encoder loses.
+        lose: Option<u32>,
+        inputs: u32,
     }
 
     impl Fake {
@@ -302,7 +329,7 @@ mod tests {
             if behaviour != Behaviour::Silent {
                 events.send(Message::Event(EncoderEvent::NeedInput)).unwrap();
             }
-            Self { events, behaviour, pending: VecDeque::new(), outputs: 0, changed: false, keys: Vec::new() }
+            Self { events, behaviour, pending: VecDeque::new(), outputs: 0, changed: false, keys: Vec::new(), drained: false, lose: None, inputs: 0 }
         }
         fn event(&self, event: EncoderEvent) {
             let _ = self.events.send(Message::Event(event));
@@ -312,11 +339,19 @@ mod tests {
     impl AsyncTransform for Fake {
         type Frame = u32;
         fn input(&mut self, _frame: &u32, time: i64, _duration: i64, key_frame: bool) -> Result<(), String> {
+            if self.drained {
+                return Err("MF_E_NOTACCEPTING".into());
+            }
             if self.behaviour == Behaviour::Refuses {
                 self.event(EncoderEvent::NeedInput);
                 return Err("E_FAIL".into());
             }
             self.keys.push(key_frame);
+            self.inputs += 1;
+            if self.lose == Some(self.inputs - 1) {
+                self.event(EncoderEvent::NeedInput);
+                return Ok(());
+            }
             self.pending.push_back(time);
             if self.behaviour == Behaviour::Silent {
                 return Ok(());
@@ -346,6 +381,14 @@ mod tests {
                 self.event(EncoderEvent::HaveOutput);
             }
             self.event(EncoderEvent::DrainComplete);
+            self.drained = true;
+            Ok(())
+        }
+        fn restart(&mut self) -> Result<(), String> {
+            self.drained = false;
+            if self.behaviour != Behaviour::Silent {
+                self.event(EncoderEvent::NeedInput);
+            }
             Ok(())
         }
     }
@@ -375,6 +418,57 @@ mod tests {
         let ended = drive(&mut fake, &messages, &as_sink, (640, 360, 30), FAST);
         let media = std::mem::take(&mut *sink.0.lock().unwrap());
         (media, ended, flushed.try_recv().is_ok(), fake.keys)
+    }
+
+    #[test]
+    fn an_encoder_primed_with_one_frame_and_drained_goes_on_taking_frames() {
+        // The camera track's priming: one frame and a flush waited for, then the recording's frames and its last flush.
+        let (sender, messages) = channel();
+        let mut fake = Fake::new(sender.clone(), Behaviour::Healthy);
+        let sink = Arc::new(Collect::default());
+        let as_sink: Arc<dyn VideoSink> = sink.clone();
+        let driver = std::thread::spawn(move || matches!(drive(&mut fake, &messages, &as_sink, (640, 360, 30), FAST), Ended::Closed));
+        let start = 1_000 * NANOS_PER_SECOND;
+        let wait = Duration::from_secs(2);
+        sender.send(Message::Frame { frame: 0, pts_ns: start, key_frame: true }).unwrap();
+        let (primed, primed_answer) = channel();
+        sender.send(Message::Flush(primed)).unwrap();
+        assert!(primed_answer.recv_timeout(wait).is_ok(), "the priming flush is answered");
+        for n in 1..6u32 {
+            sender.send(Message::Frame { frame: n, pts_ns: start + u64::from(n) * 33_333_333, key_frame: false }).unwrap();
+        }
+        let (done, flushed) = channel();
+        sender.send(Message::Flush(done)).unwrap();
+        assert!(flushed.recv_timeout(wait).is_ok(), "the last flush is answered");
+        sender.send(Message::Close).unwrap();
+        assert!(driver.join().unwrap());
+        assert_eq!(samples(&sink.0.lock().unwrap()).len(), 6, "every frame after the drain is encoded");
+        assert_eq!(sink.1.load(std::sync::atomic::Ordering::Relaxed), 0, "none dropped");
+    }
+
+    #[test]
+    fn a_frame_the_encoder_gives_nothing_for_is_told_dropped() {
+        // Hoards gives everything back only when drained; one taken and lost is a frame the sink must hear of.
+        let (sender, messages) = channel();
+        let mut fake = Fake::new(sender.clone(), Behaviour::Healthy);
+        let start = 1_000 * NANOS_PER_SECOND;
+        for n in 0..3u32 {
+            sender.send(Message::Frame { frame: n, pts_ns: start + u64::from(n) * 33_333_333, key_frame: n == 0 }).unwrap();
+        }
+        let closer = sender.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = closer.send(Message::Close);
+        });
+        drop(sender);
+        // The second frame's output is lost: taken out of the fake before the driver reads it.
+        fake.lose = Some(1);
+        let sink = Arc::new(Collect::default());
+        let as_sink: Arc<dyn VideoSink> = sink.clone();
+        let ended = drive(&mut fake, &messages, &as_sink, (640, 360, 30), FAST);
+        assert!(matches!(ended, Ended::Closed));
+        assert_eq!(samples(&sink.0.lock().unwrap()).len(), 2);
+        assert_eq!(sink.1.load(std::sync::atomic::Ordering::Relaxed), 1, "the lost frame is told dropped");
     }
 
     fn samples(media: &[Media]) -> Vec<u64> {

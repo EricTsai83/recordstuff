@@ -142,6 +142,10 @@ pub fn export(
     Ok(RenderReport { plan, bytes, frames, source: facts, description: index.description })
 }
 
+/// How a failure of the pictures' decoding, composing or encoding begins its detail: the failures a software attempt
+/// may not repeat.
+const VIDEO: &str = "video: ";
+
 /// `export`, run once more in software when it failed while encoding and the renderer used the GPU (best practice for
 /// hardware encoders, as Cap and OBS do: a GPU's decoder or encoder can fail partway, and an MP4 cannot change its
 /// encoder midway, so the whole export starts again). The failed attempt's partial file is removed first. A cancel, a
@@ -163,7 +167,9 @@ pub fn export_with_fallback(
         }
         Err(error) => error,
     };
-    if error.code != "encode_failed" || cancel.cancelled() {
+    // Only the pictures' decoding, composing and encoding run on the GPU: a sound failure would fail again.
+    if error.code != "encode_failed" || !error.detail.starts_with(VIDEO) || cancel.cancelled() {
+        eprintln!("export: failed ({}: {})", error.code, error.detail);
         return Err(error);
     }
     let Some(why) = renderer.software_fallback() else {
@@ -648,7 +654,9 @@ fn render(
         frame_rate: screen_format.frame_rate,
     });
     let encode = |e: String| ExportError::new("encode_failed", e);
-    let mut video = renderer.video(&screen_format, camera_format.as_ref().zip(camera.map(|(_, layout)| layout)), remux::bitrate(index)).map_err(encode)?;
+    let video_failed = |e: String| ExportError::new("encode_failed", format!("{VIDEO}{e}"));
+    let mut video =
+        renderer.video(&screen_format, camera_format.as_ref().zip(camera.map(|(_, layout)| layout)), remux::bitrate(index)).map_err(video_failed)?;
 
     // The sound tracks the edit names (every one in the file's order unless it names them), at its volumes; one an
     // interrupted recording wrote nothing of is left out, the others keeping their volumes.
@@ -723,7 +731,7 @@ fn render(
         let key = key_before(screen, part.first);
         remux::for_each_sample(source, &screen.samples, key, part.end, &mut |frame, data| {
             if frame < part.first {
-                return video.screen(data, None, false).map_err(encode);
+                return video.screen(data, None, false).map_err(video_failed);
             }
             let time = screen.times[frame];
             let with_camera = camera.is_some() && !hidden_at(&options.camera_hidden, time);
@@ -738,13 +746,13 @@ fn render(
                     _ => key_before(track, wanted),
                 };
                 for n in from..=wanted {
-                    video.camera(&read_sample(source, track, n)?).map_err(encode)?;
+                    video.camera(&read_sample(source, track, n)?).map_err(video_failed)?;
                 }
                 camera_shown = Some(wanted);
             }
             let out = part.out_start + (time - part.start);
-            video.screen(data, Some(ns_from_ticks(out, timescale)), with_camera).map_err(encode)?;
-            let encoded = video.take().map_err(encode)?;
+            video.screen(data, Some(ns_from_ticks(out, timescale)), with_camera).map_err(video_failed)?;
+            let encoded = video.take().map_err(video_failed)?;
             output.take(encoded)?;
             if let Some(sound) = sound.as_mut() {
                 // Sound up to the pictures, so the file interleaves them, a whole chunk at a time: each `advance`
@@ -759,7 +767,7 @@ fn render(
             output.progress.advance()
         })?;
     }
-    let encoded = video.finish().map_err(encode)?;
+    let encoded = video.finish().map_err(video_failed)?;
     output.take(encoded)?;
     let mut audio_frames = None;
     if let Some(sound) = sound.as_mut() {
@@ -771,7 +779,7 @@ fn render(
         audio_frames = Some(sound.total);
     }
     output.progress.cancel.checkpoint("export")?;
-    let muxer = output.muxer.take().ok_or_else(|| ExportError::new("encode_failed", "the encoder made no picture"))?;
+    let muxer = output.muxer.take().ok_or_else(|| ExportError::new("encode_failed", format!("{VIDEO}the encoder made no picture")))?;
     let (finished, _) = muxer.finish_tracks(plan.duration, &[audio_frames]).map_err(|e| ExportError::write(&e, "finishing the export"))?;
     if let Some(reason) = finished.fragmented {
         return Err(ExportError::new("output_write_failed", format!("the export could not be finished: {reason}")));
@@ -891,6 +899,8 @@ mod tests {
         software_fails: bool,
         /// Whether the renderer has a software path to offer.
         offers: bool,
+        /// Whether the sound's decoder fails instead of the pictures.
+        sound_fails: bool,
         fallbacks: usize,
     }
 
@@ -921,6 +931,9 @@ mod tests {
             Ok(if self.gpu || self.software_fails { Box::new(FailingVideo(video, 0)) } else { video })
         }
         fn decode_audio(&mut self, format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String> {
+            if self.sound_fails {
+                return Err("the AAC decoder failed".into());
+            }
             self.inner.decode_audio(format, packets)
         }
         fn audio_encoder(&mut self, format: &AudioFormat, bitrate: u32) -> Result<Box<dyn AudioEncode>, String> {
@@ -936,7 +949,7 @@ mod tests {
         let source = temp(&format!("{name}-source"));
         std::fs::write(&source, editable_recording(2, true)).unwrap();
         let output = temp(name);
-        let mut renderer = GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails, offers, fallbacks: 0 };
+        let mut renderer = GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails, offers, sound_fails: false, fallbacks: 0 };
         let options = RenderOptions { gain_stretches: Vec::new(), camera_hidden: Vec::new(), camera: None, gains: vec![1.0, 1.0], sound_tracks: None };
         let mut reported = Vec::new();
         let result = export_with_fallback(&source, &output, &[], &options, &mut renderer, &mut |f| reported.push(f), &Control::new(cancel));
@@ -969,6 +982,20 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_failure_is_not_run_again_in_software() {
+        let source = temp("fallback-sound-source");
+        std::fs::write(&source, editable_recording(2, true)).unwrap();
+        let output = temp("fallback-sound");
+        let mut renderer =
+            GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: false, software_fails: false, offers: true, sound_fails: true, fallbacks: 0 };
+        let options = RenderOptions { gain_stretches: Vec::new(), camera_hidden: Vec::new(), camera: None, gains: vec![1.0, 1.0], sound_tracks: None };
+        let result = export_with_fallback(&source, &output, &[], &options, &mut renderer, &mut |_| {}, &Control::new(false));
+        assert_eq!((result.err().map(|e| e.code), renderer.fallbacks), (Some("encode_failed"), 0));
+        let _ = std::fs::remove_file(&output);
+        std::fs::remove_file(&source).unwrap();
+    }
+
+    #[test]
     fn a_cancelled_export_or_a_file_already_there_is_never_run_again() {
         let (result, fallbacks, output) = fallback_case("fallback-cancel", false, true, true);
         assert_eq!((result.err().map(|e| e.code), fallbacks), (Some("cancelled"), 0));
@@ -977,7 +1004,8 @@ mod tests {
         std::fs::write(&source, editable_recording(2, true)).unwrap();
         let output = temp("fallback-exists");
         std::fs::write(&output, b"someone's file").unwrap();
-        let mut renderer = GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails: false, offers: true, fallbacks: 0 };
+        let mut renderer =
+            GpuThenSoftware { inner: FakeRenderer(Arc::default()), gpu: true, software_fails: false, offers: true, sound_fails: false, fallbacks: 0 };
         let options = RenderOptions { gain_stretches: Vec::new(), camera_hidden: Vec::new(), camera: None, gains: vec![1.0, 1.0], sound_tracks: None };
         let result = export_with_fallback(&source, &output, &[], &options, &mut renderer, &mut |_| {}, &Control::new(false));
         assert_eq!((result.err().map(|e| e.code), renderer.fallbacks), (Some("output_exists"), 0));

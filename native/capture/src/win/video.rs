@@ -489,6 +489,9 @@ impl Transform {
                         .and_then(|()| outputs(&self.transform, self.frame_bytes))
                         .map_err(|e| format!("H.264 encoding failed: {e}"))
                         .and_then(|samples| deliver(samples, &mut times, origin));
+                    // A new stream, should more frames follow (the camera track's priming); optional for a synchronous
+                    // transform, so a refusal is no failure.
+                    let _ = unsafe { self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) };
                     let _ = done.send(());
                     result
                 }
