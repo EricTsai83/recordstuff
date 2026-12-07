@@ -734,6 +734,11 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(group(idle, gone, "screen")?.problem).toBe("Studio Display is unavailable");
     expect(group(idle, gone, "studioCameraDevice")?.picker?.problem).toBe("USB Camera not found");
     expect(group(idle, gone, "cameraDevice")?.problem).toBe("USB Camera not found");
+    // None connected at all (2026-12-07): said as such, with no default camera promised in its place.
+    const none = { ...gone, camera: { ...gone.camera, devices: [] } };
+    expect(group(idle, none, "cameraDevice")).toMatchObject({ problem: "No camera connected" });
+    expect(group(idle, none, "cameraDevice")).not.toHaveProperty("note");
+    expect(group(idle, gone, "cameraDevice")?.note).toBe("Recordings use the system default camera until USB Camera is connected.");
     expect(group(idle, gone, "studioMicrophoneDevice")?.picker?.problem).toBe("No microphone access");
     // Refused in System Settings, the switch stays on and the picker's menu offers the pane beside it (2026-11-01).
     expect(group(idle, gone, "studioMicrophoneDevice")?.actions?.map((action) => action.label)).toContain("Open microphone settings…");

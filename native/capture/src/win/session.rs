@@ -682,7 +682,7 @@ mod tests {
     #[test]
     fn without_a_camera_connected_none_is_listed_and_opening_one_is_refused() {
         // A runner has no camera; a machine with one checks only that it is listed with a name.
-        let cameras = super::super::camera::list();
+        let cameras = super::super::camera::list().expect("the cameras could be listed");
         if let Some(camera) = cameras.first() {
             assert!(camera.default && !camera.name.is_empty() && !camera.id.is_empty());
             return;

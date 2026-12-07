@@ -13,7 +13,8 @@ const electron = vi.hoisted(() => {
     readonly sent: Array<[string, unknown]> = [];
     readonly contentsEvents = new Map<string, (...args: unknown[]) => void>();
     readonly webContents = { setWindowOpenHandler: () => {}, on: (event: string, listener: (...args: unknown[]) => void) => { this.contentsEvents.set(event, listener); },
-      send: (channel: string, value: unknown) => { this.sent.push([channel, value]); } };
+      send: (channel: string, value: unknown) => { this.sent.push([channel, value]); },
+      executeJavaScript: () => Promise.resolve("hidden; video readyState 1, networkState 2, error none") };
     constructor(readonly options: Record<string, unknown>) { FakeWindow.instances.push(this); }
     on(event: string, listener: () => void): this { this.events.set(event, listener); return this; }
     setOpacity(value: number): void { this.opacity = value; }
@@ -79,11 +80,14 @@ describe("a recording played full screen in a window of its own (2026-10-05)", (
     await expect(playing).resolves.toBeUndefined();
   });
 
-  it("shows a page that never reports its first frame, to be left again", () => {
-    void create().play({ src: "s", state, display, language: "en" });
+  it("shows a page that never reports its first frame, to be left again, and logs what the page was doing (2026-12-07)", async () => {
+    const log = vi.fn();
+    void new VideoFullScreen({ preloadPath: "/p/video.js", htmlPath: "/r/video.html", platform: "win32", log }).play({ src: "s", state, display, language: "en" });
     const window = electron.FakeWindow.instances[0]!;
     vi.advanceTimersByTime(2000);
     expect(window.shown).toBe(true);
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(
+      "video fullscreen: no first frame after 2000 ms; shown anyway (page still loading; visibility hidden; video readyState 1, networkState 2, error none)"));
   });
 
   it("ends the one before when asked again, and ends at once when its player's window goes", async () => {
@@ -205,8 +209,16 @@ describe("a recording played full screen in a window of its own (2026-10-05)", (
   it("is created fullscreen elsewhere, where the simple kind does not exist", async () => {
     void create("win32").play({ src: "s", state, display, language: "en" });
     const window = electron.FakeWindow.instances[0]!;
-    expect(window.options).toMatchObject({ fullscreen: true });
+    // Hidden until its first frame, but drawn meanwhile: Windows drew nothing for it hidden (2026-12-07).
+    expect(window.options).toMatchObject({ fullscreen: true, show: false, webPreferences: { backgroundThrottling: false } });
+    expect(window.shown).toBe(false);
     await ready(window);
     expect([window.shown, window.simple]).toEqual([true, false]);
+  });
+
+  it("keeps macOS's background throttling, where a hidden page draws its first frame", () => {
+    void create("darwin").play({ src: "s", state, display, language: "en" });
+    const window = electron.FakeWindow.instances[0]!;
+    expect((window.options.webPreferences as Record<string, unknown>).backgroundThrottling).toBeUndefined();
   });
 });

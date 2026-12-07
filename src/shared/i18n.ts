@@ -969,6 +969,7 @@ export const ZH_TW = {
   "No camera access": "沒有相機權限",
   "Camera access not allowed yet": "尚未允許使用相機",
   "The camera dropped out": "相機中斷了",
+  "No camera connected": "未連接相機",
   "The camera is not ready": "相機尚未就緒",
   "{label} not found": "找不到 {label}",
   "No microphone access": "沒有麥克風權限",

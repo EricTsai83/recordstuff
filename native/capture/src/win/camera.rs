@@ -87,18 +87,13 @@ fn devices() -> windows::core::Result<Vec<Device>> {
     Ok(found)
 }
 
-/// The cameras connected now, the first marked as the default (D9). Listing asks for no access.
-pub fn list() -> Vec<crate::core::Camera> {
+/// The cameras connected now, the first marked as the default (D9). Listing asks for no access. A listing that fails is
+/// an error, never an empty list: main reads an empty one as no camera connected and records without it (2026-12-07).
+pub fn list() -> Result<Vec<crate::core::Camera>, CaptureError> {
     com();
-    if media_foundation().is_err() {
-        return Vec::new();
-    }
-    devices()
-        .unwrap_or_default()
-        .into_iter()
-        .enumerate()
-        .map(|(index, device)| crate::core::Camera { id: device.link, name: device.name, default: index == 0 })
-        .collect()
+    media_foundation()?;
+    let connected = devices().map_err(|e| unavailable(format!("the cameras could not be listed ({e})")))?;
+    Ok(connected.into_iter().enumerate().map(|(index, device)| crate::core::Camera { id: device.link, name: device.name, default: index == 0 }).collect())
 }
 
 /// Two 32-bit values packed in an attribute, as Media Foundation stores sizes and rates.

@@ -44,8 +44,18 @@ export class DeviceLists {
     if (this.listingCameras) return this.listingCameras;
     if (!this.deps.cameraAvailable() || !this.deps.allowed()) return Promise.resolve();
     return this.listingCameras = this.inTurn(() => this.deps.listCameras(() => this.deps.allowed()).then(
-      (devices) => { this.cameras = devices; },
-      (cause: unknown) => this.deps.log(`camera: the cameras could not be listed: ${describe(cause)}`),
+      (devices) => {
+        // Said when it changes, for a log a tester sends: whether a recording leaves the camera out follows it (2026-12-07).
+        const names = (list: readonly CameraDevice[] | undefined): string | undefined => list?.map((device) => device.name).join(", ");
+        if (names(devices) !== names(this.cameras)) this.deps.log(`camera: ${devices.length ? `listed ${names(devices)}` : "none connected"}`);
+        this.cameras = devices;
+      },
+      // A listing that failed leaves the cameras unknown, not the last list, whose emptiness has recordings leave the
+      // camera out (2026-12-07); one a starting session ended (no longer allowed) keeps the last.
+      (cause: unknown) => {
+        if (this.deps.allowed()) this.cameras = undefined;
+        this.deps.log(`camera: the cameras could not be listed: ${describe(cause)}`);
+      },
     )).finally(() => { this.listingCameras = undefined; this.deps.changed(); });
   }
 

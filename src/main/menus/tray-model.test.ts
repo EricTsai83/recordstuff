@@ -19,6 +19,7 @@ import {
   type TrayMenuItem,
 } from "./tray-model";
 import type { AppContext } from "../app/ui-model";
+import { startProblems } from "../settings/model/inputs";
 
 const mac: AppContext = {
   platform: "darwin",
@@ -328,6 +329,17 @@ describe("trayModel per state (docs/system-design/desktop.md)", () => {
     // Fine: no line under either.
     const fine = trayModel({ type: "idle" }, { ...ctx, microphone: { enabled: true }, camera: { enabled: true, available: true, access: "granted" } }).menu;
     expect(fine.filter((entry) => entry.kind === "item" && entry.action === "openStudio").map((entry) => entry.kind === "item" && entry.label)).toEqual(["Open Recording Studio…"]);
+  });
+
+  it("idle: a listing that found no camera says so, and the countdown names it, so the recording starts without one (QA on Windows, 2026-12-07)", () => {
+    const ctx: AppContext = { ...win, language: "en", camera: { enabled: true, available: true, devices: [] } };
+    expect(below(trayModel({ type: "idle" }, ctx).menu, "Camera — System default")).toMatchObject({ label: "No camera connected", action: "openStudio" });
+    expect(startProblems({ type: "idle" }, ctx)).toEqual(["No camera connected"]);
+    // Not yet listed, or a camera listed: nothing to say.
+    expect(startProblems({ type: "idle" }, { ...ctx, camera: { enabled: true, available: true } })).toEqual([]);
+    expect(startProblems({ type: "idle" }, { ...ctx, camera: { enabled: true, available: true, devices: [{ id: "c", name: "USB Camera", default: true }] } })).toEqual([]);
+    // The camera off: no problem.
+    expect(startProblems({ type: "idle" }, { ...ctx, camera: { enabled: false, available: true, devices: [] } })).toEqual([]);
   });
 
   it("recording: a problem that starts mid-recording and an input left out are said in the menu and tooltip, never for an editable one's mutes (plan 097, D5, D6)", () => {
