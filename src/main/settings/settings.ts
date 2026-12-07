@@ -151,6 +151,11 @@ export interface Settings {
    * a file written before the guide existed reads as done, so no existing user meets it.
    */
   onboardingDone: boolean;
+  /**
+   * Opening at login was turned on once, as the installed app first launched (2026-12-07, login-item.ts). The system
+   * owns the choice after that; a file without the field, a new install's or one written before, has not had it.
+   */
+  openAtLoginDefaulted: boolean;
 }
 
 interface MicrophoneDevicePreference {
@@ -224,6 +229,7 @@ export function defaultSettings(outputDir: string): Settings {
     libraryPreviewSound: false,
     libraryFavorites: [],
     onboardingDone: false,
+    openAtLoginDefaulted: false,
   };
 }
 
@@ -346,13 +352,17 @@ export function parseSettings(text: string, platform: NodeJS.Platform = process.
   const libraryShown = field<string | null | undefined>("libraryShown", isShown, undefined, "libraryShown is invalid: showing every recording");
   // Absent in every file written before the guide: done, so only a new install, which has no file, sees it.
   const onboardingDone = field("onboardingDone", isBoolean, true, "onboardingDone is not a boolean: the guide stays closed");
+  // Spoiled: taken as applied, so the system's choice is left as it is.
+  const openAtLoginDefaulted = field("openAtLoginDefaulted", isBoolean, record["openAtLoginDefaulted"] !== undefined,
+    "openAtLoginDefaulted is not a boolean: the login item is left as it is");
   return { settings: { appearance, source: copySource(source), otherAppsAudio, hideMenuBar, hideDock, hideDesktop, editableRecording, studioOnStart, raiseWindow, returnToDefaultScreen, version: SETTINGS_VERSION, outputDir, quality, language, hotkey,
     updates: notifiedVersion === undefined ? updates : { ...updates, notifiedVersion }, notifications, countdown, countdownSound,
     systemAudio, microphone, ...(microphoneDevice === undefined ? {} : { microphoneDevice: { id: microphoneDevice.id, label: microphoneDevice.label } }),
     audioVolume: { system: audioVolume.system, microphone: audioVolume.microphone },
     camera, cameraLayout: copyCameraLayout(cameraLayout), ...(cameraDevice === undefined ? {} : { cameraDevice: { id: cameraDevice.id, label: cameraDevice.label } }),
     studioPreview: { rate: studioPreview.rate, view: studioPreview.view }, trayClick,
-    fileNameTemplate, libraryLayout, libraryPreviewSound, libraryFavorites, ...(libraryShown === undefined ? {} : { libraryShown }), onboardingDone }, warnings };
+    fileNameTemplate, libraryLayout, libraryPreviewSound, libraryFavorites, ...(libraryShown === undefined ? {} : { libraryShown }), onboardingDone,
+    openAtLoginDefaulted }, warnings };
 }
 
 /** A copy with only the display's own fields, so a hand-edited file's extras are not written back. */
@@ -578,6 +588,12 @@ export class SettingsStore {
     return this.setSwitch("onboardingDone", done, "onboarding state");
   }
 
+  get openAtLoginDefaulted(): boolean { return this.settings.openAtLoginDefaulted; }
+
+  setOpenAtLoginDefaulted(done: boolean): Promise<void> {
+    return this.setSwitch("openAtLoginDefaulted", done, "open at login default");
+  }
+
   setLibraryPreviewSound(enabled: boolean): Promise<void> {
     return this.setSwitch("libraryPreviewSound", enabled, "preview sound");
   }
@@ -709,7 +725,8 @@ export class SettingsStore {
     const defaults = defaultSettings(defaultOutputDir);
     // Only a missing file is a new install: one that is there but unreadable, reset or newer belongs to an existing
     // user, who never meets the first-launch guide (2026-10-26).
-    const fallback = { ...defaults, onboardingDone: true };
+    // Nor is opening at login turned on for them: what they chose for it is not known.
+    const fallback = { ...defaults, onboardingDone: true, openAtLoginDefaulted: true };
     let text: string;
     try {
       text = fs.readFileSync(this.filePath, "utf8");

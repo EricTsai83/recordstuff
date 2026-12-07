@@ -38,6 +38,7 @@ import {
   shell,
   type DesktopCapturerSource,
 } from "electron";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -66,7 +67,7 @@ import { createFileLogger, flushBeforeExit } from "./lib/log";
 import { stackOf } from "./lib/errors";
 import { createRunId, logSessionEvent } from "./recording/session-log";
 import { createBringForward } from "./recording/bring-forward";
-import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings, openAccessibilitySettings } from "./permission/permission";
+import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings, openAccessibilitySettings, openLoginItemSettings } from "./permission/permission";
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
 import { startProblems } from "./settings/model/inputs";
@@ -80,6 +81,7 @@ import { accessRefused } from "./settings/input-access";
 import { holdEarlyReopens, watchReopen, type EarlyReopens, type ReopenWatcher } from "./app/reopen";
 import { holdSessionEnd } from "./app/session-end";
 import { SettingsStore } from "./settings/settings";
+import { LoginItem, installedApp, readOptions } from "./app/login-item";
 import { parseAutoRecord, runAutoRecord } from "./recording/autorecord";
 import { UpdateChecker, fetchVersion, downloadPageUrl } from "./app/updates";
 import { createActionHandler } from "./actions/actions";
@@ -251,6 +253,15 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     log,
   });
   await settings.resetOlderFormat().catch(cause => log(`settings: startup reset failed; original retained: ${String(cause)}`));
+  // Open at login (2026-12-07): on by default, once, and only for the installed app, never a build in `dist/`.
+  const registrable = installedApp({ platform: process.platform, packaged: app.isPackaged,
+    inApplications: () => app.isInApplicationsFolder(), execPath: process.execPath, exists: existsSync });
+  const loginItem = new LoginItem({
+    registrable: () => registrable,
+    read: () => app.getLoginItemSettings(readOptions(process.platform, process.execPath)),
+    write: openAtLogin => app.setLoginItemSettings({ openAtLogin }),
+  }, settings, log);
+  await loginItem.applyDefault();
   nativeTheme.themeSource = settings.appearance;
   // Without a menu Electron installs its default one, whose Reload and Developer Tools shortcuts work in Settings
   // even in a release build. It is installed before any window, in the saved language; while the window is open
@@ -1000,6 +1011,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     ...(settings.libraryShown === undefined ? {} : { libraryShown: settings.libraryShown }),
     updates: { state: updates.state, enabled: settings.updates.enabled },
     notifications: settings.notifications,
+    openAtLogin: loginItem.state,
     settingsShortcut: shortcuts.settingsStatus,
     hotkey: { ...settings.hotkey, registered: shortcuts.registered },
     ...(onboardingOpen ? { onboarding: { open: true as const } } : {}),
@@ -1058,6 +1070,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         const allowed = accessibilityAllowed();
         if (allowed !== accessibilityShown) { accessibilityShown = allowed; refreshUi(); }
       }
+      // So is a login item turned off or allowed in System Settings or Startup apps.
+      if (loginItem.reread()) refreshUi();
     },
     quitRequested: quitInProgress,
     opened: () => appMenu.windowOpened(),
@@ -1484,6 +1498,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     },
     trashFile: file => shell.trashItem(file),
     openScreenCaptureSettings, openNotificationSettings, openMicrophoneSettings, openOptionalFeatures,
+    loginItem, openLoginItemSettings: () => openLoginItemSettings(),
     openCameraSettings: () => openCameraSettings(),
     openAccessibilitySettings: () => openAccessibilitySettings(),
     askAccessibility: () => askAccessibility(),

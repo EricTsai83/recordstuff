@@ -210,6 +210,18 @@ describe('recording lock contract', () => {
     }
   });
 
+  it('locks Open at login while busy where the app can register, and accepts it unavailable in a development build (2026-12-07)', () => {
+    const installed = { ...context, openAtLogin: 'on' as const };
+    for (const state of [{ type: 'idle' }, recording] as RecordingState[]) {
+      expect(() => assertLockContract(snap(state, installed))).not.toThrow();
+      expect(() => assertLockContract(snap(state))).not.toThrow();
+    }
+    const unlocked = snap(recording, installed); group(unlocked, 'openAtLogin').enabled = true;
+    expect(() => assertLockContract(unlocked)).toThrow('settings group openAtLogin while recording');
+    const disabled = snap({ type: 'idle' }, installed); group(disabled, 'openAtLogin').enabled = false;
+    expect(() => assertLockContract(disabled)).toThrow('settings group openAtLogin while idle');
+  });
+
   it('requires a settled recorder to unlock every group without demanding every choice', () => {
     const settled: RecordingState[] = [{ type: 'idle' }, { type: 'needsPermission', needsRelaunch: false }, { type: 'needsPermission', needsRelaunch: true }];
     for (const state of settled) {

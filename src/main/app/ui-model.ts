@@ -8,6 +8,7 @@
  * other's menu. Every action either interface can raise ends at the single
  * handler in index.ts, which re-checks the recording state before acting.
  */
+import type { LoginItemState } from "./login-item";
 import type { EditorView } from "../../shared/editing";
 import type { CameraLayout } from "../../shared/camera-layout";
 import type { AudioVolume } from "../../shared/audio-volume";
@@ -50,6 +51,8 @@ export type AppAction =
   | "undoTrash"
   | "openPermissionSettings"
   | "openNotificationSettings"
+  /** Where the system keeps apps that open at login (2026-12-07): Login Items on macOS, Startup apps on Windows. */
+  | "openLoginItemSettings"
   /** System Settings → Privacy & Security → Microphone (plan 074), macOS only. */
   | "openMicrophoneSettings"
   /** System Settings → Privacy & Security → Accessibility (2026-12-02), macOS only. */
@@ -133,6 +136,8 @@ export type AppAction =
   | { setRaiseWindow: boolean }
   /** After a recording, go back to the default screen (issue #53, 2026-12-05). */
   | { setReturnToDefaultScreen: boolean }
+  /** Open RecordStuff at login (2026-12-07): the system's login item, not a saved setting. */
+  | { setOpenAtLogin: boolean }
   /** The System audio switch (plan 101): whether recordings capture the system's sound. */
   | { setSystemAudio: boolean }
   | { setMicrophone: boolean }
@@ -331,6 +336,8 @@ export interface AppContext {
   updates: { state: UpdateState; enabled: boolean };
   /** The app's own switch. Electron cannot read the OS notification permission. */
   notifications: boolean;
+  /** Whether RecordStuff opens at login, as the system last reported it (login-item.ts); absent reads as unavailable. */
+  openAtLogin?: LoginItemState;
   /** Quit waits for recording work to finish; the tray says so until the app exits or quit is deferred. */
   quitting?: boolean;
   /**

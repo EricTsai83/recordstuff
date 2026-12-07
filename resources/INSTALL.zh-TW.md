@@ -136,6 +136,8 @@ gh attestation verify RecordStuff-<version>-x64-unsigned-setup.exe --repo EricTs
 1. 停止錄影，從 RecordStuff 系統匣選單選「結束」。
 2. 開啟「設定 → 應用程式 → 已安裝的應用程式」，找到 RecordStuff 並選「解除安裝」。
 
+解除安裝不會移除「設定 → 應用程式 → 啟動」裡的 RecordStuff，它會指向已移除的 App。請在解除安裝前到 RecordStuff 的設定 → 一般關掉「登入時開啟」，或之後在那裡關掉這一項。
+
 解除安裝預設保留資料。若想先清除本機 App 資料，使用 **設定 → 疑難排解 → 診斷與清理 → 清除本機 App 資料 → 清除並結束…**，再解除安裝；錄影檔會保留。未明確清除時，App 把資料存放在下列位置；
 只有在確定不再需要時才自行刪除：
 
