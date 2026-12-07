@@ -198,7 +198,9 @@ pub fn drive_held<T: AsyncTransform>(
                         return failed(format!("the encoder refused {refused} frames in a row: {detail}"), format_sent, taken, waiting, flush);
                     }
                     // This frame is left out, told to the sink (a recording counts it, an export fails on it); the next
-                    // one is tried at the next request.
+                    // one is tried at the next request. The encoder's own error goes to the log, which the sink's
+                    // count cannot carry.
+                    eprintln!("H.264 encoder: a frame was refused and left out: {detail}");
                     asked -= 1;
                     sink.dropped();
                 }

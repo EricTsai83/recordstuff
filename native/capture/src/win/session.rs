@@ -11,7 +11,7 @@
 //! description main reads (editable.rs). The live preview still shows the camera's bubble where it is.
 
 use std::fs::OpenOptions;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -513,12 +513,25 @@ impl Session {
         com();
         let stop_ns = now_ns();
         let drained = self.core.drain(stop_ns);
-        self.halt();
+        // The camera track's encoder drains while the screen's does, each under its own watchdog, so a stop waits for
+        // the slower one only, not both in turn; both reach the writer before the file is finished.
+        let camera = self.halt_draining_camera();
+        self.core.flush_video();
+        if let Some(camera) = camera {
+            let _ = camera.join();
+        }
         self.core.end(stop_ns, drained)
     }
 
     /// Ends capture and frame refreshes; frames and sound arriving afterwards are ignored.
     fn halt(&mut self) {
+        if let Some(camera) = self.halt_draining_camera() {
+            let _ = camera.join();
+        }
+    }
+
+    /// `halt`, leaving the camera track's encoder draining on a thread of its own (joined by the caller).
+    fn halt_draining_camera(&mut self) -> Option<std::thread::JoinHandle<()>> {
         self.core.halt();
         self.display.stop();
         for sound in &mut self.sounds {
@@ -528,9 +541,23 @@ impl Session {
             preview.stop();
         }
         // Before the core ends the file: every camera sample reaches the writer first.
-        if let Some(recording) = self.camera_recording.take() {
-            recording.stop();
-        }
+        let camera = self.camera_recording.take().and_then(|recording| {
+            let recording = Arc::new(Mutex::new(Some(recording)));
+            let stopping = recording.clone();
+            let spawned = std::thread::Builder::new().name("recordstuff-camera-track-stop".into()).spawn(move || {
+                if let Some(recording) = stopping.lock().unwrap().take() {
+                    recording.stop();
+                }
+            });
+            // Without a thread of its own, the track stops here, before the screen's encoder drains.
+            if let Err(e) = &spawned {
+                eprintln!("camera track: no thread to stop it on ({e}); stopping it first");
+                if let Some(recording) = recording.lock().unwrap().take() {
+                    recording.stop();
+                }
+            }
+            spawned.ok()
+        });
         self.camera_track = None;
         if let Some(camera) = self.camera.take() {
             // The capture host's stderr reaches main's log; the core closes the camera in `halted`, below.
@@ -541,6 +568,7 @@ impl Session {
         if let Some(ages) = self.compositor.as_ref().and_then(|compositor| compositor.camera_ages()) {
             eprintln!("camera: {ages}");
         }
+        camera
     }
 
     /// Releases a prepared session that never recorded: the file stays empty and main removes it.
