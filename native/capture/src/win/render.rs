@@ -84,7 +84,7 @@ impl Renderer for WinRenderer {
                 let compositor = Compositor::new(gpu.clone(), width, height, layout, feed.clone()).map_err(|e| format!("the compositor: {e}"))?;
                 let decoder = Decoder::new(&gpu, format, allow_gpu, "camera").map_err(|e| format!("the camera's decoder: {e}"))?;
                 let image = CameraImage { width: u32::from(format.width), height: u32::from(format.height), bt601: false };
-                Some(Composed { compositor, decoder, feed, image, latest: None, held_told: false })
+                Some(Composed { compositor, decoder, feed, image, latest: None, given: 0, out: 0 })
             }
             None => None,
         };
@@ -152,8 +152,10 @@ struct Composed {
     image: CameraImage,
     /// The camera picture decoded last, for the screen sample given next.
     latest: Option<Camera>,
-    /// Whether the camera's decoder was found holding a picture back, said once to the log.
-    held_told: bool,
+    /// Camera samples given to the decoder and pictures it gave back: a screen picture placed while the decoder
+    /// holds one back would show the camera a picture late.
+    given: u64,
+    out: u64,
 }
 
 /// The encoder's output, and how many pictures it still holds.
@@ -273,13 +275,8 @@ impl VideoRender for WinVideo {
     fn camera(&mut self, data: &[u8]) -> Result<(), String> {
         let Some(composed) = self.composed.as_mut() else { return Ok(()) };
         let pictures = composed.decoder.decode(data)?;
-        if pictures.is_empty() && !composed.held_told {
-            // In low-latency mode the decoder gives each picture back at once. One that holds a picture back is not
-            // drained mid-stream (the sample after a drain must be a discontinuity, which a decoder may answer by
-            // waiting for a key frame): the camera then lags a picture, said once for the log.
-            composed.held_told = true;
-            eprintln!("export: the camera's decoder held a picture back; the camera may lag by one picture");
-        }
+        composed.given += 1;
+        composed.out += pictures.len() as u64;
         for picture in pictures {
             let frame = CameraFrame::from_texture(&self.gpu.0, composed.image, &picture.0.texture)?;
             composed.latest = Some(Arc::new(Mta(frame)));
@@ -288,6 +285,16 @@ impl VideoRender for WinVideo {
     }
 
     fn screen(&mut self, data: &[u8], out_ns: Option<u64>, with_camera: bool) -> Result<(), String> {
+        if let Some(composed) = self.composed.as_ref().filter(|composed| with_camera && composed.given > composed.out) {
+            // In low-latency mode the decoder gives each picture back at once. One that holds a picture back is not
+            // drained mid-stream (the sample after a drain must be a discontinuity, which a decoder may answer by
+            // waiting for a key frame), and a camera shown a picture late is a wrong file: the export fails, and runs
+            // again in software.
+            return Err(format!(
+                "the camera's decoder ({}) held a picture back ({} samples given, {} pictures out)",
+                composed.decoder.description, composed.given, composed.out
+            ));
+        }
         let camera = self.composed.as_ref().filter(|_| with_camera).and_then(|composed| composed.latest.clone());
         self.pending.push_back(out_ns.map(|at| (at, camera)));
         for picture in self.screen.decode(data)? {

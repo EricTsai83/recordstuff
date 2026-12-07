@@ -65,12 +65,20 @@ impl Decoder {
         } else {
             match open(&gpu.0, width, height, true) {
                 Ok((transform, manager)) => {
+                    eprintln!("export: the {what}'s H.264 decoder runs on the GPU (DXVA)");
                     return Ok(Self::made(gpu, format, transform, manager, format!("H.264 decoding of the {what}: on the GPU (DXVA)")));
                 }
-                Err(why) => why,
+                Err(why) => {
+                    eprintln!("export: the {what}'s H.264 decoder could not decode on the GPU ({why}); trying software");
+                    format!("the GPU decoder could not be opened: {why}")
+                }
             }
         };
-        let (transform, manager) = open(&gpu.0, width, height, false)?;
+        let (transform, manager) = open(&gpu.0, width, height, false).map_err(|e| {
+            eprintln!("export: the {what}'s H.264 decoder could not be opened in software either ({e})");
+            format!("{e} (software, after: {software_why})")
+        })?;
+        eprintln!("export: the {what}'s H.264 decoder runs in software ({software_why})");
         Ok(Self::made(gpu, format, transform, manager, format!("H.264 decoding of the {what}: in software ({software_why})")))
     }
 
