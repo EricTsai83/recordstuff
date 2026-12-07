@@ -1,6 +1,6 @@
 /**
- * The General and Keyboard Shortcuts rows: the recording shortcut and the shortcut list, updates, notifications, the
- * icon's click and the language.
+ * The General and Keyboard Shortcuts rows: opening at login, the recording shortcut and the shortcut list, updates,
+ * notifications, the icon's click and the language.
  */
 import { translate as t, type Language } from "../../../shared/i18n";
 import { DEFAULT_HOTKEY, settingsShortcut, describeAccelerator, isSettingsShortcut, sameShortcut } from "../../../shared/hotkey";
@@ -167,6 +167,27 @@ export function notificationsGroup(ctx: AppContext, enabled: boolean): Group {
     checked: false,
     action: "openNotificationSettings" satisfies AppAction,
   }] };
+}
+
+/**
+ * Open at login (2026-12-07; login-item.ts): the system's own login item, read back rather than saved, so a choice made
+ * in System Settings or Task Manager shows here. A build that is not the installed app may not register, and says so.
+ */
+export function openAtLoginGroup(ctx: AppContext, enabled: boolean): Group {
+  const language = ctx.language;
+  const state = ctx.openAtLogin ?? "unavailable";
+  const available = state !== "unavailable";
+  const row = group("openAtLogin", t("Open at login", language), enabled && available,
+    switchChoices(language, state === "on", (value) => ({ setOpenAtLogin: value })));
+  // Said under the row, as other rows that cannot be used here (Hide taskbar), not behind the ⓘ.
+  if (!available) return { ...row, note: t(ctx.platform === "darwin" ? "Available when RecordStuff runs from the Applications folder."
+    : "Available in the installed app.", language) };
+  if (state !== "approval") return row;
+  return { ...row,
+    info: t(ctx.platform === "darwin" ? "Needs approval in System Settings → General → Login Items. Allow RecordStuff there to open it at login."
+      : "Turned off in Settings → Apps → Startup. Turn this switch on, or turn RecordStuff on there, to open it at login.", language),
+    actions: [{ id: "openSettings", label: t(ctx.platform === "darwin" ? "Open Login Items settings…" : "Open Startup apps settings…", language),
+      enabled: true, checked: false, action: "openLoginItemSettings" satisfies AppAction }] };
 }
 
 /**

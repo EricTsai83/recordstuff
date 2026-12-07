@@ -160,6 +160,8 @@ Your settings and recordings are kept.
 1. Stop any recording, then choose Quit from the RecordStuff tray menu.
 2. Open Settings → Apps → Installed apps, find RecordStuff and choose Uninstall.
 
+The uninstaller leaves RecordStuff in Settings → Apps → Startup, pointing at the removed app. Turn **Open at login** off in RecordStuff's Settings → General before uninstalling, or turn the entry off there afterwards.
+
 Uninstalling keeps your data by default. To clear local app data first, use **Settings → Troubleshooting → Diagnostics and cleanup → Clear local app data → Clear and quit…**, then uninstall. Recordings are kept. Without that explicit cleanup, it keeps
 your data in these locations; delete them yourself only if you no longer need them:
 

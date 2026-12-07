@@ -390,6 +390,11 @@ export function render(next: SettingsView): void {
   let endedByMain = false;
   for (const group of next.groups) {
     const old = previous?.groups.find((o) => o.id === group.id);
+    // The value a failed choice asked for came about after all (Open at login allowed in System Settings): its
+    // failure no longer describes the row.
+    const failure = failures.get(group.id);
+    if (failure?.choice && failure.baseline !== failure.choice && !saves.has(group.id) && confirmed(group) === failure.choice)
+      failures.delete(group.id);
     if (group.capturing && !old?.capturing)
       beforeCapture.set(group.id, old ? captureNews(old) : "");
     else if (!group.capturing && old?.capturing) {

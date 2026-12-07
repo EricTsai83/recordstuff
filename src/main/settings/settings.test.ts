@@ -73,7 +73,7 @@ describe("SettingsStore", () => {
     const first = store();
     await first.resetOlderFormat();
     // Every preference reset, the first-launch guide kept closed: the file belongs to an existing user (2026-10-26).
-    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toEqual({ ...defaultSettings(DEFAULT), onboardingDone: true });
+    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toEqual({ ...defaultSettings(DEFAULT), onboardingDone: true, openAtLoginDefaulted: true });
     expect(await fs.readFile(`${filePath}.reset-backup`, "utf8")).toBe(original);
     await first.setOutputDir("/new-choice");
     await first.setLanguage("zh-TW");
@@ -169,7 +169,7 @@ describe("SettingsStore", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false, openAtLoginDefaulted: false,
     });
     expect(store().outputDir).toBe("/Volumes/External/Recordings");
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
@@ -261,7 +261,7 @@ describe("quality settings", () => {
     const s = store();
     await s.resetOlderFormat();
     // Every preference reset, the first-launch guide kept closed: the file belongs to an existing user (2026-10-26).
-    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toEqual({ ...defaultSettings(DEFAULT), onboardingDone: true });
+    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toEqual({ ...defaultSettings(DEFAULT), onboardingDone: true, openAtLoginDefaulted: true });
   });
 
   it("round-trips a full quality block and persists it in the current format", async () => {
@@ -279,7 +279,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false, openAtLoginDefaulted: false,
     });
     const second = store();
     expect(second.quality).toEqual(custom);
@@ -300,7 +300,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false, openAtLoginDefaulted: false,
     });
   });
 
@@ -355,7 +355,7 @@ describe("quality settings", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false, openAtLoginDefaulted: false,
     });
     await expect(fs.stat(`${filePath}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -456,7 +456,7 @@ describe("hotkey settings (plan 016)", () => {
       notifications: true,
       source: { kind: "primary" },
       otherAppsAudio: false,
-      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false,
+      hideMenuBar: false, hideDock: false, hideDesktop: false, editableRecording: false, studioOnStart: false, raiseWindow: false, returnToDefaultScreen: true, countdown: 3, countdownSound: true, systemAudio: true, microphone: true, audioVolume: { system: 100, microphone: 100 }, camera: true, cameraLayout: DEFAULT_CAMERA_LAYOUT, studioPreview: { rate: "power", view: "composed" }, trayClick: "menu", fileNameTemplate: "{date} {time}", libraryLayout: "grid", libraryPreviewSound: false, libraryFavorites: [], onboardingDone: false, openAtLoginDefaulted: false,
     });
     expect(store().hotkey).toEqual(custom);
     // Disabling remembers the chosen accelerator so re-enabling restores it.
@@ -909,6 +909,31 @@ describe("microphone (plan 074)", () => {
     await expect(first.setMicrophone("on" as never)).rejects.toThrow("unsupported microphone");
     await expect(first.setMicrophoneDevice({ id: "", label: "x" })).rejects.toThrow("unsupported microphone device");
     expect(store().microphone).toBe(true);
+  });
+});
+
+describe("opening at login's default (2026-12-07)", () => {
+  const current = { version: SETTINGS_VERSION, outputDir: "/a", quality: DEFAULT_QUALITY, hotkey: DEFAULT_HOTKEY };
+
+  it("is not applied on a new install or in a file written before it, silently, so both get it", () => {
+    expect(store().openAtLoginDefaulted).toBe(false);
+    expect(parseSettings(JSON.stringify(current))).toMatchObject({ settings: { openAtLoginDefaulted: false }, warnings: [] });
+  });
+
+  it("counts as applied for a file that is reset, unreadable or spoiled, so the system's choice is left alone", async () => {
+    await fs.writeFile(filePath, JSON.stringify({ version: 3, outputDir: "/old" }));
+    expect(store().openAtLoginDefaulted).toBe(true);
+    await fs.writeFile(filePath, "{ broken");
+    expect(store().openAtLoginDefaulted).toBe(true);
+    expect(parseSettings(JSON.stringify({ ...current, openAtLoginDefaulted: "yes" }))).toMatchObject({
+      settings: { openAtLoginDefaulted: true }, warnings: ["openAtLoginDefaulted is not a boolean: the login item is left as it is"] });
+  });
+
+  it("is saved once applied and refuses anything but a boolean", async () => {
+    await store().setOpenAtLoginDefaulted(true);
+    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toMatchObject({ openAtLoginDefaulted: true });
+    expect(store().openAtLoginDefaulted).toBe(true);
+    await expect(store().setOpenAtLoginDefaulted("on" as never)).rejects.toThrow("unsupported open at login default");
   });
 });
 

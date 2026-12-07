@@ -300,6 +300,28 @@ describe("createActionHandler", () => {
     });
   });
 
+  it("sets opening at login through the system between recordings, never while one runs, and opens where it is allowed (2026-12-07)", async () => {
+    const loginItem = { choose: vi.fn(async () => "off") }, openLoginItemSettings = vi.fn(async () => {});
+    const idle = harness({ loginItem, openLoginItemSettings } as unknown as Partial<ActionDeps>);
+    await idle.act({ setOpenAtLogin: false });
+    expect(loginItem.choose.mock.calls).toEqual([[false]]);
+    expect(idle.deps.refresh).toHaveBeenCalledOnce();
+    expect(idle.saves).toEqual([]);
+    expect(openLoginItemSettings).not.toHaveBeenCalled();
+    expect(await idle.act("openLoginItemSettings")).toBe(true);
+    expect(openLoginItemSettings).toHaveBeenCalledOnce();
+    // macOS keeps an item turned off in System Settings waiting for approval: switching it on opens where it is allowed.
+    const approval = { choose: vi.fn(async () => "approval") }, opened = vi.fn(async () => {});
+    await harness({ loginItem: approval, openLoginItemSettings: opened } as unknown as Partial<ActionDeps>).act({ setOpenAtLogin: true });
+    expect(opened).toHaveBeenCalledOnce();
+    const recording = harness({ settled: () => false, loginItem } as unknown as Partial<ActionDeps>);
+    await recording.act({ setOpenAtLogin: true });
+    expect(loginItem.choose).toHaveBeenCalledOnce();
+    const refused = harness({ openLoginItemSettings: vi.fn(async () => { throw new Error("no pane"); }) } as unknown as Partial<ActionDeps>);
+    expect(await refused.act("openLoginItemSettings")).toBe(false);
+    expect(refused.deps.log).toHaveBeenCalledWith("login item: open settings failed: Error: no pane");
+  });
+
   describe("Bring the recorded window to the front (2026-12-02)", () => {
     function raiseHarness(platform: NodeJS.Platform, allowed: boolean) {
       const settings = { language: "en", raiseWindow: false, setRaiseWindow: vi.fn(async (on: boolean) => { settings.raiseWindow = on; }) };

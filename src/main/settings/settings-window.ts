@@ -890,6 +890,12 @@ export class SettingsWindow {
       // Turned back off because macOS refuses it (2026-10-26): says why and where to allow it, not a failed save.
       : isTurningOn(action, "setCamera") ? translate("RecordStuff cannot use the camera. Allow it in System Settings → Privacy & Security → Camera.", language)
       : isTurningOn(action, "setMicrophone") ? translate("RecordStuff cannot use the microphone. Allow it in System Settings → Privacy & Security → Microphone.", language)
+      // Open at login stays off while the system holds it for approval or refused it: says where, not a failed save.
+      : isTurningOn(action, "setOpenAtLogin") ? translate(this.options.context().openAtLogin === "approval"
+        ? this.options.context().platform === "darwin"
+          ? "RecordStuff needs approval to open at login. Allow it in System Settings → General → Login Items."
+          : "RecordStuff could not be set to open at login. Check Settings → Apps → Startup."
+        : "RecordStuff could not be set to open at login. Try again.", language)
       : undefined;
     return this.deliver({
       view: this.view(),
@@ -904,7 +910,7 @@ export class SettingsWindow {
 }
 
 /** An action that turns the camera's or the microphone's switch on. */
-function isTurningOn(action: unknown, key: "setCamera" | "setMicrophone"): boolean {
+function isTurningOn(action: unknown, key: "setCamera" | "setMicrophone" | "setOpenAtLogin"): boolean {
   return typeof action === "object" && action !== null && (action as Record<string, unknown>)[key] === true;
 }
 

@@ -21,6 +21,7 @@ const context: AppContext = {
   hotkey: { ...DEFAULT_HOTKEY, registered: true },
   updates: { state: { kind: "idle" }, enabled: true },
   notifications: true,
+  openAtLogin: "on",
   displays: [], display: { kind: "primary" },
 };
 const idle: RecordingState = { type: "idle" };
@@ -105,6 +106,7 @@ describe("settingsView", () => {
       "resolutionCap",
       "frameRate",
       // General (plan 048): everyday preferences first, maintenance beside the About footer.
+      "openAtLogin",
       "trayClick",
       "hotkey",
       "notifications",
@@ -144,6 +146,39 @@ describe("settingsView", () => {
     // A context without the choice is an app from before it: the click that records.
     expect(checked(idle, context, "trayClick")).toBe("record");
     expect(checked(idle, { ...context, trayClick: "menu" }, "trayClick")).toBe("menu");
+  });
+
+  it("shows opening at login as the system reports it, locked while recording, and says why a build cannot (2026-12-07)", () => {
+    expect(group(idle, context, "openAtLogin")).toMatchObject({ label: "Open at login", control: "switch", tab: "general", section: "startup", enabled: true });
+    expect(group(idle, context, "openAtLogin")?.info).toBeUndefined();
+    expect(checked(idle, context, "openAtLogin")).toBe("on");
+    expect(checked(idle, { ...context, openAtLogin: "off" }, "openAtLogin")).toBe("off");
+    expect(settingsAction(idle, context, "openAtLogin", "off")).toEqual({ setOpenAtLogin: false });
+    expect(settingsAction(idle, { ...context, openAtLogin: "off" }, "openAtLogin", "on")).toEqual({ setOpenAtLogin: true });
+    for (const state of busy) {
+      expect(group(state, context, "openAtLogin")?.enabled, state.type).toBe(false);
+      expect(settingsAction(state, context, "openAtLogin", "off"), state.type).toBeUndefined();
+    }
+    // Turned off outside RecordStuff: off here, with where to allow it.
+    for (const [platform, info, button] of [
+      ["darwin", "Needs approval in System Settings → General → Login Items. Allow RecordStuff there to open it at login.", "Open Login Items settings…"],
+      ["win32", "Turned off in Settings → Apps → Startup. Turn this switch on, or turn RecordStuff on there, to open it at login.", "Open Startup apps settings…"],
+    ] as const) {
+      const approval = { ...context, platform, openAtLogin: "approval" as const };
+      expect(checked(idle, approval, "openAtLogin"), platform).toBe("off");
+      expect(group(idle, approval, "openAtLogin"), platform).toMatchObject({ enabled: true, info, actions: [{ id: "openSettings", label: button }] });
+      expect(settingsAction(idle, approval, "openAtLogin", "openSettings"), platform).toBe("openLoginItemSettings");
+    }
+    // A development build, or a context from before the row: unavailable, and why.
+    for (const [platform, info] of [["darwin", "Available when RecordStuff runs from the Applications folder."], ["win32", "Available in the installed app."]] as const) {
+      const unavailable = { ...context, platform, openAtLogin: "unavailable" as const };
+      expect(group(idle, unavailable, "openAtLogin"), platform).toMatchObject({ enabled: false, note: info });
+      expect(settingsAction(idle, unavailable, "openAtLogin", "on"), platform).toBeUndefined();
+    }
+    const { openAtLogin: _omitted, ...before } = context;
+    expect(group(idle, before, "openAtLogin")?.enabled).toBe(false);
+    expect(group(idle, { ...context, language: "zh-TW", openAtLogin: "unavailable" }, "openAtLogin")).toMatchObject({
+      label: "登入時開啟", note: "從「應用程式」檔案夾執行 RecordStuff 時才能使用。" });
   });
 
   it("offers hiding the menu bar, the Dock and the desktop on macOS, each on its own, locked while recording, and shows why Windows cannot (plan 076, D6; plan 099)", () => {
@@ -1437,7 +1472,7 @@ it("declares presentation without changing choice identities, and authorizes onl
     ["studioMicrophone", "switch", "studioChoices"], ["systemAudio", "meter", "studioLive"], ["systemGain", "slider", "studioLive"],
     ["videoQuality", "segmented", "video"],
     ["resolutionCap", "menu", "video"], ["frameRate", "menu", "video"],
-    ["trayClick", "menu", "controls"], ["hotkey", "menu", "controls"], ["notifications", "switch", "controls"],
+    ["openAtLogin", "switch", "startup"], ["trayClick", "menu", "controls"], ["hotkey", "menu", "controls"], ["notifications", "switch", "controls"],
     ["language", "segmented", "display"], ["appearance", "segmented", "display"], ["versionCache", "menu", "storage"],
     ["updateChecks", "switch", "updates"], ["updates", "menu", "updates"], ["setupGuide", "menu", "setup"],
     ...["global", "window", "recordings", "player", "fullScreen", "editor"].map(category => [`shortcutList:${category}`, undefined, `shortcutList:${category}`]),
@@ -1720,9 +1755,9 @@ describe("Output folder in Settings → Recording (plan 048)", () => {
     expect(settingsAction({ type: "recording", startedAt: "x" }, { ...context, quitting: true }, "outputFolder", "reveal")).toBeUndefined();
   });
 
-  it("orders General as the icon's click, Shortcut, Notifications, Language, Appearance, Updates and About, headings moving with their groups", () => {
+  it("orders General as Open at login, the icon's click, Shortcut, Notifications, Language, Appearance, Updates and About, headings moving with their groups", () => {
     const general = settingsView(idle, context).groups.filter((g) => g.tab === "general");
-    expect(general.map((g) => g.id)).toEqual(["trayClick", "hotkey", "notifications", "language", "appearance", "versionCache", "updateChecks", "updates", "setupGuide", "about"]);
+    expect(general.map((g) => g.id)).toEqual(["openAtLogin", "trayClick", "hotkey", "notifications", "language", "appearance", "versionCache", "updateChecks", "updates", "setupGuide", "about"]);
     expect(general.find((g) => g.id === "updateChecks")?.sectionHeading).toBe("Updates");
   });
 
@@ -1731,12 +1766,12 @@ describe("Output folder in Settings → Recording (plan 048)", () => {
       .filter((g) => g.sectionHeading).map((g) => [g.id, g.sectionHeading]);
     expect(headings("en")).toEqual([
       ["screen", "Source and output"], ["countdown", "Before recording"], ["recordSystemAudio", "Audio"], ["studioControls", "What is recorded"], ["systemAudio", "While recording"], ["videoQuality", "Video"],
-      ["trayClick", "Controls and notifications"], ["language", "Language and appearance"], ["versionCache", "Storage"], ["updateChecks", "Updates"], ["setupGuide", "Getting started"],
+      ["openAtLogin", "Startup"], ["trayClick", "Controls and notifications"], ["language", "Language and appearance"], ["versionCache", "Storage"], ["updateChecks", "Updates"], ["setupGuide", "Getting started"],
       ["shortcutList:global", "Anywhere"], ["shortcutList:window", "RecordStuff window"], ["shortcutList:recordings", "Recordings"],
       ["shortcutList:player", "Player"], ["shortcutList:fullScreen", "Full-screen video"], ["shortcutList:editor", "Edit view"],
       ["log", "Diagnostic tools"], ["localData", "Reset and cleanup"],
     ]);
-    expect(headings("zh-TW").map(([, heading]) => heading)).toEqual(["來源與輸出", "錄影開始前", "音訊", "錄製內容", "錄影時", "影像", "操作與通知", "語言與外觀", "儲存空間", "更新", "開始使用",
+    expect(headings("zh-TW").map(([, heading]) => heading)).toEqual(["來源與輸出", "錄影開始前", "音訊", "錄製內容", "錄影時", "影像", "啟動", "操作與通知", "語言與外觀", "儲存空間", "更新", "開始使用",
       "任何地方", "RecordStuff 視窗", "錄影檔", "播放器", "全螢幕影片", "編輯畫面", "診斷工具", "重設與清理"]);
     expect(group(idle, context, "updates")?.label).toBe("Manual check");
   });

@@ -179,6 +179,7 @@ export const settings = [
   { tab: "Recording", setting: "Video quality", options: "Economy / Standard / High", fallback: "Standard" },
   { tab: "Recording", setting: "Resolution cap", options: "1080p / 1440p / 4K / Source", fallback: "Source" },
   { tab: "Recording", setting: "Frame rate", options: "30 / 60 fps", fallback: "30 fps" },
+  { tab: "General", setting: "Open at login", options: "On / Off; the installed app only", fallback: "On" },
   { tab: "General", setting: "Icon click", options: "Open the menu / Start or stop", fallback: "Open the menu" },
   { tab: "General", setting: "Shortcut", options: "⇧⌘1 / custom / off", fallback: "⇧⌘1" },
   { tab: "General", setting: "Notifications", options: "On / Off", fallback: "On" },

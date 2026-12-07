@@ -28,7 +28,7 @@ export function group(
 }
 
 /** Rows drawn as an on/off switch, and as a row of segments; any other choice row is a menu. */
-const SWITCHES = new Set(["notifications", "updateChecks", "countdownSound", "studioOnStart", "raiseWindow", "returnToDefaultScreen", "hideMenuBar", "hideDock", "hideDesktop", "hideTaskbar",
+const SWITCHES = new Set(["openAtLogin", "notifications", "updateChecks", "countdownSound", "studioOnStart", "raiseWindow", "returnToDefaultScreen", "hideMenuBar", "hideDock", "hideDesktop", "hideTaskbar",
   "editableRecording", "recordSystemAudio", "microphone", "camera", "studioCamera", "studioMicrophone", "studioHideMenuBar", "studioHideDock", "studioHideDesktop",
   "studioHideTaskbar", "cameraShown", "cameraMirror", "studioOtherAppsAudio"]);
 const SEGMENTED = new Set(["countdown", "videoQuality", "language", "appearance"]);
@@ -55,6 +55,7 @@ const SECTIONS: Record<string, string> = {
   cameraPreview: "studioPreview", studioPreviewRate: "studioPreview", studioPreviewView: "studioPreview", studioLive: "studioPreview",
   cameraShown: "studioLive", systemAudio: "studioLive", microphoneAudio: "studioLive", systemGain: "studioLive", microphoneGain: "studioLive",
   videoQuality: "video", resolutionCap: "video", frameRate: "video",
+  openAtLogin: "startup",
   trayClick: "controls", hotkey: "controls", notifications: "controls",
   language: "display", appearance: "display",
   versionCache: "storage", keptEdits: "storage",
@@ -70,6 +71,7 @@ const SECTION_HEADINGS: Record<string, PlainMessageKey> = {
   studioChoices: "What is recorded",
   studioLive: "While recording",
   video: "Video",
+  startup: "Startup",
   controls: "Controls and notifications",
   display: "Language and appearance",
   storage: "Storage",

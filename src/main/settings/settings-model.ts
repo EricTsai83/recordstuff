@@ -25,7 +25,7 @@ import { APP_NAME } from "../lib/app-name";
 import { preferencesUnlocked } from "../recording/recording-lock";
 import { AUDIO_VOLUME_GROUPS, isAudioVolumeGroup, microphoneDeviceGroup, microphoneGroup, microphoneLevelGroup, systemAudioGroup } from "./model/audio";
 import { CAMERA_FIELDS, cameraField, cameraGroup, cameraGroups, cameraPositionKey, cameraShapeEnabled, isCameraField, previewDisplay, previewPosition, recordedShorterSide } from "./model/camera";
-import { hotkeyGroup, languageGroup, notificationsGroup, proposesHotkey, shortcutListGroups, trayClickGroup, updateActions, updateChecksGroup } from "./model/general";
+import { hotkeyGroup, languageGroup, notificationsGroup, openAtLoginGroup, proposesHotkey, shortcutListGroups, trayClickGroup, updateActions, updateChecksGroup } from "./model/general";
 import { type Group, group, withSectionHeadings } from "./model/group";
 import { dateFormats, failuresTab, projectResult, resultActions } from "./model/history";
 import { libraryView } from "./model/library";
@@ -78,6 +78,7 @@ function ungroupedSettings(state: RecordingState, ctx: AppContext): Group[] {
     ...cameraGroups(ctx, unlocked),
     ...qualityGroups(ctx, unlocked),
     // General contains everyday preferences and its About footer; maintenance lives in Troubleshooting.
+    openAtLoginGroup(ctx, unlocked),
     trayClickGroup(ctx),
     hotkeyGroup(ctx, unlocked),
     notificationsGroup(ctx, unlocked),

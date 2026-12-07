@@ -40,9 +40,9 @@ export const TEST_SCOPES: readonly TestScope[] = [
   },
   {
     name: "general",
-    covers: "the General tab: language, appearance, notifications, updates, local data cleanup, the footer, Hide interface and Quit",
+    covers: "the General tab: open at login, language, appearance, notifications, updates, local data cleanup, the footer, Hide interface and Quit",
     unit: [`${PAGE}settings-appearance.test.ts`, `${PAGE}settings-announce.test.ts`, "src/renderer/settings/controller/", "src/main/settings/settings-model.test.ts", "src/shared/i18n.test.ts", "tests/i18n-usage.test.ts",
-      "src/main/app/updates.test.ts", "src/main/app/data-cleanup"],
+      "src/main/app/updates.test.ts", "src/main/app/data-cleanup", "src/main/app/login-item.test.ts", "src/renderer/settings/page-tests/settings-failure-resolved.test.ts"],
     ui: [{ file: "settings-notification-help.spec.ts" }, { file: "settings-segments.spec.ts" }, { file: "window-actions.spec.ts" },
       { file: "settings-panel.spec.ts", tags: ["@general"] }, { file: "components.spec.ts", tags: ["@general"] },
       { file: "settings-layout.spec.ts", tags: ["@general"] }, { file: "settings-matrix.spec.ts", tags: ["@general"] }],

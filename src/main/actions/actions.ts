@@ -17,6 +17,7 @@ import type { RecordingResults } from "../recording/recording-result";
 import type { RecordingsLibrary } from "../library/recordings-library";
 import type { SettingsStore } from "../settings/settings";
 import type { SettingsWindow } from "../settings/settings-window";
+import type { LoginItem } from "../app/login-item";
 import { RELEASES_URL, SOURCE_URL, WEBSITE_URL, downloadPageUrl, type UpdateChecker } from "../app/updates";
 import { translate } from "../../shared/i18n";
 
@@ -104,6 +105,10 @@ export interface ActionDeps {
   trashFile(file: string): Promise<void>;
   openScreenCaptureSettings(): Promise<void>;
   openNotificationSettings(): Promise<void>;
+  /** Opening at login (login-item.ts): set through the system, never saved in settings. */
+  loginItem: Pick<LoginItem, "choose">;
+  /** Login Items on macOS, Startup apps on Windows (2026-12-07). */
+  openLoginItemSettings(): Promise<void>;
   /** System Settings → Privacy & Security → Microphone (plan 074). */
   openMicrophoneSettings(): Promise<void>;
   /** The camera's privacy page, on macOS and Windows (plan 075). */
@@ -319,6 +324,16 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
           recorder.updateMicrophone();
         },
       });
+    } else if ("setOpenAtLogin" in action) {
+      // Nothing a recording holds depends on it, but every preference locks while one runs, so the panel reads as one rule.
+      if (!deps.settled()) return;
+      const state = await deps.loginItem.choose(action.setOpenAtLogin);
+      deps.refresh();
+      // macOS keeps an item the user turned off waiting for approval however often it registers again: the switch
+      // takes them to where it is allowed. (Windows allows it again with the switch, so it never answers approval.)
+      if (action.setOpenAtLogin && state === "approval") {
+        await deps.openLoginItemSettings().catch(cause => log(`login item: open settings failed: ${String(cause)}`));
+      }
     } else if ("setUpdateChecks" in action) {
       await deps.savePreference("update checks", { locked: true, write: () => settings.setUpdates({ enabled: action.setUpdateChecks }) });
     } else if ("setNotifications" in action) {
@@ -615,6 +630,9 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
       case "openNotificationSettings":
         try { await deps.openNotificationSettings(); return true; }
         catch (error) { log(`notifications: open settings failed: ${String(error)}`); return false; }
+      case "openLoginItemSettings":
+        try { await deps.openLoginItemSettings(); return true; }
+        catch (error) { log(`login item: open settings failed: ${String(error)}`); return false; }
       case "openOptionalFeatures":
         if (deps.platform !== "win32") return false;
         try { await deps.openOptionalFeatures(); return true; }

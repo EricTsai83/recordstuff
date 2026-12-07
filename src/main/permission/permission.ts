@@ -114,6 +114,11 @@ export function openOptionalFeatures(): Promise<void> {
   return shell.openExternal(OPTIONAL_FEATURES_URL);
 }
 
+/** Where the system lists apps that open at login (2026-12-07): Login Items on macOS, Startup apps on Windows. */
+export function openLoginItemSettings(platform: NodeJS.Platform = process.platform): Promise<void> {
+  return shell.openExternal(platform === "darwin" ? "x-apple.systempreferences:com.apple.LoginItems-Settings.extension" : "ms-settings:startupapps");
+}
+
 export type MicrophoneAccess = "granted" | "denied" | "restricted" | "not-determined" | "unknown";
 
 export type CameraAccess = MicrophoneAccess;

@@ -829,6 +829,18 @@ it("reports save refusal rather than static screen help when recording starts", 
 });
 
 
+it("says where to allow Open at login when the system keeps it off, not that a save failed (2026-12-07)", async () => {
+  const s = setup(); s.panel.show();
+  s.live.openAtLogin = "approval";
+  expect(await s.choose(s.event(), "openAtLogin", "on")).toMatchObject({ applied: false,
+    failure: "RecordStuff needs approval to open at login. Allow it in System Settings → General → Login Items." });
+  // A registration the system refused outright left nothing to allow.
+  s.live.openAtLogin = "off";
+  expect(await s.choose(s.event(), "openAtLogin", "on")).toMatchObject({ applied: false,
+    failure: "RecordStuff could not be set to open at login. Try again." });
+  s.panel.destroy();
+});
+
 it("says why a camera or microphone switch macOS refuses went back off, not that a save failed (2026-10-26)", async () => {
   const s = setup(); s.panel.show();
   s.live.camera = { enabled: false, available: true, access: "denied", layout: DEFAULT_CAMERA_LAYOUT };
