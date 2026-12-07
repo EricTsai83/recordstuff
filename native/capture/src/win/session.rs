@@ -198,6 +198,8 @@ pub struct Session {
     camera_recording: Option<camera_track::Running>,
     /// Whether the user hides the camera (D13): the editable recording's camera track is black meanwhile.
     camera_hidden: Arc<super::camera_track::Visibility>,
+    /// An editable recording's description, its camera's place taken again at `record`.
+    description: Option<Description>,
     editable: bool,
     frame_rate: u32,
     core: Core<Win>,
@@ -244,8 +246,8 @@ impl Session {
             compositor = Some(Arc::new(made));
             core.watch_camera(opened.clone());
             camera = Some(opened);
-            // Every slot while the camera is shown, a plain recording's to compose the camera into each, an editable
-            // one's (its screen alone, the camera on its own track) because the rendered export makes one picture per
+            // Every slot: a plain recording's while the camera is shown, to compose the camera into each; an editable
+            // one's throughout (its screen alone, the camera on its own track, black while hidden) because the rendered export makes one picture per
             // screen sample: at a still screen's pace of one a second, the camera would move once a second over a
             // still slide in the export.
             core.encode_every_slot(true);
@@ -261,12 +263,12 @@ impl Session {
             }
             None => None,
         };
-        if let Some(sounds) = track_sounds {
-            // What each input's own sound track holds, in the file's order (core's `routes`), whether their mix comes
-            // first (plan 098), and the camera's first place.
+        // What each input's own sound track holds, in the file's order (core's `routes`), whether their mix comes first
+        // (plan 098), and the camera's first place, written at `record`.
+        let description = track_sounds.map(|sounds| {
             let camera = camera_track.as_ref().and(camera_request.as_ref()).map(|wanted| wanted.layout);
-            core.metadata(Description { sounds, mix: core.mixed_sound(), camera }.to_bytes());
-        }
+            Description { sounds, mix: core.mixed_sound(), camera }
+        });
         let (frame_rate, video_bitrate, audio_bitrate) = (request.frame_rate, request.video_bitrate, request.audio_bitrate);
         let encoder_gpu = gpu.clone();
         let encoder_compositor = compositor.clone().filter(|_| !request.editable);
@@ -326,6 +328,7 @@ impl Session {
             camera_track,
             camera_recording: None,
             camera_hidden: Arc::default(),
+            description,
             editable: request.editable,
             frame_rate: request.frame_rate,
             core,
@@ -419,7 +422,8 @@ impl Session {
     }
 
     /// The camera's bubble and whether it is shown, from the next frame on (plan 075, D7 and D13); while it is hidden
-    /// the screen alone is encoded, at today's pace for a still screen. Answers false without a camera.
+    /// the screen alone is encoded, at a still screen's pace in a plain recording, at every slot in an editable one.
+    /// Answers false without a camera.
     pub fn set_camera(&self, layout: crate::camera_layout::Layout, hidden: bool) -> bool {
         let Some(compositor) = self.compositor.as_ref() else { return false };
         compositor.set_layout(layout);
@@ -501,6 +505,12 @@ impl Session {
             if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
                 return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized, hidden or closed before the recording began"));
             }
+        }
+        // The camera's place and mirroring as the recording starts: a prepared session the live preview hands on keeps
+        // the moves and choices made since `prepare`.
+        if let Some(description) = &self.description {
+            let camera = description.camera.and(self.compositor.as_ref().map(|compositor| compositor.layout()));
+            self.core.metadata(Description { camera, ..description.clone() }.to_bytes());
         }
         self.core.record()?;
         if let (Some(track), Some(camera)) = (self.camera_track.as_ref(), self.camera.as_ref()) {
