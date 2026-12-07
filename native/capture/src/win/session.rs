@@ -245,11 +245,11 @@ impl Session {
             compositor = Some(Arc::new(made));
             core.watch_camera(opened.clone());
             camera = Some(opened);
-            // An editable recording's screen is the screen alone, at today's pace for a still screen; the camera has
-            // its own track.
-            if !request.editable {
-                core.encode_every_slot(true);
-            }
+            // Every slot while the camera is shown, a plain recording's to compose the camera into each, an editable
+            // one's (its screen alone, the camera on its own track) because the rendered export makes one picture per
+            // screen sample: at a still screen's pace of one a second, the camera would move once a second over a
+            // still slide in the export.
+            core.encode_every_slot(true);
             mark("camera start");
         }
         let camera_track = match camera.as_ref().filter(|_| request.editable) {
@@ -425,12 +425,12 @@ impl Session {
         let Some(compositor) = self.compositor.as_ref() else { return false };
         compositor.set_layout(layout);
         compositor.set_hidden(hidden);
-        // An editable recording's screen never holds the camera: its own track goes black while it is hidden.
+        // An editable recording's screen never holds the camera: its own track goes black while it is hidden. Either
+        // way the screen goes at every slot only while the camera is shown (see `prepare`).
         if self.editable {
             self.camera_hidden.store(hidden, Ordering::Release);
-        } else {
-            self.core.encode_every_slot(!hidden);
         }
+        self.core.encode_every_slot(!hidden);
         eprintln!("camera: layout {:?}, {}", compositor.layout(), if hidden { "hidden" } else { "shown" });
         true
     }

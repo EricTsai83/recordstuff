@@ -134,10 +134,14 @@ impl Gpu {
             };
             Ok((device.unwrap(), context.unwrap()))
         };
+        let asked_hardware = hardware;
         let hardware = if hardware { make(D3D_DRIVER_TYPE_HARDWARE).map_err(|e| e.to_string()) } else { Err("not asked for".to_string()) };
         let (device, context, software) = match hardware {
             Ok((device, context)) => (device, context, false),
             Err(hardware) => {
+                if asked_hardware {
+                    eprintln!("Direct3D: no hardware device ({hardware}); WARP, Windows's software renderer, instead");
+                }
                 let (device, context) = make(D3D_DRIVER_TYPE_WARP)
                     .map_err(|e| CaptureError::new("capture_start_failed", format!("no Direct3D 11 device: {hardware}; WARP: {e}")))?;
                 (device, context, true)

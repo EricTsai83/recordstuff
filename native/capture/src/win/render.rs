@@ -65,17 +65,24 @@ impl Renderer for WinRenderer {
         com();
         let (width, height) = (u32::from(screen.width), u32::from(screen.height));
         // The second attempt never touches the GPU: WARP composes, and the codecs run in software.
-        let gpu = if self.software.is_some() { Gpu::warp() } else { Gpu::new() }.map_err(|e| e.detail)?;
+        let gpu = if self.software.is_some() { Gpu::warp() } else { Gpu::new() }.map_err(|e| format!("the Direct3D device: {}", e.detail))?;
         // Set before anything else can fail, so a failure setting up on the GPU is run again in software too.
         self.used_gpu = !gpu.0.software;
         let adapter = super::hardware::adapter(&gpu.0).map_or_else(|| "an unknown adapter".to_string(), |(adapter, _)| adapter.name);
+        // Said before setting up, so a failure below is logged with the device it happened on.
+        eprintln!(
+            "export: setting up {width}x{height} at {} fps on {adapter}{}{}",
+            screen.frame_rate,
+            if gpu.0.software { " (WARP)" } else { "" },
+            self.software.as_ref().map_or_else(String::new, |why| format!(", in software ({why})")),
+        );
         let allow_gpu = self.software.is_none();
-        let screen_decoder = Decoder::new(&gpu, screen, allow_gpu, "screen")?;
+        let screen_decoder = Decoder::new(&gpu, screen, allow_gpu, "screen").map_err(|e| format!("the screen's decoder: {e}"))?;
         let composed = match camera {
             Some((format, layout)) => {
                 let feed = Arc::new(Feed::default());
-                let compositor = Compositor::new(gpu.clone(), width, height, layout, feed.clone())?;
-                let decoder = Decoder::new(&gpu, format, allow_gpu, "camera")?;
+                let compositor = Compositor::new(gpu.clone(), width, height, layout, feed.clone()).map_err(|e| format!("the compositor: {e}"))?;
+                let decoder = Decoder::new(&gpu, format, allow_gpu, "camera").map_err(|e| format!("the camera's decoder: {e}"))?;
                 let image = CameraImage { width: u32::from(format.width), height: u32::from(format.height), bt601: false };
                 Some(Composed { compositor, decoder, feed, image, latest: None, held_told: false })
             }
@@ -93,7 +100,7 @@ impl Renderer for WinRenderer {
                 Arc::new(move || control.paused())
             },
         )
-        .map_err(|e| e.detail)?;
+        .map_err(|e| format!("the H.264 encoder: {}", e.detail))?;
         eprintln!(
             "export: {width}x{height} at {} fps on {adapter}{}; {}; {}; {}",
             screen.frame_rate,

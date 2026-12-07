@@ -537,11 +537,13 @@ mod tests {
         let as_sink: Arc<dyn VideoSink> = sink.clone();
         let started = Instant::now();
         let driver = std::thread::spawn(move || {
-            let held = move || started.elapsed() < Duration::from_millis(900);
-            matches!(drive_held(&mut fake, &messages, &as_sink, (640, 360, 30), FAST, &held), Ended::Closed)
+            let held = move || started.elapsed() < Duration::from_millis(1_500);
+            let watchdog = Watchdog { silence: Duration::from_secs(1), ..FAST };
+            matches!(drive_held(&mut fake, &messages, &as_sink, (640, 360, 30), watchdog, &held), Ended::Closed)
         });
         sender.send(Message::Frame { frame: 0, pts_ns: 1_000 * NANOS_PER_SECOND, key_frame: true }).unwrap();
-        std::thread::sleep(Duration::from_millis(1_000));
+        // Past the silence (1 s) while held; the driver wakes every 250 ms, so at most 0.35 s of it counts by 1.6 s.
+        std::thread::sleep(Duration::from_millis(1_600));
         let (done, answered) = channel();
         sender.send(Message::Flush(done)).unwrap();
         assert!(answered.recv_timeout(Duration::from_secs(2)).is_ok(), "drained after the pause, not given up during it");

@@ -108,6 +108,10 @@ impl CameraTrack {
                 // before then was captured while hidden and never enters the track.
                 let mut was_hidden = false;
                 let mut shown_at: Option<u64> = None;
+                // The picture last encoded while shown, and when: encoded again once a second while the camera gives
+                // nothing new (stalled or reconnecting), as a still screen is, so an encoder that holds its last
+                // picture until the next one is never left waiting on a camera that stopped.
+                let mut held: Option<(Arc<Mta<super::compositor::CameraFrame>>, u64)> = None;
                 while !stopping.load(Ordering::Acquire) {
                     std::thread::sleep(interval);
                     if hidden.load(Ordering::Acquire) {
@@ -130,9 +134,25 @@ impl CameraTrack {
                     black_at = None;
                     if std::mem::replace(&mut was_hidden, false) {
                         shown_at = Some(now_ns());
+                        held = None;
                     }
-                    if let Some((frame, captured)) = feed.latest()
-                        && shown_at.is_none_or(|at| captured >= at)
+                    let fresh = feed.latest().filter(|(_, captured)| shown_at.is_none_or(|at| *captured >= at));
+                    if fresh.as_ref().is_none_or(|(_, captured)| last.is_some_and(|last| *captured <= last))
+                        && let Some((frame, at)) = held.as_ref()
+                    {
+                        let now = now_ns();
+                        if now >= at + crate::timing::NANOS_PER_SECOND
+                            && let Some((pts, first)) = shared.camera_pts(now, last)
+                        {
+                            if let Err(detail) = encode(scaler.frame(Some(&frame.0)), pts, first) {
+                                return fail(detail);
+                            }
+                            last = Some(now.max(pts));
+                            held = Some((frame.clone(), now));
+                        }
+                        continue;
+                    }
+                    if let Some((frame, captured)) = fresh
                         && let Some((pts, first)) = shared.camera_pts(captured, last)
                     {
                         let size = (frame.0.image.width, frame.0.image.height);
@@ -147,6 +167,7 @@ impl CameraTrack {
                         // The capture time, not the track's: a first frame stamped at the start is followed by the
                         // camera's next one.
                         last = Some(captured.max(pts));
+                        held = Some((frame, now_ns()));
                     }
                 }
             })

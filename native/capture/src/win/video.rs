@@ -534,25 +534,24 @@ impl Transform {
                         .and_then(|()| outputs(&self.transform, self.frame_bytes))
                         .map_err(|e| format!("H.264 encoding failed: {e}"))
                         .and_then(|samples| deliver(samples, &mut times, origin));
+                    // A failed drain is reported first, so the sink keeps the encoder's own words, and the flush is
+                    // let go unanswered only after, so the caller (`drained`) reads it as a failure.
+                    let failed = result.err();
+                    if let Some(detail) = failed.clone() {
+                        sink.failed(detail);
+                    }
                     // Drained: frames still without a sample were left out, and a frame that follows (the camera
                     // track's, after its priming) starts a new stream.
                     for _ in times.drain(..) {
                         sink.dropped();
                     }
                     discontinuity = true;
-                    // Answered only once it succeeded; a failed drain is reported before the flush is let go unanswered,
-                    // so the caller (`drained`) reads it as a failure and finds the encoder's own words.
-                    match result {
-                        Ok(()) => {
-                            let _ = done.send(());
-                            Ok(())
-                        }
-                        Err(detail) => {
-                            sink.failed(detail);
-                            drop(done);
-                            return;
-                        }
+                    if failed.is_some() {
+                        drop(done);
+                        return;
                     }
+                    let _ = done.send(());
+                    Ok(())
                 }
             };
             if let Err(detail) = result {
