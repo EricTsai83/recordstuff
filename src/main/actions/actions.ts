@@ -20,6 +20,7 @@ import type { SettingsWindow } from "../settings/settings-window";
 import type { LoginItem } from "../app/login-item";
 import { RELEASES_URL, SOURCE_URL, WEBSITE_URL, downloadPageUrl, type UpdateChecker } from "../app/updates";
 import { translate } from "../../shared/i18n";
+import { editableRecordingsAvailable } from "../../shared/editable";
 
 export interface ActionDeps {
   /** A quit is running: every action but quit is refused until it exits or is declined. */
@@ -190,8 +191,8 @@ export function createActionHandler(deps: ActionDeps): ActionHandler {
         applied: () => log(`settings: hide ${what} ${settings.systemUi[part] ? "on" : "off"}`),
       });
     } else if ("setEditableRecording" in action) {
-      // The engine records editable files on macOS only (plan 087); Windows shows the switch unavailable.
-      if (deps.platform !== "darwin") return;
+      // The engine records editable files on macOS and Windows only; elsewhere the switch is shown unavailable.
+      if (!editableRecordingsAvailable(deps.platform)) return;
       await deps.savePreference("editable recording", {
         locked: true,
         write: () => settings.setEditableRecording(action.setEditableRecording),

@@ -16,10 +16,12 @@ function rig(platform = "darwin", setting = false) {
 }
 
 describe("EditableChoice", () => {
-  it("follows the setting, on macOS only", () => {
+  it("follows the setting, on macOS and Windows only", () => {
     expect(rig("darwin", true).choice.next()).toBe(true);
     expect(rig("darwin", false).choice.next()).toBe(false);
-    expect(rig("win32", true).choice.next()).toBe(false);
+    expect(rig("win32", true).choice.next()).toBe(true);
+    expect(rig("win32", false).choice.next()).toBe(false);
+    expect(rig("linux", true).choice.next()).toBe(false);
   });
 
   it("lets a plain Live preview go before the tray's Start editable recording, and stays editable through its idle", () => {
@@ -36,6 +38,9 @@ describe("EditableChoice", () => {
     const editable = rig("darwin", true);
     editable.choice.chooseOnce();
     expect(editable.state.stopped).toBe(0);
+    const windows = rig("win32");
+    windows.choice.chooseOnce();
+    expect(windows.state.stopped, "Windows lets a plain preview go as macOS does").toBe(1);
     const none = rig();
     none.state.preview = false;
     none.choice.chooseOnce();
@@ -44,7 +49,7 @@ describe("EditableChoice", () => {
   });
 
   it("never lets a preview go where recordings cannot be editable", () => {
-    const { choice, state } = rig("win32");
+    const { choice, state } = rig("linux");
     choice.chooseOnce();
     expect(state.stopped).toBe(0);
     expect(choice.next()).toBe(false);

@@ -1503,17 +1503,31 @@ test("S149–S151 the recording type in the Studio, its live controls following 
   });
   await expect(type, "S150 locked while recording").toBeDisabled();
   await expect(type).toHaveText(/Editable recording/);
-  // S150 Windows: listed, unavailable, with why, never hidden.
+  // S150 Windows: offered as on macOS (2026-12-07).
   await host.evaluate(h => {
     h.state.cameraState = undefined;
     h.state.cameraContext = { ...h.baseContext(), platform: "win32", editableRecording: false };
     h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
   });
   await type.click();
+  const windowsEditable = page.getByRole("option", { name: /^Editable recording/ });
+  await expect(windowsEditable, "S150 offered on Windows").toBeVisible();
+  await expect(windowsEditable, "S150 available on Windows").not.toHaveAttribute("aria-disabled", "true");
+  await expect(async () => {
+    if (await windowsEditable.isVisible()) await page.keyboard.press("Escape");
+    await expect(windowsEditable).toBeHidden({ timeout: 1000 });
+  }).toPass();
+  // S150 elsewhere: listed, unavailable, with why, never hidden.
+  await host.evaluate(h => {
+    h.state.cameraState = undefined;
+    h.state.cameraContext = { ...h.baseContext(), platform: "linux", editableRecording: false };
+    h.push(h.settingsView({ type: "idle" }, h.state.cameraContext));
+  });
+  await type.click();
   const unavailable = page.getByRole("option", { name: /^Editable recording/ });
-  await expect(unavailable, "S150 listed on Windows").toBeVisible();
+  await expect(unavailable, "S150 listed elsewhere").toBeVisible();
   await expect(unavailable, "S150 unavailable").toHaveAttribute("aria-disabled", "true");
-  await expect(unavailable, "S150 with why").toContainText("Editable recordings are available on macOS only.");
+  await expect(unavailable, "S150 with why").toContainText("Editable recordings are available on macOS and Windows.");
   // Closed before the next tab is clicked: an Escape that arrives before the list has focus is lost, and the list's
   // backdrop would take the click.
   await expect(async () => {

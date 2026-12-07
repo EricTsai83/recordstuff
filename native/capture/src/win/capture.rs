@@ -108,6 +108,15 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new() -> Result<Arc<Mta<Gpu>>, CaptureError> {
+        Self::made(true)
+    }
+
+    /// WARP alone, never the GPU: an export run again in software after a GPU failed (win/render.rs).
+    pub fn warp() -> Result<Arc<Mta<Gpu>>, CaptureError> {
+        Self::made(false)
+    }
+
+    fn made(hardware: bool) -> Result<Arc<Mta<Gpu>>, CaptureError> {
         let make = |kind: D3D_DRIVER_TYPE| -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
             let (mut device, mut context) = (None, None);
             unsafe {
@@ -125,9 +134,14 @@ impl Gpu {
             };
             Ok((device.unwrap(), context.unwrap()))
         };
-        let (device, context, software) = match make(D3D_DRIVER_TYPE_HARDWARE) {
+        let asked_hardware = hardware;
+        let hardware = if hardware { make(D3D_DRIVER_TYPE_HARDWARE).map_err(|e| e.to_string()) } else { Err("not asked for".to_string()) };
+        let (device, context, software) = match hardware {
             Ok((device, context)) => (device, context, false),
             Err(hardware) => {
+                if asked_hardware {
+                    eprintln!("Direct3D: no hardware device ({hardware}); WARP, Windows's software renderer, instead");
+                }
                 let (device, context) = make(D3D_DRIVER_TYPE_WARP)
                     .map_err(|e| CaptureError::new("capture_start_failed", format!("no Direct3D 11 device: {hardware}; WARP: {e}")))?;
                 (device, context, true)

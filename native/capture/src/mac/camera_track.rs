@@ -32,17 +32,8 @@ use super::video::VideoEncoder;
 use crate::core::{CaptureError, VideoSink};
 use crate::writer::{Media, VideoSpec};
 
-/// The camera track's size: AVCaptureSession's 1280×720 preset (camera.rs); other sizes are scaled to it.
-pub const WIDTH: u32 = 1280;
-pub const HEIGHT: u32 = 720;
-/// Its bit rate: the screen's per pixel, not below this.
-const MIN_BITRATE: u32 = 2_000_000;
-
-/// The camera track's bit rate for a screen of `width`×`height` encoded at `bitrate`: the same bits per pixel.
-pub fn bitrate(width: u32, height: u32, bitrate: u32) -> u32 {
-    let scaled = u64::from(bitrate) * u64::from(WIDTH * HEIGHT) / u64::from(width.max(1) * height.max(1)).max(1);
-    (scaled.min(u64::from(bitrate)) as u32).max(MIN_BITRATE)
-}
+/// The camera track's size and bit rate, shared with Windows (editable.rs).
+pub use crate::editable::{CAMERA_HEIGHT as HEIGHT, CAMERA_WIDTH as WIDTH, camera_bitrate as bitrate};
 
 /// Passes the encoder's samples on once primed, keeping its configuration.
 struct Output {
@@ -183,18 +174,4 @@ fn black_frame(width: usize, height: usize) -> Result<CFRetained<CVPixelBuffer>,
     }
     unsafe { CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0)) };
     Ok(buffer)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_camera_track_keeps_the_screen_s_bits_per_pixel_within_bounds() {
-        // 1080p at 12 Mbps: 720p is 4/9 of its pixels.
-        assert_eq!(bitrate(1920, 1080, 12_000_000), 5_333_333);
-        // A small screen: the floor, above its own rate; a large one: its bits per pixel.
-        assert_eq!(bitrate(640, 360, 1_000_000), MIN_BITRATE);
-        assert_eq!(bitrate(2880, 1800, 20_000_000), 3_555_555);
-    }
 }

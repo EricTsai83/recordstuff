@@ -131,6 +131,8 @@ pub struct HardwareTransform {
     codec: Option<ICodecAPI>,
     _manager: IMFDXGIDeviceManager,
     stopped: Arc<AtomicBool>,
+    /// The next input is the first after a drain: marked a discontinuity, as MFT_MESSAGE_COMMAND_DRAIN requires.
+    discontinuity: bool,
 }
 
 unsafe impl Send for HardwareTransform {}
@@ -213,7 +215,7 @@ impl HardwareTransform {
 
         // Owned before its events are listened to: from here every failure drops it, which stops the listening and
         // shuts the encoder down, so the callback and the generator holding each other are released (review of 078).
-        let opened = Self { activate: activate.clone(), transform, codec, _manager: manager, stopped: Arc::new(AtomicBool::new(false)) };
+        let opened = Self { activate: activate.clone(), transform, codec, _manager: manager, stopped: Arc::new(AtomicBool::new(false)), discontinuity: false };
         activated.0 = None;
         let generator: IMFMediaEventGenerator = opened.transform.cast().map_err(fail("its events"))?;
         let events: IMFAsyncCallback = Events { generator: Mta(generator.clone()), messages: Mutex::new(messages), stopped: opened.stopped.clone() }.into();
@@ -243,7 +245,12 @@ impl AsyncTransform for HardwareTransform {
             input.AddBuffer(&buffer).map_err(|e| e.to_string())?;
             input.SetSampleTime(time).map_err(|e| e.to_string())?;
             input.SetSampleDuration(duration).map_err(|e| e.to_string())?;
-            self.transform.ProcessInput(0, &input, 0).map_err(|e| e.to_string())
+            if self.discontinuity {
+                input.SetUINT32(&MFSampleExtension_Discontinuity, 1).map_err(|e| e.to_string())?;
+            }
+            self.transform.ProcessInput(0, &input, 0).map_err(|e| e.to_string())?;
+            self.discontinuity = false;
+            Ok(())
         }
     }
 
@@ -287,6 +294,16 @@ impl AsyncTransform for HardwareTransform {
 
     fn drain(&mut self) -> Result<(), String> {
         unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }.map_err(|e| e.to_string())
+    }
+
+    fn restart(&mut self) -> Result<(), String> {
+        // End of stream resets the transform's count of pending input requests; start of stream makes it ask again.
+        unsafe {
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0).map_err(|e| format!("end of stream: {e}"))?;
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(|e| format!("start of stream: {e}"))?;
+        }
+        self.discontinuity = true;
+        Ok(())
     }
 }
 

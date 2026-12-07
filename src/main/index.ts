@@ -662,7 +662,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     },
     // The volumes (D21): autorecord's are 0 dB, its sound as the inputs give it.
     audioVolume: () => autoRecord?.ok ? { ...DEFAULT_AUDIO_VOLUME } : settings.audioVolume,
-    // Plan 087: the engine records editable files on macOS only. The tray's Start editable recording (2026-10-25) makes
+    // Plan 087: the engine records editable files on macOS and Windows. The tray's Start editable recording (2026-10-25) makes
     // one recording editable while the setting stays off; the session keeps what it began as (plan 097, D6).
     editable: () => editable.next(),
     // Under the countdown's digit, so a wrong start can still be cancelled: what it records (issue #53, the maintainer's

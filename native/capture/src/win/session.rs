@@ -5,15 +5,20 @@
 //!
 //! RecordStuff's own windows are not left out here: Windows.Graphics.Capture cannot leave out another process's
 //! windows, so main marks its windows excluded from capture (`WDA_EXCLUDEFROMCAPTURE`) for the session.
+//!
+//! An editable recording (plan 087, on Windows since 2026-12-07) is made as on macOS: the screen without the camera,
+//! each sound input on a track of its own after their mix, the camera on a track of its own (camera_track.rs), and the
+//! description main reads (editable.rs). The live preview still shows the camera's bubble where it is.
 
 use std::fs::OpenOptions;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::aac::{AacEncoder, supported_bitrate};
 use super::audio::{Sound, SoundCapture};
 use super::camera::CameraCapture;
+use super::camera_track::{self, CameraTrack};
 use super::capture::{self, Area, DisplayCapture, Frame, Gpu};
 use super::compositor::{Compositor, Feed};
 use super::video::H264Encoder;
@@ -21,6 +26,7 @@ use super::{CaptureError, Mta, com, now_ns};
 use crate::camera_layout::{PREVIEW_ENCODER_FPS, PreviewView};
 use crate::core::preview::{PreviewControl, PreviewStep, next_due};
 use crate::core::{self, AudioRequest, CHANNELS, Core, Platform, SAMPLE_RATE, Shared, Source, SystemAudio, VideoEncode};
+use crate::editable::{Description, Sound as TrackSound};
 use crate::pacing::Pacer;
 
 pub use crate::core::{Events, Finished, Finishing, PrepareRequest, Prepared, Stopped};
@@ -152,6 +158,18 @@ fn sounds(audio: &AudioRequest, own_pids: &[i32]) -> Vec<Sound> {
     sounds
 }
 
+/// What each sound input's own track holds in an editable recording's description, in the core's order. Several
+/// chosen processes' sounds would be several system tracks, which the description cannot tell apart: refused (main
+/// asks for one process, a recorded window's, or the whole system's).
+fn track_sounds(sounds: &[Sound]) -> Result<Vec<TrackSound>, CaptureError> {
+    if sounds.iter().filter(|sound| !matches!(sound, Sound::Microphone(_))).count() > 1 {
+        return Err(CaptureError::new("capture_start_failed", "an editable recording records the system's sound or one app's, not several apps' apart"));
+    }
+    let kinds: Vec<TrackSound> =
+        sounds.iter().map(|sound| if matches!(sound, Sound::Microphone(_)) { TrackSound::Microphone } else { TrackSound::System }).collect();
+    Ok(if kinds.is_empty() { vec![TrackSound::Silent] } else { kinds })
+}
+
 /// The source's size in pixels, for choosing the output size before `prepare`.
 pub fn probe(_display_id: u32, display_point: Option<(i32, i32)>, source: &Source) -> Result<(u32, u32), CaptureError> {
     com();
@@ -175,15 +193,20 @@ pub struct Session {
     /// Asks every 200 ms during the countdown whether the window was minimized or closed, ending the start at once
     /// (D20; the maintainer's choice, 2026-12-01); it stops once the recording starts or the session ends.
     countdown_watch: Option<(Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)>,
+    /// The camera's own track of an editable recording (plan 087), made at `prepare`, and while recording.
+    camera_track: Option<CameraTrack>,
+    camera_recording: Option<camera_track::Running>,
+    /// Whether the user hides the camera (D13): the editable recording's camera track is black meanwhile.
+    camera_hidden: Arc<super::camera_track::Visibility>,
+    /// An editable recording's description, its camera's place taken again at `record`.
+    description: Option<Description>,
+    editable: bool,
+    frame_rate: u32,
     core: Core<Win>,
 }
 
 impl Session {
     pub fn prepare(request: PrepareRequest, events: Arc<dyn Events>) -> Result<(Session, Prepared), CaptureError> {
-        // Plan 087's editable recording is a macOS prototype: refused here rather than recorded as today's.
-        if request.editable {
-            return Err(CaptureError::new("capture_start_failed", "the editable recording (plan 087's prototype) is macOS only"));
-        }
         com();
         let began = Instant::now();
         let mut lap = began;
@@ -194,6 +217,7 @@ impl Session {
         };
         let (item, area) = capture_item(&request.source, request.display_point)?;
         let sound_inputs = sounds(&request.audio, &request.own_pids);
+        let track_sounds = if request.editable { Some(track_sounds(&sound_inputs)?) } else { None };
         // NV12 needs even dimensions.
         let (width, height) = (request.width & !1, request.height & !1);
         let gpu = Gpu::new()?;
@@ -204,6 +228,7 @@ impl Session {
             .open(&request.path)
             .map_err(|e| CaptureError::new("capture_start_failed", format!("recording file could not be opened: {e}")))?;
         let core = Core::<Win>::new(events, request.frame_rate, supported_bitrate(request.audio_bitrate), sound_inputs.len(), file);
+        core.separate_sound(request.editable);
         let frame_log = core.log_frames(&request.path);
         if let Some(input) = sound_inputs.iter().position(|sound| matches!(sound, Sound::Microphone(_))) {
             core.watch_microphone(input);
@@ -221,12 +246,32 @@ impl Session {
             compositor = Some(Arc::new(made));
             core.watch_camera(opened.clone());
             camera = Some(opened);
+            // Every slot: a plain recording's while the camera is shown, to compose the camera into each; an editable
+            // one's throughout (its screen alone, the camera on its own track, black while hidden) because the rendered export makes one picture per
+            // screen sample: at a still screen's pace of one a second, the camera would move once a second over a
+            // still slide in the export.
             core.encode_every_slot(true);
             mark("camera start");
         }
+        let camera_track = match camera.as_ref().filter(|_| request.editable) {
+            Some(_) => {
+                let bitrate = camera_track::bitrate(request.width, request.height, request.video_bitrate);
+                let track = CameraTrack::new(gpu.clone(), &core.shared(), request.frame_rate, bitrate)?;
+                core.camera_track(track.spec.clone());
+                mark("camera track");
+                Some(track)
+            }
+            None => None,
+        };
+        // What each input's own sound track holds, in the file's order (core's `routes`), whether their mix comes first
+        // (plan 098), and the camera's first place, written at `record`.
+        let description = track_sounds.map(|sounds| {
+            let camera = camera_track.as_ref().and(camera_request.as_ref()).map(|wanted| wanted.layout);
+            Description { sounds, mix: core.mixed_sound(), camera }
+        });
         let (frame_rate, video_bitrate, audio_bitrate) = (request.frame_rate, request.video_bitrate, request.audio_bitrate);
         let encoder_gpu = gpu.clone();
-        let encoder_compositor = compositor.clone();
+        let encoder_compositor = compositor.clone().filter(|_| !request.editable);
         // Which H.264 encoder records and why (plan 078 step 4), for the log.
         let encoder_note = Arc::new(std::sync::Mutex::new(None::<String>));
         let note = encoder_note.clone();
@@ -272,7 +317,22 @@ impl Session {
             });
             (stop, thread)
         });
-        let mut session = Session { display, sounds: Vec::new(), camera, compositor: compositor.clone(), preview: None, window, countdown_watch, core };
+        let mut session = Session {
+            display,
+            sounds: Vec::new(),
+            camera,
+            compositor: compositor.clone(),
+            preview: None,
+            window,
+            countdown_watch,
+            camera_track,
+            camera_recording: None,
+            camera_hidden: Arc::default(),
+            description,
+            editable: request.editable,
+            frame_rate: request.frame_rate,
+            core,
+        };
         for (input, sound) in sound_inputs.iter().enumerate() {
             match SoundCapture::start(sound, input, session.core.shared()) {
                 Ok(capture) => session.sounds.push(capture),
@@ -337,6 +397,14 @@ impl Session {
         warnings.extend(session.sounds.iter().filter_map(|sound| sound.note.clone()));
         warnings.extend(camera_note);
         warnings.extend(encoder_note.lock().unwrap().take());
+        if request.editable {
+            warnings.push(format!(
+                "editable recording: {} sound track(s){}",
+                session.core.sound_tracks(),
+                if session.camera_track.is_some() { ", the camera on its own track" } else { "" }
+            ));
+        }
+        warnings.extend(session.camera_track.as_ref().map(|track| track.description.clone()));
         warnings.extend(frame_log.map(|path| format!("per-frame log: {}", path.display())));
         let prepared = Prepared {
             width,
@@ -354,12 +422,19 @@ impl Session {
     }
 
     /// The camera's bubble and whether it is shown, from the next frame on (plan 075, D7 and D13); while it is hidden
-    /// the screen alone is encoded, at today's pace for a still screen. Answers false without a camera.
+    /// the screen alone is encoded, at a still screen's pace in a plain recording, at every slot in an editable one.
+    /// Answers false without a camera.
     pub fn set_camera(&self, layout: crate::camera_layout::Layout, hidden: bool) -> bool {
         let Some(compositor) = self.compositor.as_ref() else { return false };
         compositor.set_layout(layout);
         compositor.set_hidden(hidden);
-        self.core.encode_every_slot(!hidden);
+        // An editable recording's screen never holds the camera: its own track goes black while it is hidden, and the
+        // screen stays at every slot, so the export (one picture per screen sample) shows the camera's black at once.
+        // Otherwise the screen goes at every slot only while the camera is shown (see `prepare`).
+        if self.editable {
+            self.camera_hidden.set(hidden);
+        }
+        self.core.encode_every_slot(self.editable || !hidden);
         eprintln!("camera: layout {:?}, {}", compositor.layout(), if hidden { "hidden" } else { "shown" });
         true
     }
@@ -431,7 +506,17 @@ impl Session {
                 return Err(CaptureError::new(crate::core::WINDOW_UNAVAILABLE, "the window was minimized, hidden or closed before the recording began"));
             }
         }
-        self.core.record()
+        // The camera's place and mirroring as the recording starts: a prepared session the live preview hands on keeps
+        // the moves and choices made since `prepare`.
+        if let Some(description) = &self.description {
+            let camera = description.camera.and(self.compositor.as_ref().map(|compositor| compositor.layout()));
+            self.core.metadata(Description { camera, ..description.clone() }.to_bytes());
+        }
+        self.core.record()?;
+        if let (Some(track), Some(camera)) = (self.camera_track.as_ref(), self.camera.as_ref()) {
+            self.camera_recording = Some(track.start(self.core.shared(), camera.feed.clone(), self.frame_rate, self.camera_hidden.clone())?);
+        }
+        Ok(())
     }
 
     /// Stops capture and the encoders; the file is finished in the background (`Finishing::wait`).
@@ -439,12 +524,25 @@ impl Session {
         com();
         let stop_ns = now_ns();
         let drained = self.core.drain(stop_ns);
-        self.halt();
+        // The camera track's encoder drains while the screen's does, each under its own watchdog, so a stop waits for
+        // the slower one only, not both in turn; both reach the writer before the file is finished.
+        let camera = self.halt_draining_camera();
+        self.core.flush_video();
+        if let Some(camera) = camera {
+            let _ = camera.join();
+        }
         self.core.end(stop_ns, drained)
     }
 
     /// Ends capture and frame refreshes; frames and sound arriving afterwards are ignored.
     fn halt(&mut self) {
+        if let Some(camera) = self.halt_draining_camera() {
+            let _ = camera.join();
+        }
+    }
+
+    /// `halt`, leaving the camera track's encoder draining on a thread of its own (joined by the caller).
+    fn halt_draining_camera(&mut self) -> Option<std::thread::JoinHandle<()>> {
         self.core.halt();
         self.display.stop();
         for sound in &mut self.sounds {
@@ -453,6 +551,25 @@ impl Session {
         if let Some(preview) = self.preview.take() {
             preview.stop();
         }
+        // Before the core ends the file: every camera sample reaches the writer first.
+        let camera = self.camera_recording.take().and_then(|recording| {
+            let recording = Arc::new(Mutex::new(Some(recording)));
+            let stopping = recording.clone();
+            let spawned = std::thread::Builder::new().name("recordstuff-camera-track-stop".into()).spawn(move || {
+                if let Some(recording) = stopping.lock().unwrap().take() {
+                    recording.stop();
+                }
+            });
+            // Without a thread of its own, the track stops here, before the screen's encoder drains.
+            if let Err(e) = &spawned {
+                eprintln!("camera track: no thread to stop it on ({e}); stopping it first");
+                if let Some(recording) = recording.lock().unwrap().take() {
+                    recording.stop();
+                }
+            }
+            spawned.ok()
+        });
+        self.camera_track = None;
         if let Some(camera) = self.camera.take() {
             // The capture host's stderr reaches main's log; the core closes the camera in `halted`, below.
             eprintln!("camera: at the stop {}", camera.state());
@@ -462,6 +579,7 @@ impl Session {
         if let Some(ages) = self.compositor.as_ref().and_then(|compositor| compositor.camera_ages()) {
             eprintln!("camera: {ages}");
         }
+        camera
     }
 
     /// Releases a prepared session that never recorded: the file stays empty and main removes it.
@@ -574,6 +692,17 @@ mod tests {
         let error = CameraCapture::start(gpu, None, Arc::new(Chunks::default()), || false).err().expect("refused");
         assert_eq!(error.code, "camera_unavailable");
         assert!(error.detail.contains("no camera is connected"), "{}", error.detail);
+    }
+
+    #[test]
+    fn an_editable_recording_s_tracks_say_what_each_input_holds() {
+        let microphone = Sound::Microphone(None);
+        assert_eq!(track_sounds(&[Sound::AllExcept(1), microphone.clone()]).unwrap(), [TrackSound::System, TrackSound::Microphone]);
+        assert_eq!(track_sounds(&[Sound::Only(7)]).unwrap(), [TrackSound::System]);
+        assert_eq!(track_sounds(&[microphone]).unwrap(), [TrackSound::Microphone]);
+        assert_eq!(track_sounds(&[]).unwrap(), [TrackSound::Silent]);
+        let error = track_sounds(&[Sound::Only(7), Sound::Only(8)]).expect_err("several apps apart");
+        assert_eq!(error.code, "capture_start_failed");
     }
 
     #[test]

@@ -179,16 +179,20 @@ struct Parsed {
     render: Option<RenderOptions>,
 }
 
-/// The platform's renderer for an editable recording's export (plan 087): macOS only.
+/// The platform's renderer for an editable recording's export (plan 087): macOS's, and Windows's since 2026-12-07.
 fn renderer(control: Arc<Control>) -> std::result::Result<Box<dyn Renderer>, ExportError> {
     #[cfg(target_os = "macos")]
     {
         Ok(Box::new(crate::mac::render::MacRenderer::new(control)))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Ok(Box::new(crate::win::render::WinRenderer::new(control)))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = control;
-        Err(ExportError { code: "unsupported", detail: "an editable recording is exported on macOS only".into() })
+        Err(ExportError { code: "unsupported", detail: "an editable recording is exported on macOS and Windows only".into() })
     }
 }
 
@@ -385,7 +389,8 @@ impl Task for RunTask {
         };
         if let Some(options) = request.render.as_ref() {
             let mut renderer = renderer(self.cancel.clone()).map_err(reject)?;
-            let done = render::export(&request.source, &output, &request.removed, options, renderer.as_mut(), &mut report, &self.cancel).map_err(reject)?;
+            let done = render::export_with_fallback(&request.source, &output, &request.removed, options, renderer.as_mut(), &mut report, &self.cancel)
+                .map_err(reject)?;
             return Ok(ExportResult {
                 plan: plan_view(done.source, &done.plan, false, done.description),
                 bytes: done.bytes as f64,
@@ -534,7 +539,21 @@ fn set_background(background: bool) -> bool {
     unsafe { setpriority(PRIO_DARWIN_PROCESS, 0, if background { PRIO_DARWIN_BG } else { 0 }) == 0 }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows's background processing mode, its counterpart of Darwin's background policy: the process's CPU, disk and
+/// memory priorities are lowered while a version is prepared ahead, and restored after.
+#[cfg(windows)]
+fn set_background(background: bool) -> bool {
+    use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_MODE_BACKGROUND_BEGIN, PROCESS_MODE_BACKGROUND_END, SetPriorityClass};
+    let mode = if background { PROCESS_MODE_BACKGROUND_BEGIN } else { PROCESS_MODE_BACKGROUND_END };
+    // SAFETY: the current process's pseudo-handle, which needs no closing, and a constant mode.
+    let set = unsafe { SetPriorityClass(GetCurrentProcess(), mode) }.is_ok();
+    if !set {
+        eprintln!("export: Windows did not {} its background mode", if background { "enter" } else { "leave" });
+    }
+    set
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn set_background(_background: bool) -> bool {
     false
 }

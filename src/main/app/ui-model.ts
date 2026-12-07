@@ -65,7 +65,7 @@ export type AppAction =
   | "openOptionalFeatures"
   | "relaunch"
   | "start"
-  /** Start recording with this one recording editable (2026-10-25), while the setting stays off; macOS only. */
+  /** Start recording with this one recording editable (2026-10-25), while the setting stays off; macOS and Windows. */
   | "startEditable"
   /** Record a window… (plan 103, D2): picking by click, then recording the window picked. */
   | "pickWindow"
@@ -128,7 +128,7 @@ export type AppAction =
   | { setHideMenuBar: boolean }
   | { setHideDock: boolean }
   | { setHideDesktop: boolean }
-  /** Plan 087: editable recordings, macOS only. */
+  /** Plan 087: editable recordings, macOS and Windows. */
   | { setEditableRecording: boolean }
   /** Open the Recording Studio as a recording starts (2026-10-28). */
   | { setStudioOnStart: boolean }

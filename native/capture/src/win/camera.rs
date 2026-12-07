@@ -1,6 +1,7 @@
 //! The camera on Windows (plan 075, D12, D16): Media Foundation's source reader in the engine, NV12 near 1280×720 at
 //! up to 30 frames a second (the reader decodes a camera's MJPEG and scales, `ENABLE_ADVANCED_VIDEO_PROCESSING`), read
-//! on a thread of its own, uploaded to the GPU and stamped on the host clock as each frame arrives. Each frame goes to
+//! on a thread of its own, uploaded to the GPU and stamped on the host clock with the device's capture time where the
+//! camera gives one, otherwise as each frame arrives (`captured_at`). Each frame goes to
 //! the core's `CameraFeed`, which keeps the newest only and tells the camera's loss and return; the compositor takes
 //! the newest frame when it encodes one.
 //!
@@ -275,10 +276,11 @@ impl Inner {
             }
             let Some(sample) = sample else { continue };
             let arrived = now_ns();
+            let captured = captured_at(&sample, arrived);
             let frame = nv12(&sample, image, stride, &mut bytes).and_then(|()| CameraFrame::from_nv12(&self.gpu.0, image, &bytes));
             match frame {
                 Ok(frame) => {
-                    self.feed.deliver(Arc::new(Mta(frame)), arrived, arrived, &*self.events);
+                    self.feed.deliver(Arc::new(Mta(frame)), captured, arrived, &*self.events);
                     self.heard_ns.store(arrived, Ordering::Release);
                     delivered = true;
                 }
@@ -419,4 +421,15 @@ impl Drop for CameraCapture {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// When the camera captured `sample`, on `now_ns`'s clock: the device's own timestamp (`MFSampleExtension_DeviceTimestamp`,
+/// QPC in 100 ns units, set by the frame server on Windows 10 and later) when it has one no later than `arrived` and no
+/// more than a second before it, else `arrived`. An editable recording's camera track keeps a frame captured while the
+/// camera was hidden out by it (camera_track.rs); without a device timestamp, a frame captured just before a Show and
+/// read just after it can still enter, at most the camera's own latency late.
+fn captured_at(sample: &IMFSample, arrived: u64) -> u64 {
+    let Ok(device) = (unsafe { sample.GetUINT64(&MFSampleExtension_DeviceTimestamp) }) else { return arrived };
+    let captured = device.saturating_mul(100);
+    if captured <= arrived && arrived - captured <= crate::timing::NANOS_PER_SECOND { captured } else { arrived }
 }

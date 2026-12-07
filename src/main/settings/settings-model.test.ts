@@ -571,12 +571,19 @@ describe("the Recording Studio's choices (plan 097)", () => {
     expect(group(idle, { ...mac, language: "zh-TW" }, "studioType")?.choices.map((c) => c.label)).toEqual(["一般錄影", "可編輯錄影"]);
   });
 
-  it("shows Editable recording unavailable with why where the engine records none (Windows), never hidden (D6)", () => {
-    const windows = { ...context, platform: "win32" as const, editableRecording: true };
-    expect(group(idle, windows, "studioType")).toMatchObject({ enabled: true, choices: [{ id: "plain", checked: true }, { id: "editable", enabled: false, checked: false,
-      description: "Editable recordings are available on macOS only." }] });
-    expect(settingsAction(idle, windows, "studioType", "editable")).toBeUndefined();
-    expect(group(idle, windows, "editableRecording")?.note, "the same words as Recording settings").toBe("Editable recordings are available on macOS only.");
+  it("offers Editable recording on Windows as on macOS (2026-12-07)", () => {
+    const windows = { ...context, platform: "win32" as const };
+    expect(group(idle, windows, "studioType")).toMatchObject({ enabled: true, choices: [{ id: "plain", checked: true }, { id: "editable", enabled: true, checked: false }] });
+    expect(settingsAction(idle, windows, "studioType", "editable")).toEqual({ setEditableRecording: true });
+    expect(checked(idle, { ...windows, editableRecording: true }, "studioType")).toBe("editable");
+  });
+
+  it("shows Editable recording unavailable with why where the engine records none, never hidden (D6)", () => {
+    const other = { ...context, platform: "linux" as const, editableRecording: true };
+    expect(group(idle, other, "studioType")).toMatchObject({ enabled: true, choices: [{ id: "plain", checked: true }, { id: "editable", enabled: false, checked: false,
+      description: "Editable recordings are available on macOS and Windows." }] });
+    expect(settingsAction(idle, other, "studioType", "editable")).toBeUndefined();
+    expect(group(idle, other, "editableRecording")?.note, "the same words as Recording settings").toBe("Editable recordings are available on macOS and Windows.");
   });
 
   it("offers the window picker as a grid of the windows on screen with their thumbnails, the remembered one checked (plan 103, D4)", () => {
@@ -1265,7 +1272,7 @@ describe("Bring the recorded window to the front (2026-12-02)", () => {
 });
 
 describe("editable recordings (plan 087)", () => {
-  it("is a switch with the source and output, off until turned on, unavailable while recording and on Windows", () => {
+  it("is a switch with the source and output, off until turned on, unavailable while recording and beyond macOS and Windows", () => {
     expect(group(idle, context, "editableRecording")).toMatchObject({ label: "Editable recordings", control: "switch", tab: "recording", section: "source", enabled: true });
     expect(group(idle, context, "editableRecording")?.info).toContain("Edit… can place the camera and set the volumes");
     expect(checked(idle, context, "editableRecording")).toBe("off");
@@ -1274,9 +1281,12 @@ describe("editable recordings (plan 087)", () => {
     expect(settingsAction(idle, { ...context, editableRecording: true }, "editableRecording", "off")).toEqual({ setEditableRecording: false });
     expect(group({ type: "recording", startedAt: new Date().toISOString() }, context, "editableRecording")?.enabled).toBe(false);
     expect(group(idle, { ...context, language: "zh-TW" }, "editableRecording")?.label).toBe("可編輯錄影");
-    const windows = { ...context, platform: "win32" as const, editableRecording: true };
-    expect(group(idle, windows, "editableRecording")).toMatchObject({ enabled: false, note: "Editable recordings are available on macOS only." });
-    expect(settingsAction(idle, windows, "editableRecording", "on")).toBeUndefined();
+    const windows = { ...context, platform: "win32" as const };
+    expect(group(idle, windows, "editableRecording")).toMatchObject({ enabled: true });
+    expect(settingsAction(idle, windows, "editableRecording", "on")).toEqual({ setEditableRecording: true });
+    const other = { ...context, platform: "linux" as const, editableRecording: true };
+    expect(group(idle, other, "editableRecording")).toMatchObject({ enabled: false, note: "Editable recordings are available on macOS and Windows." });
+    expect(settingsAction(idle, other, "editableRecording", "on")).toBeUndefined();
   });
 });
 

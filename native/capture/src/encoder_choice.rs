@@ -70,29 +70,47 @@ impl Record {
         Self { entries, path: Some(path.to_path_buf()) }
     }
 
-    /// Writes the record through a temporary name; a failure is ignored, as above.
-    fn save(&self) {
+    /// Sets `key` and writes the record through a temporary name of this process's; a failure is ignored, as above.
+    /// What the file holds now is read first and kept, so encoders that keep records at once (an editable recording's
+    /// screen and camera track, an export's process beside a recording's) never write over each other's results: the
+    /// read and the write are one step under a lock of this process's threads and a file lock beside the record, which
+    /// other processes take too (without it, as when the folder cannot be written, the write goes ahead as before).
+    fn set(&mut self, key: String, value: String) {
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _writing = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _locked = self.path.as_ref().and_then(|path| {
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+            lock.lock().ok().map(|()| lock)
+        });
+        if let Some(path) = &self.path {
+            let now = Self::load(path);
+            for (known, value) in now.entries {
+                self.entries.entry(known).or_insert(value);
+            }
+        }
+        self.entries.insert(key, value);
         let Some(path) = &self.path else { return };
         let text: String = self.entries.iter().map(|(key, value)| format!("{key} = {value}\n")).collect();
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        let temporary = path.with_extension("tmp");
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
         if std::fs::write(&temporary, text).is_ok() {
             let _ = std::fs::rename(&temporary, path);
         }
     }
 
     pub fn passed(&mut self, adapter: &Adapter, (width, height): (u32, u32)) {
-        self.entries.insert(format!("{} {width}x{height}", adapter.key()), "passed".into());
-        self.save();
+        self.set(format!("{} {width}x{height}", adapter.key()), "passed".into());
     }
 
     /// The encoder failed on this adapter and driver; `why` is kept for the log.
     pub fn failed(&mut self, adapter: &Adapter, why: &str) {
         let why: String = why.chars().filter(|c| !c.is_control()).take(200).collect();
-        self.entries.insert(adapter.key(), format!("failed: {why}"));
-        self.save();
+        self.set(adapter.key(), format!("failed: {why}"));
     }
 
     fn failure(&self, adapter: &Adapter) -> Option<&str> {
@@ -159,6 +177,23 @@ mod tests {
         record.failed(&nvidia, "the encoder did not give a frame back within 5 s\n");
         let record = Record::load(&path);
         assert!(matches!(choose(&nvidia, (1920, 1080), false, &record), Choice::Software(why) if why.contains("within 5 s")));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn two_encoders_keeping_records_at_once_keep_both_results() {
+        // An editable recording's screen and camera track each load the record, then write at different times.
+        let folder = std::env::temp_dir().join(format!("recordstuff-encoders-both-{}", std::process::id()));
+        let path = folder.join(FILE);
+        let _ = std::fs::remove_dir_all(&folder);
+        let nvidia = adapter(0x10de);
+        let mut screen = Record::load(&path);
+        let mut camera = Record::load(&path);
+        camera.failed(&nvidia, "the camera track's encoder stopped");
+        screen.passed(&nvidia, (1920, 1080));
+        let record = Record::load(&path);
+        assert!(matches!(choose(&nvidia, (1920, 1080), false, &record), Choice::Software(why) if why.contains("camera track")));
+        assert!(record.has_passed(&nvidia, (1920, 1080)));
         let _ = std::fs::remove_dir_all(&folder);
     }
 

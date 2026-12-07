@@ -15,6 +15,14 @@
 import { CAMERA_MAX_SIZE, CAMERA_MIN_SIZE, isCameraPosition } from "./camera-layout";
 import { DEFAULT_AUDIO_VOLUME, isGainDb, isVolume, volumeDb, type AudioVolume } from "./audio-volume";
 
+/**
+ * Where the engine records editable files: macOS since plan 087, Windows since 2026-12-07 (the maintainer's request).
+ * Elsewhere the Editable recordings switch is shown unavailable.
+ */
+export function editableRecordingsAvailable(platform: string): boolean {
+  return platform === "darwin" || platform === "win32";
+}
+
 /** What a sound track holds. */
 export type EditableSound = "system" | "microphone" | "silent";
 const SOUNDS: readonly EditableSound[] = ["system", "microphone", "silent"];

@@ -329,6 +329,19 @@ describe("an export", () => {
     expect(beside()).toEqual([]);
   });
 
+  it("shows progress going back to the start when the engine runs a failed render again in software", async () => {
+    const worker = runner();
+    const plain = worker.export.getMockImplementation()!;
+    worker.export.mockImplementation(async (request, progress) => plain(request, (f) => { progress(f); progress(0); progress(0.2); }));
+    const ctx = setup({}, worker);
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await settled(ctx.editing);
+    const shown = ctx.views.map((v) => v?.export).filter((e) => e?.phase === "exporting").map((e) => e?.progress);
+    expect(shown).toEqual(expect.arrayContaining([0.5, 0, 0.2]));
+    expect(shown.indexOf(0.2)).toBeGreaterThan(shown.lastIndexOf(0.5));
+  });
+
   it("is cancelled by the edit view's Cancel saving", async () => {
     let release!: () => void;
     const ctx = setup({}, runner(() => new Promise<void>((resolve) => { release = resolve; })));

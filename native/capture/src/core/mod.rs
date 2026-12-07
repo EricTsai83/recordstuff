@@ -1506,6 +1506,17 @@ impl<P: Platform> Core<P> {
         self.shared.phase.store(STOPPING, Ordering::Release);
     }
 
+    /// After the platform's halt: flushes the screen's encoder, so its samples reach the writer before this returns;
+    /// `end` does it when it was not done before. A platform that drains another encoder at the stop (Windows' camera
+    /// track) does both at once, so their watchdogs do not add up.
+    pub fn flush_video(&self) {
+        let mut video = self.shared.video.lock().unwrap();
+        if let Some(encoder) = video.encoder.take() {
+            encoder.flush();
+        }
+        video.last = None;
+    }
+
     pub fn halted(&mut self) {
         if let Some(thread) = self.refresher.take() {
             let _ = thread.join();
@@ -1521,14 +1532,7 @@ impl<P: Platform> Core<P> {
     /// After `drain` and the platform's halt: flushes the encoders and asks the writer to finish the file, which goes
     /// on in the background (`Finishing`). Capture has ended when this returns.
     pub fn end(&mut self, stop_ns: u64, (drain_ms, drain_padded_frames): (f64, u64)) -> (Stopped, Finishing) {
-        {
-            // Encoded samples reach the writer before the flush returns, and before the file is finished below.
-            let mut video = self.shared.video.lock().unwrap();
-            if let Some(encoder) = video.encoder.take() {
-                encoder.flush();
-            }
-            video.last = None;
-        }
+        self.flush_video();
         let mut packets = Vec::new();
         let mut audio_frames = Vec::new();
         let (late_audio_frames, audio_corrections, limited_audio_samples);

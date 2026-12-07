@@ -5,6 +5,7 @@
 import { displayLabel, displayFailureText, windowName, type DisplayInfo, type RecordingSource } from "../../../shared/display";
 import { primaryDisplayChoosable, uniqueDisplay } from "../../display/display-source";
 import { translate as t, type Language, type PlainMessageKey } from "../../../shared/i18n";
+import { editableRecordingsAvailable } from "../../../shared/editable";
 import { FRAME_RATES, RESOLUTION_CAPS, VIDEO_QUALITIES, effectiveQuality, estimatedBytesPerMinute, formatBytes, isFrameRateAvailable, type ResolutionCap, type VideoQuality } from "../../../shared/quality";
 import { COUNTDOWN_CHOICES } from "../../../shared/countdown";
 import { SHOW_SYSTEM_UI } from "../../../shared/system-ui";
@@ -270,13 +271,13 @@ export function systemUiGroups(ctx: AppContext, enabled: boolean): Group[] {
 
 /**
  * Plan 087: editable recordings keep the screen, each sound and the camera on tracks of their own, so Edit… chooses
- * the camera's place and the volumes after recording. Off by default; macOS only, shown unavailable elsewhere.
+ * the camera's place and the volumes after recording. Off by default; macOS and Windows, shown unavailable elsewhere.
  */
 export function editableRecordingGroup(ctx: AppContext, enabled: boolean): Group {
   const language = ctx.language;
-  if (ctx.platform !== "darwin") {
+  if (!editableRecordingsAvailable(ctx.platform)) {
     return { ...group("editableRecording", t("Editable recordings", language), false, switchChoices(language, false, (value) => ({ setEditableRecording: value }))),
-      note: t("Editable recordings are available on macOS only.", language) };
+      note: t("Editable recordings are available on macOS and Windows.", language) };
   }
   return { ...group("editableRecording", t("Editable recordings", language), enabled,
     switchChoices(language, ctx.editableRecording ?? false, (value) => ({ setEditableRecording: value }))),

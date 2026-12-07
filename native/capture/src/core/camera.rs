@@ -187,8 +187,8 @@ impl<F: Clone> CameraFeed<F> {
 
 /// How far the camera's picture is from the frames it is composed into (plan 075, step 8): each composed frame's host
 /// time less the capture time of the camera frame in it. Positive when the camera's picture is older than its frame,
-/// negative when it was captured after the screen's. On Windows the camera's frames are stamped when they arrive, so
-/// the time the camera and Media Foundation hold a picture is not counted there.
+/// negative when it was captured after the screen's. On Windows a camera frame without a device timestamp is stamped
+/// when it arrives, so the time the camera and Media Foundation hold that picture is not counted there.
 #[derive(Default)]
 pub struct CameraAges(Mutex<Ages>);
 

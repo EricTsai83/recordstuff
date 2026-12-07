@@ -62,7 +62,7 @@ fn nv12_output(decoder: &IMFTransform) -> Result<(), String> {
 
 /// A decoded picture as tightly packed NV12 of `width` × `height`: the decoder's buffer has its rows at the width it
 /// decodes to and its height rounded up to whole macroblocks.
-fn packed(decoder: &IMFTransform, data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
+pub(super) fn packed(decoder: &IMFTransform, data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
     if data.len() == width * height * 3 / 2 {
         return Ok(data.to_vec());
     }
@@ -195,7 +195,7 @@ impl Codecs for WinCodecs {
 }
 
 /// Decodes consecutive AAC packets to interleaved float frames, `AAC_FRAMES` a packet.
-fn decode_aac(format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String> {
+pub(super) fn decode_aac(format: &AudioFormat, packets: &[Vec<u8>]) -> Result<Vec<f32>, String> {
     com();
     media_foundation().map_err(|e| e.detail)?;
     let channels = usize::from(format.channels);

@@ -37,6 +37,8 @@ const mac: AppContext = {
 };
 const win: AppContext = {
   platform: "win32",
+  // As mac's: the two menus compare alike; Start editable recording is tested on its own.
+  editableRecording: true,
   language: "zh-TW",
   outputDir: "C:\\Users\\eric\\Videos\\RecordStuff",
   homeDir: "C:\\Users\\eric",
@@ -112,11 +114,13 @@ describe("trayModel per state (docs/system-design/desktop.md)", () => {
     expect(enabledActions(m.menu)).toEqual(["start", "pickWindow", { setSystemAudio: false }, { setMicrophone: true }, "openSettings", "openStudio", "showLastRecording", "quit"]);
   });
 
-  it("idle with editable recordings off offers one editable recording under Start, on macOS only", () => {
+  it("idle with editable recordings off offers one editable recording under Start, on macOS and Windows", () => {
     const m = trayModel({ type: "idle" }, { ...mac, editableRecording: false });
     expect(below(m.menu, "開始錄影")).toMatchObject({ label: "開始可編輯錄影", action: "startEditable" });
     expect(enabledActions(m.menu)).toContain("startEditable");
-    expect(enabledActions(trayModel({ type: "idle" }, { ...win, editableRecording: false }).menu)).not.toContain("startEditable");
+    expect(enabledActions(trayModel({ type: "idle" }, { ...win, editableRecording: false }).menu)).toContain("startEditable");
+    expect(enabledActions(trayModel({ type: "idle" }, { ...win, editableRecording: true }).menu)).not.toContain("startEditable");
+    expect(enabledActions(trayModel({ type: "idle" }, { ...mac, platform: "linux", editableRecording: false }).menu)).not.toContain("startEditable");
     expect(enabledActions(trayModel({ type: "recording", startedAt: "2026-09-14T00:00:00Z" }, { ...mac, editableRecording: false }).menu)).not.toContain("startEditable");
   });
 
