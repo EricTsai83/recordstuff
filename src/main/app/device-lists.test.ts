@@ -69,9 +69,13 @@ describe("DeviceLists", () => {
 
   it("forgets the last cameras when a listing fails, so an empty list always means none connected (2026-12-07)", async () => {
     const listCameras = vi.fn<DeviceListsDeps["listCameras"]>(async () => []);
-    const { lists } = setup({ listCameras });
+    const log = vi.fn<(message: string) => void>();
+    const { lists } = setup({ listCameras, log });
     await lists.refreshCameras();
     expect(lists.cameras).toEqual([]);
+    // Said once as it changes, for a log a tester sends.
+    await lists.refreshCameras();
+    expect(log.mock.calls.filter(([line]) => line === "camera: none connected")).toHaveLength(1);
     // Ended by a session starting (no longer allowed): the last list stands.
     let allowed = true;
     const ended = setup({ listCameras, allowed: () => allowed });
