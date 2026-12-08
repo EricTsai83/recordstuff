@@ -305,9 +305,12 @@ export class SettingsWindow {
       if (this.quitStarted() || this.hiddenByUser || !window.isVisible()) return false;
       // The size it was just given is saved now: the full screen's own resizes drop a save still waiting (review, 2026-12-08).
       this.flushSize();
+      // Escape is quiet a second after a full screen ends; a new one answers it at once, from its curtain's first frame,
+      // and a refused one leaves the quiet as it was (review, 2026-12-08).
+      const quiet = this.escapeQuietUntil;
+      if (!fullScreen.isActive(window)) this.escapeQuietUntil = 0;
       const entered = await fullScreen.enter(window);
-      // Escape is quiet a second after a full screen ends; a new one answers it at once (review, 2026-12-08).
-      if (entered) this.escapeQuietUntil = 0;
+      if (!entered && this.escapeQuietUntil === 0) this.escapeQuietUntil = quiet;
       return entered;
     });
     ipcMain.handle(SETTINGS_CHANNELS.choose, (event, group: unknown, choice: unknown) => {

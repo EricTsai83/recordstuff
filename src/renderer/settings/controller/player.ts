@@ -95,7 +95,10 @@ function setPlayerFullScreen(next: PlayerFullScreen): void {
   draw();
 }
 type Size = { width: number; height: number };
-const viewport = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
+/** In device pixels, so a zoom changed meanwhile (⌘+, ⌘-) leaves the window's own size recognisable (review, 2026-12-08). */
+const viewport = (): Size => ({ width: Math.round(window.innerWidth * devicePixelRatio), height: Math.round(window.innerHeight * devicePixelRatio) });
+/** Equal but for a device pixel or two of CSS-pixel rounding. */
+const sameSize = (a: Size, b: Size): boolean => Math.abs(a.width - b.width) <= 2 && Math.abs(a.height - b.height) <= 2;
 /**
  * Once the viewport has its new size and the page has drawn at it: main then uncovers the display. `from` is the size
  * to leave behind; `to`, when known, the size to reach (back to the window it was), so a passing resize (macOS's own
@@ -105,7 +108,7 @@ const viewport = (): Size => ({ width: window.innerWidth, height: window.innerHe
 async function drawnAtNewSize(from: Size, to?: Size): Promise<void> {
   const arrived = (): boolean => {
     const now = viewport();
-    return to ? now.width === to.width && now.height === to.height : now.width !== from.width || now.height !== from.height;
+    return to ? sameSize(now, to) : !sameSize(now, from);
   };
   const deadline = performance.now() + 300;
   for (;;) {

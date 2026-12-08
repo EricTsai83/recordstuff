@@ -590,6 +590,32 @@ describe("settings window lifecycle", () => {
     if (process.platform === "darwin") expect(viewer.setSimpleFullScreen).toHaveBeenCalledWith(false);
     expect(viewer.setFullScreen).not.toHaveBeenCalled();
   });
+  it("lets Escape through from the first frame of a new full screen, and keeps the quiet when one is refused (review, 2026-12-08)", async () => {
+    let finish!: (entered: boolean) => void;
+    let active = false;
+    const windowFullScreen = { enter: vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; })), leave: vi.fn(async () => true), drawn: vi.fn(),
+      end: vi.fn(() => false), left: vi.fn(() => false), isActive: vi.fn(() => active), dispose: vi.fn() };
+    const s = setup({ windowFullScreen });
+    s.panel.show();
+    const window = s.window();
+    const input = (window.webContents.on.mock.calls as Array<[string, (event: { preventDefault: () => void }, input: { type: string; key: string; isAutoRepeat: boolean }) => void]>)
+      .find(([name]) => name === "before-input-event")![1];
+    const escapeDropped = (): boolean => { const event = { preventDefault: vi.fn() }; input(event, { type: "keyDown", key: "Escape", isAutoRepeat: false }); return event.preventDefault.mock.calls.length > 0; };
+    const step = (value: string) => mock.handlers.get("settings:full-screen")!(s.event(), value);
+    await step("leave");
+    expect(escapeDropped()).toBe(true);
+    const entering = step("enter");
+    // Accepted, the curtain still fading in: Escape already reaches the page.
+    expect(escapeDropped()).toBe(false);
+    finish(true);
+    expect(await entering).toBe(true);
+    await step("leave");
+    active = true;
+    const refused = step("enter");
+    finish(false);
+    expect(await refused).toBe(false);
+    expect(escapeDropped()).toBe(true);
+  });
   it("saves a size still waiting before a recording goes full screen in the window (review, 2026-12-08)", async () => {
     vi.useFakeTimers();
     try {
