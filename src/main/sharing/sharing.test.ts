@@ -12,7 +12,7 @@ import { VersionCache } from "./version-cache";
 let dir: string;
 let paused: string | undefined;
 /** When set, the edit store's load waits for it: a test lands something between a look and what follows it. */
-let loadGate: { entered: boolean; open: Promise<void> } | undefined;
+let loadGate: { entered: boolean; open: Promise<void>; release(): void } | undefined;
 const logs: string[] = [];
 
 const MIXED = JSON.stringify({ version: 2, mix: true, sounds: ["system", "microphone"], camera: { width: 0.2, height: 0.2, rounding: 1, x: 1, y: 1, mirror: true } });
@@ -25,6 +25,7 @@ class FakeRunner implements SharingRunner {
   hold: { release(): void; progress?: (fraction: number) => void } | undefined;
   private holding: ((value: unknown) => void) | undefined;
   private rejectHeld: ((cause: unknown) => void) | undefined;
+  private readonly hung = new Set<(cause: unknown) => void>();
   fail = false;
   closed = 0;
 
@@ -35,7 +36,7 @@ class FakeRunner implements SharingRunner {
   async inspect(request: { source: string }): Promise<ExportPlan> {
     this.calls.push({ type: "inspect", request });
     if (this.inspectFails) throw new ExportFailure("malformed", "no movie box");
-    if (this.inspectHangs) await new Promise(() => {});
+    if (this.inspectHangs) await new Promise((_, reject) => { this.hung.add(reject); });
     if (this.inspectDelay) await new Promise((resolve) => setTimeout(resolve, this.inspectDelay));
     return { timescale: 90000, duration: 900000, outputDuration: 900000, frames: 300, removed: [], parts: [], dropped: [], secondDescription: false, hasAudio: true,
       editable: this.descriptions.get(request.source) ?? null };
@@ -60,6 +61,13 @@ class FakeRunner implements SharingRunner {
   }
 
   release(): void { this.hold = undefined; this.holding?.(undefined); }
+  /** The test is over: a held export goes on and a hung inspection fails, so nothing waits on them any more. */
+  stop(): void {
+    this.inspectHangs = false;
+    for (const reject of this.hung) reject(new ExportFailure("cancelled", "the test is over"));
+    this.hung.clear();
+    this.release();
+  }
   cancel(): void { this.calls.push({ type: "cancel", request: undefined }); this.rejectHeld?.(new ExportFailure("cancelled", "cancelled")); this.hold = undefined; }
   closeIdle(): void { this.closed++; }
   readonly paced: Array<{ held: boolean; careful: boolean }> = [];
@@ -126,7 +134,25 @@ beforeEach(async () => {
     log: (line) => logs.push(line),
   });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+// A version still being made writes into dir while it is removed, which Windows refuses with ENOTEMPTY (main's Check,
+// 2026-12-08). The test ends as the app quits: preparing pauses as index.ts pauses it, whatever the fakes hold lets go,
+// and dir goes only once nothing is being made. A test that leaves work running fails here, by name, instead of at
+// random; the retries are for a handle Windows lets go of late (its indexer, an antivirus).
+afterEach(async () => {
+  paused = "quitting";
+  loadGate?.release();
+  runner.stop();
+  await tick();
+  await sharing.shutdown(100);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stuck = await Promise.race([
+    sharing.idle().then(() => false),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(true), 2000); }),
+  ]);
+  clearTimeout(timer);
+  expect(stuck, "the test left a version being made").toBe(false);
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 describe("what a drag gives (plan 100)", () => {
   it("asks the worker before giving the original of a recording whose boxes the quick read could not read", async () => {
@@ -576,7 +602,7 @@ describe("a recording moved while a copy starts waiting (CI on Windows, 2026-10-
     paused = "editing";
     // The move lands while whenReady is still looking (its edit read), before it has started to wait.
     let open!: () => void;
-    loadGate = { entered: false, open: new Promise<void>((resolve) => { open = resolve; }) };
+    loadGate = { entered: false, open: new Promise<void>((resolve) => { open = resolve; }), release: () => open() };
     const waiting = sharing.whenReady(file, "video");
     await vi.waitFor(() => expect(loadGate?.entered).toBe(true));
     const moved = path.join(dir, "Early moved.mp4");
@@ -834,6 +860,8 @@ describe("preparing alongside what the person does (D2)", () => {
     runner.hold = { release: () => undefined };
     sharing.prepare(file);
     await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    // As index.ts does at quit: preparing is paused, so the Video cancelled is not made again.
+    paused = "quitting";
     await sharing.shutdown(500);
     expect(runner.calls.map((call) => call.type)).toContain("cancel");
     expect(fs.readdirSync(cache.root)).toEqual([]);
