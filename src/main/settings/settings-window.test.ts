@@ -98,7 +98,7 @@ const context: AppContext = {
 };
 
 /** A panel wired to a mutable copy of the committed settings. */
-function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: SettingsWindowOptions["levels"]; cameraPreview?: SettingsWindowOptions["cameraPreview"]; act?: (action: AppAction) => Promise<boolean | void>; state?: () => RecordingState; geometry?: SettingsWindowOptions["geometry"]; opened?: () => void; closed?: () => void; fullScreen?: SettingsWindowOptions["fullScreen"]; quitRequested?: () => boolean; drag?: SettingsWindowOptions["drag"]; rename?: SettingsWindowOptions["rename"]; move?: SettingsWindowOptions["move"]; folders?: SettingsWindowOptions["folders"]; share?: SettingsWindowOptions["share"] } = {}) {
+function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: SettingsWindowOptions["levels"]; cameraPreview?: SettingsWindowOptions["cameraPreview"]; act?: (action: AppAction) => Promise<boolean | void>; state?: () => RecordingState; geometry?: SettingsWindowOptions["geometry"]; opened?: () => void; closed?: () => void; fullScreen?: SettingsWindowOptions["fullScreen"]; windowFullScreen?: SettingsWindowOptions["windowFullScreen"]; quitRequested?: () => boolean; drag?: SettingsWindowOptions["drag"]; rename?: SettingsWindowOptions["rename"]; move?: SettingsWindowOptions["move"]; folders?: SettingsWindowOptions["folders"]; share?: SettingsWindowOptions["share"] } = {}) {
   const live = { ...context };
   let state: RecordingState = { type: "idle" };
   const act = overrides.act ?? vi.fn(async (action: AppAction) => {
@@ -111,6 +111,7 @@ function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: S
     ...(overrides.opened ? { opened: overrides.opened } : {}),
     ...(overrides.closed ? { closed: overrides.closed } : {}),
     ...(overrides.fullScreen ? { fullScreen: overrides.fullScreen } : {}),
+    ...(overrides.windowFullScreen ? { windowFullScreen: overrides.windowFullScreen } : {}),
     ...(overrides.quitRequested ? { quitRequested: overrides.quitRequested } : {}),
     ...(overrides.drag ? { drag: overrides.drag } : {}),
     ...(overrides.rename ? { rename: overrides.rename } : {}),
@@ -527,6 +528,126 @@ describe("settings window lifecycle", () => {
     expect(s.window().destroy).toHaveBeenCalled();
   });
 
+  it("plays a recording full screen in its own window only for its page, and ends it when hidden or closed (issue #88)", async () => {
+    const windowFullScreen = { enter: vi.fn(async () => true), leave: vi.fn(async () => true), drawn: vi.fn(), end: vi.fn(() => true),
+      left: vi.fn(() => true), isActive: vi.fn(() => false), dispose: vi.fn() };
+    let quitting = false;
+    const s = setup({ windowFullScreen, quitRequested: () => quitting });
+    s.panel.show();
+    const window = s.window();
+    ready(window);
+    const step = (event: unknown, value: unknown) => mock.handlers.get("settings:full-screen")!(event, value);
+    await expect(step({ sender: {}, senderFrame: {} }, "enter")).rejects.toThrow("Invalid settings sender");
+    await expect(step(s.event(), "sideways")).rejects.toThrow("Invalid full screen step");
+    expect(await step(s.event(), "enter")).toBe(true);
+    expect(windowFullScreen.enter).toHaveBeenCalledWith(window);
+    expect(await step(s.event(), "drawn")).toBe(true);
+    expect(windowFullScreen.drawn).toHaveBeenCalledWith(window);
+    expect(await step(s.event(), "leave")).toBe(true);
+    // Nothing new opens while a quit runs.
+    quitting = true;
+    expect(await step(s.event(), "enter")).toBe(false);
+    quitting = false;
+    // The system took it out of full screen: the page is told.
+    window.events.get("leave-full-screen")?.();
+    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    window.webContents.send.mockClear();
+    window.hide = vi.fn();
+    await s.panel.hide();
+    expect(windowFullScreen.end).toHaveBeenCalledWith(window);
+    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    // Hidden, no full screen starts.
+    windowFullScreen.enter.mockClear();
+    expect(await step(s.event(), "enter")).toBe(false);
+    expect(windowFullScreen.enter).not.toHaveBeenCalled();
+    windowFullScreen.end.mockClear();
+    window.close();
+    expect(windowFullScreen.end).toHaveBeenCalledWith(window);
+    s.panel.destroy();
+    expect(windowFullScreen.dispose).toHaveBeenCalled();
+  });
+  it("asks its page to leave a recording's full screen on View → Toggle Full Screen, and toggles any other window's own (review, 2026-12-08)", () => {
+    let active = true;
+    const windowFullScreen = { enter: vi.fn(), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+      isActive: vi.fn(() => active), dispose: vi.fn() };
+    const s = setup({ windowFullScreen });
+    s.panel.show();
+    const window = s.window();
+    window.isFullScreenable = () => true;
+    window.isSimpleFullScreen = () => false;
+    s.panel.toggleFullScreen(window);
+    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-exit");
+    expect(window.setFullScreen).not.toHaveBeenCalled();
+    active = false;
+    s.panel.toggleFullScreen(window);
+    expect(window.setFullScreen).toHaveBeenCalledWith(true);
+  });
+  it("leaves the edit view's simple full screen on View → Toggle Full Screen, as the menu role did (review, 2026-12-08)", () => {
+    const s = setup();
+    s.panel.show();
+    const viewer = { isDestroyed: () => false, isSimpleFullScreen: () => true, setSimpleFullScreen: vi.fn(), isFullScreenable: () => false, setFullScreen: vi.fn() };
+    s.panel.toggleFullScreen(viewer as never);
+    if (process.platform === "darwin") expect(viewer.setSimpleFullScreen).toHaveBeenCalledWith(false);
+    expect(viewer.setFullScreen).not.toHaveBeenCalled();
+  });
+  it("lets Escape through from the first frame of a new full screen, and keeps the quiet when one is refused (review, 2026-12-08)", async () => {
+    let finish!: (entered: boolean) => void;
+    let active = false;
+    const windowFullScreen = { enter: vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; })), leave: vi.fn(async () => true), drawn: vi.fn(),
+      end: vi.fn(() => false), left: vi.fn(() => false), isActive: vi.fn(() => active), dispose: vi.fn() };
+    const s = setup({ windowFullScreen });
+    s.panel.show();
+    const window = s.window();
+    const input = (window.webContents.on.mock.calls as Array<[string, (event: { preventDefault: () => void }, input: { type: string; key: string; isAutoRepeat: boolean }) => void]>)
+      .find(([name]) => name === "before-input-event")![1];
+    const escapeDropped = (): boolean => { const event = { preventDefault: vi.fn() }; input(event, { type: "keyDown", key: "Escape", isAutoRepeat: false }); return event.preventDefault.mock.calls.length > 0; };
+    const step = (value: string) => mock.handlers.get("settings:full-screen")!(s.event(), value);
+    await step("leave");
+    expect(escapeDropped()).toBe(true);
+    const entering = step("enter");
+    // Accepted, the curtain still fading in: Escape already reaches the page.
+    expect(escapeDropped()).toBe(false);
+    finish(true);
+    expect(await entering).toBe(true);
+    await step("leave");
+    active = true;
+    const refused = step("enter");
+    finish(false);
+    expect(await refused).toBe(false);
+    expect(escapeDropped()).toBe(true);
+  });
+  it("saves a size still waiting before a recording goes full screen in the window (review, 2026-12-08)", async () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn();
+      const windowFullScreen = { enter: vi.fn(async () => true), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => false), dispose: vi.fn() };
+      const s = setup({ windowFullScreen, geometry: { size: { width: 900, height: 600 }, save } });
+      s.panel.show();
+      const window = s.window();
+      window.getSize = vi.fn(() => [1000, 700]);
+      window.events.get("resize")?.();
+      await mock.handlers.get("settings:full-screen")!(s.event(), "enter");
+      expect(save).toHaveBeenCalledWith({ width: 1000, height: 700 });
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not save a size or place it had while a recording played full screen in it (issue #88)", () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn(), savePosition = vi.fn();
+      const windowFullScreen = { enter: vi.fn(), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => true), dispose: vi.fn() };
+      const s = setup({ windowFullScreen, geometry: { size: { width: 900, height: 600 }, save, savePosition } });
+      s.panel.show();
+      const window = s.window();
+      window.getSize = vi.fn(() => [1920, 1080]);
+      window.getPosition = vi.fn(() => [0, 0]);
+      window.events.get("resize")?.();
+      window.events.get("move")?.();
+      vi.advanceTimersByTime(1000);
+      expect([save.mock.calls.length, savePosition.mock.calls.length]).toEqual([0, 0]);
+    } finally { vi.useRealTimers(); }
+  });
   it("removes its handlers on shutdown", () => {
     const s = setup();
     s.panel.show();

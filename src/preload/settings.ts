@@ -37,6 +37,17 @@ const bridge: SettingsBridge = {
   watchStudio: (open) => ipcRenderer.invoke("settings:watch-studio", open),
   watchMicrophoneLevel: (watching) => ipcRenderer.invoke("settings:watch-microphone-level", watching),
   reportShareStutter: (report) => ipcRenderer.invoke("settings:share-stutter", report),
+  fullScreen: (step) => ipcRenderer.invoke("settings:full-screen", step),
+  onFullScreenEnded: (callback) => {
+    const listener = (): void => callback();
+    ipcRenderer.on("settings:full-screen-ended", listener);
+    return () => ipcRenderer.removeListener("settings:full-screen-ended", listener);
+  },
+  onFullScreenExit: (callback) => {
+    const listener = (): void => callback();
+    ipcRenderer.on("settings:full-screen-exit", listener);
+    return () => ipcRenderer.removeListener("settings:full-screen-exit", listener);
+  },
   onMicrophoneLevel: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, level: MicrophoneLevel): void => callback(level);
     ipcRenderer.on("settings:microphone-level", listener);

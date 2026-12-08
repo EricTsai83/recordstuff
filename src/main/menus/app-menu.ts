@@ -11,7 +11,7 @@
  * Hide, copy and paste, and Minimize, and leaves out Electron's default Reload and Developer Tools. Elsewhere
  * no menu removes the menu bar.
  */
-import { Menu, app, nativeImage, type MenuItemConstructorOptions } from "electron";
+import { Menu, app, nativeImage, type BaseWindow, type MenuItemConstructorOptions } from "electron";
 import { translate, type Language, type PlainMessageKey } from "../../shared/i18n";
 import type { RecordingState } from "../../shared/state";
 import { recordMenu, type TrayMenuItem } from "./tray-model";
@@ -25,7 +25,7 @@ import type { ZoomRequest } from "../settings/settings-window";
  * the window handles them itself on every platform (settings-window.ts `zoomRequest`), so the items show their keys
  * without binding them, and a key is never handled twice.
  */
-function systemMenus(language: Language, record: MenuItemConstructorOptions[], hide?: () => void, zoom?: (request: ZoomRequest) => void, shortcuts?: () => void): MenuItemConstructorOptions[] {
+function systemMenus(language: Language, record: MenuItemConstructorOptions[], hide?: () => void, zoom?: (request: ZoomRequest) => void, shortcuts?: () => void, toggleFullScreen?: (window: BaseWindow | undefined) => void): MenuItemConstructorOptions[] {
   const t = (key: PlainMessageKey): string => translate(key, language);
   const separator: MenuItemConstructorOptions = { type: "separator" };
   return [
@@ -45,7 +45,11 @@ function systemMenus(language: Language, record: MenuItemConstructorOptions[], h
       { label: t("Actual Size"), accelerator: "Command+0", registerAccelerator: false, click: () => zoom("reset") },
       { label: t("Zoom In"), accelerator: "Command+Plus", registerAccelerator: false, click: () => zoom("in") },
       { label: t("Zoom Out"), accelerator: "Command+-", registerAccelerator: false, click: () => zoom("out") },
-      separator, { role: "togglefullscreen", label: t("Toggle Full Screen") },
+      // With a recording full screen in the window, the item leaves it through the curtain: the system's own would drop
+      // the simple full screen in sight, and tell no one (review, 2026-12-08).
+      separator, toggleFullScreen
+        ? { label: t("Toggle Full Screen"), accelerator: "Control+Command+F", click: (_item, window) => toggleFullScreen(window) }
+        : { role: "togglefullscreen", label: t("Toggle Full Screen") },
     ] } satisfies MenuItemConstructorOptions] : []),
     ...record,
     { label: t("Window"), role: "window", submenu: [{ role: "minimize", label: t("Minimize") }, { role: "zoom", label: t("Zoom") }, separator, { role: "front", label: t("Bring All to Front") }] },
@@ -65,6 +69,8 @@ export interface AppMenuOptions {
   hide?: () => void;
   /** Zooms the window's page (View → Zoom In, Zoom Out, Actual Size). */
   zoom?: (request: ZoomRequest) => void;
+  /** View → Toggle Full Screen (⌃⌘F) for the window in front; without it the system's own. */
+  toggleFullScreen?: (window: BaseWindow | undefined) => void;
   state: () => RecordingState;
   context: () => AppContext;
   /** The saved language, readable before the rest of the context exists. */
@@ -154,7 +160,7 @@ export class AppMenu {
     const record: MenuItemConstructorOptions[] = items.length
       ? [{ label: translate("Record", language), submenu: items.map(entry => this.toTemplate(entry)) }] : [];
     Menu.setApplicationMenu(Menu.buildFromTemplate(systemMenus(language, record, this.options.hide, this.options.zoom,
-      () => this.options.onAction("openShortcutList"))));
+      () => this.options.onAction("openShortcutList"), this.options.toggleFullScreen)));
     // The Dock's own items (Show All Windows, Quit) follow ours.
     if (items.length) app.dock?.setMenu(Menu.buildFromTemplate(items.map(entry => this.toTemplate(entry))));
   }

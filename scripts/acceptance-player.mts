@@ -2,9 +2,10 @@
  * `pnpm acceptance:player [-- --out <dir>]`
  *
  * The player cases that need the desktop (2026-10-05; reduced by plan 066): a checked-in decodable clip
- * (tests/ui/media) plays from its card in the app's own Settings window and full screen in the app's own
- * `VideoFullScreen`, shown on the display, with real input events sent to the pages: full screen covers the display,
- * F and Escape leave it, and the Settings window has its focus back. The player's controls, keys, drag, rest and
+ * (tests/ui/media) plays from its card in the app's own Settings window and full screen in that window itself behind
+ * the app's own curtain (`WindowFullScreen`, issue #88), shown on the display, with real input events sent to the page:
+ * full screen covers the display with the same video playing on, F, Escape and ⌘W leave it with the Settings window
+ * focused, and closing the window while full screen leaves no curtain. The player's controls, keys, drag, rest and
  * wake, the time handed both ways and the 16:9 stage run in the background suite (tests/ui/player.spec.ts).
  *
  * Full screen covers the display it runs on, so this is a desktop round: it needs an awake, unlocked session and
@@ -43,7 +44,7 @@ function fail(message: string, code = 2): never {
   process.exit(code);
 }
 
-for (const required of ["out/preload/settings.js", "out/preload/video.js", "out/renderer/settings.html", "out/renderer/video.html"]) {
+for (const required of ["out/preload/settings.js", "out/renderer/settings.html"]) {
   if (!fs.existsSync(path.join(REPO_ROOT, required))) fail(`BLOCKED: ${required} is missing; run \`pnpm build\` first.`);
 }
 // Built from older sources, `out/` would be tested in place of the code in front of you.
@@ -119,9 +120,9 @@ const report = [
   desktop.summary,
   "",
   `Clips: \`${path.relative(dir, clip)}\` and \`${path.relative(dir, portrait)}\`, copies of tests/ui/media (8 s 480×270 H.264 with AAC; 4 s 270×480).`,
-  "Built artifacts under test: `out/renderer/settings.html`, `out/renderer/video.html` and their preloads, in the app's own",
-  "Settings window frame and the app's own `VideoFullScreen`, shown on the display. Input is sent to the pages (`sendInputEvent`);",
-  "the IPC handlers are the fixture's, answering as `SettingsWindow.playFullScreen` does. Whether the sound is heard is not judged.",
+  "Built artifacts under test: `out/renderer/settings.html` and its preload, in the app's own Settings window frame, full screen",
+  "behind the app's own curtain (`WindowFullScreen`), shown on the display. Input is sent to the page (`sendInputEvent`); the IPC",
+  "handlers are the fixture's, passing the page's steps to the controller as `SettingsWindow` does. Whether the sound is heard is not judged.",
   "The player's controls, keys, drag, rest and wake, the time handed both ways and the stage: `pnpm test:ui` (tests/ui/player.spec.ts).",
   "",
   ...cases.map(result => `- ${result.ok ? "PASS" : "FAIL"} — ${result.name}\n  - ${result.detail}`),

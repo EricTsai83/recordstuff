@@ -115,6 +115,16 @@ describe("the app menu and Dock icon (2026-10-04)", () => {
     items[1]!.click!();
     expect(zoom).toHaveBeenCalledWith("in");
   });
+  it("routes Toggle Full Screen to the window's own when given, keeping ⌃⌘F (review, 2026-12-08)", () => {
+    const toggleFullScreen = vi.fn();
+    const menu = new AppMenu({ state: () => state, context: () => ctx, language: () => ctx.language, onAction, zoom: vi.fn(), toggleFullScreen });
+    menu.windowOpened();
+    const item = (lastMenu()[2]!.submenu! as Template[])[4]!;
+    expect([item.role, item.label, item.accelerator]).toEqual([undefined, "Toggle Full Screen", "Control+Command+F"]);
+    const window = {};
+    (item.click as unknown as (menuItem: unknown, window: unknown) => void)({}, window);
+    expect(toggleFullScreen).toHaveBeenCalledWith(window);
+  });
   it("hides the Dock icon again when macOS finishes making the app regular after a quick hide (2026-10-05)", () => {
     vi.useFakeTimers();
     try {

@@ -9,11 +9,11 @@
  * tray uses. Closing the window does not quit the menu-bar app.
  */
 import { DEFAULT_SETTINGS_SIZE, MIN_SETTINGS_SIZE, fitSettingsSize, restoredPosition, type SettingsWindowState, type WindowPosition, type WindowSize } from "./settings-window-state";
-import { BrowserWindow, app, ipcMain, screen, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContents } from "electron";
+import { BrowserWindow, app, ipcMain, screen, type BaseWindow, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContents } from "electron";
 import path from "node:path";
 import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { isShareStutter, shareStutterLine } from "../../shared/share-stutter";
-import { SETTINGS_CHANNELS, SHORTCUT_CAPTURE_TIMEOUT_MS, ZOOM_STEPS, isFolderChoice, isMoveChoice, isRenameChoice, type FolderChoice, type MoveChoice, type RenameChoice, type SettingsChoiceResult, type SettingsTab, type SettingsView } from "../../shared/settings-panel";
+import { FULL_SCREEN_STEPS, SETTINGS_CHANNELS, SHORTCUT_CAPTURE_TIMEOUT_MS, ZOOM_STEPS, isFolderChoice, isMoveChoice, isRenameChoice, type FolderChoice, type MoveChoice, type RenameChoice, type SettingsChoiceResult, type SettingsTab, type SettingsView } from "../../shared/settings-panel";
 import { fileNameProblemText, fileNameTemplateProblem, folderProblemText, type FolderProblem } from "../../shared/file-name";
 import type { MoveFailure, MoveProblem, RenameProblem } from "../library/recordings-library";
 import { formatBytes } from "../../shared/quality";
@@ -31,6 +31,7 @@ import { ZOOM_KEYS } from "../../shared/shortcut-catalog";
 import { isFullScreenChoice, type FullScreenChoice, type PlaybackEdit } from "../../shared/video-player";
 import { isEditorChoice, type EditorChoice } from "../../shared/editing";
 import type { VideoFullScreen } from "../library/video-fullscreen";
+import type { WindowFullScreen } from "./window-full-screen";
 import type { AppAction, AppContext } from "../app/ui-model";
 
 const HISTORY_PAGE_ROWS = 50;
@@ -138,6 +139,8 @@ export interface SettingsWindowOptions {
   drag?: (contents: WebContents, id: string, original: boolean) => Promise<boolean | { problem: "preparing" | "failed" }>;
   /** Plays a listed recording full screen in a window of its own (video-fullscreen.ts). */
   fullScreen?: Pick<VideoFullScreen, "play" | "close"> & Partial<Pick<VideoFullScreen, "prepare">>;
+  /** Plays a recording full screen in this window itself, the video going on (issue #88, window-full-screen.ts). */
+  windowFullScreen?: Pick<WindowFullScreen, "enter" | "leave" | "drawn" | "end" | "left" | "isActive" | "dispose">;
   /**
    * A quit has begun. `context().quitting` says so only 300 ms later, for the tray's sake; what this window opens
    * itself, rather than through `act`, which refuses at once, asks this.
@@ -287,6 +290,29 @@ export class SettingsWindow {
       this.endShareWatch();
       this.log(shareStutterLine(report, { upMs: process.uptime() * 1000, preparing: this.options.sharePreparing?.() ?? false, mainLongestMs }));
     });
+    ipcMain.handle(SETTINGS_CHANNELS.fullScreen, async (event, step: unknown) => {
+      const window = authorize(event);
+      if (typeof step !== "string" || !(FULL_SCREEN_STEPS as readonly string[]).includes(step)) throw new Error("Invalid full screen step");
+      const fullScreen = this.options.windowFullScreen;
+      if (!fullScreen) return false;
+      if (step === "drawn") { fullScreen.drawn(window); return true; }
+      if (step === "leave") {
+        // An Escape pressed again as it leaves would otherwise close the player it returns to.
+        this.escapeQuietUntil = Date.now() + FULLSCREEN_ESCAPE_QUIET_MS;
+        return fullScreen.leave(window);
+      }
+      // Nothing new opens while a quit runs or the window is hidden.
+      if (this.quitStarted() || this.hiddenByUser || !window.isVisible()) return false;
+      // The size it was just given is saved now: the full screen's own resizes drop a save still waiting (review, 2026-12-08).
+      this.flushSize();
+      // Escape is quiet a second after a full screen ends; a new one answers it at once, from its curtain's first frame,
+      // and a refused one leaves the quiet as it was (review, 2026-12-08).
+      const quiet = this.escapeQuietUntil;
+      if (!fullScreen.isActive(window)) this.escapeQuietUntil = 0;
+      const entered = await fullScreen.enter(window);
+      if (!entered && this.escapeQuietUntil === 0) this.escapeQuietUntil = quiet;
+      return entered;
+    });
     ipcMain.handle(SETTINGS_CHANNELS.choose, (event, group: unknown, choice: unknown) => {
       const window = authorize(event);
       if (group === "history" && choice === "more") {
@@ -373,6 +399,7 @@ export class SettingsWindow {
     this.options.fullScreen?.close();
     const window = this.window;
     if (!window || window.isDestroyed()) return Promise.resolve(true);
+    this.endFullScreen(window);
     this.hiddenByUser = true;
     this.release(this.leaseOf(window));
     this.options.cameraPreview?.(undefined);
@@ -453,7 +480,7 @@ export class SettingsWindow {
     window.on("resize", () => {
       if (window.isMinimized()) return;
       // A zoomed or full-screen window is not the size to reopen at; its animation's sizes are dropped with it.
-      if (window.isMaximized() || window.isFullScreen()) {
+      if (window.isMaximized() || window.isFullScreen() || this.playingFullScreen(window)) {
         clearTimeout(this.resizeTimer);
         this.pendingSize = undefined;
         return;
@@ -469,13 +496,15 @@ export class SettingsWindow {
     // Where it is, for the next window: saved once a move settles and as it closes; a zoomed or full-screen window's
     // place is not one to reopen at.
     const place = (): void => {
-      if (window.isDestroyed() || window.isMinimized() || window.isMaximized() || window.isFullScreen()) return;
+      if (window.isDestroyed() || window.isMinimized() || window.isMaximized() || window.isFullScreen() || this.playingFullScreen(window)) return;
       const [x, y] = window.getPosition();
       if (x !== undefined && y !== undefined) this.options.geometry?.savePosition?.({ x, y });
     };
     let moveTimer: ReturnType<typeof setTimeout> | undefined;
     window.on("move", () => { clearTimeout(moveTimer); moveTimer = setTimeout(place, 250); });
-    window.on("close", () => { clearTimeout(moveTimer); place(); });
+    // A recording full screen in it ends while the window still lives: once `closed`, Electron skips what would give the
+    // menu bar and the Dock back (review, 2026-12-08).
+    window.on("close", () => { clearTimeout(moveTimer); this.endFullScreen(window); place(); });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     // `ready-to-show` is the first frame, painted before the page has read its view, so
@@ -551,6 +580,10 @@ export class SettingsWindow {
       this.retire(window);
       if (!window.isDestroyed()) window.destroy();
     });
+    // Taken out of full screen by the system while a recording plays full screen in it: the page lays out windowed.
+    window.on("leave-full-screen", () => {
+      if (this.options.windowFullScreen?.left(window) && !window.isDestroyed()) window.webContents.send(SETTINGS_CHANNELS.fullScreenEnded);
+    });
     window.on("closed", () => {
       clearTimeout(revealTimer);
       this.flushSize();
@@ -607,6 +640,8 @@ export class SettingsWindow {
     ipcMain.removeHandler(SETTINGS_CHANNELS.watchStudio);
     ipcMain.removeHandler(SETTINGS_CHANNELS.shareStutter);
     this.endShareWatch();
+    ipcMain.removeHandler(SETTINGS_CHANNELS.fullScreen);
+    this.options.windowFullScreen?.dispose();
     this.window?.destroy();
     this.window = undefined;
   }
@@ -677,6 +712,7 @@ export class SettingsWindow {
     if (this.window !== window) return;
     // A video playing full screen for it has nothing left to return to.
     this.options.fullScreen?.close();
+    this.options.windowFullScreen?.end(window);
     this.window = undefined; this.reveal = undefined; this.captureTimedOut = false;
     this.watched = { preview: false, levels: false, studio: false, microphoneLevel: false };
     this.options.cameraPreview?.(undefined);
@@ -685,6 +721,33 @@ export class SettingsWindow {
     this.options.levels?.(undefined);
     this.options.studio?.(false);
     this.options.closed?.();
+  }
+
+  /**
+   * View → Toggle Full Screen (⌃⌘F) for the window in front: with a recording full screen in this window its page leaves
+   * it through the curtain; any other window takes the system's full screen or leaves it, as the menu role did.
+   */
+  toggleFullScreen(target: BaseWindow | undefined): void {
+    const window = this.window;
+    if (window && target === window && !window.isDestroyed() && this.playingFullScreen(window)) {
+      window.webContents.send(SETTINGS_CHANNELS.fullScreenExit);
+      return;
+    }
+    if (!target || target.isDestroyed()) return;
+    // The edit view's full-screen window (video-fullscreen.ts) is in the simple full screen and takes no other: the
+    // item leaves it, as the menu role did.
+    if (process.platform === "darwin" && target.isSimpleFullScreen()) target.setSimpleFullScreen(false);
+    else if (target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
+  }
+
+  /** A recording plays full screen in `window` itself, or is on its way in or out (issue #88). */
+  private playingFullScreen(window: BrowserWindow): boolean {
+    return this.options.windowFullScreen?.isActive(window) === true;
+  }
+
+  /** Main ends a recording's full screen in `window` at once, and its page lays out windowed again. */
+  private endFullScreen(window: BrowserWindow): void {
+    if (this.options.windowFullScreen?.end(window) && !window.isDestroyed()) window.webContents.send(SETTINGS_CHANNELS.fullScreenEnded);
   }
 
   /** A quit has begun, including the 300 ms before `context().quitting` says so: nothing this window starts itself begins then. */

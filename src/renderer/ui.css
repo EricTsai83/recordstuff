@@ -3703,6 +3703,11 @@
     --player-w: min(var(--player-room-w), max(min(320px, var(--player-room-w)), calc(var(--player-room-h) * var(--player-ratio, 16 / 9))));
     --player-h: min(var(--player-room-h), calc(var(--player-w) / var(--player-ratio, 16 / 9)));
   }
+  /* Full screen (issue #88): the window's whole room, the picture letterboxed inside at its own shape. */
+  .player[data-full-screen] {
+    --player-w: 100%;
+    --player-h: 100%;
+  }
   .editor-panel {
     display: flex;
     flex-direction: column;
@@ -4857,23 +4862,23 @@
     height: 100%;
     object-fit: cover;
   }
-  :root[data-surface="video"] .pc-top {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-top {
     padding: --spacing(6) --spacing(6) --spacing(18) --spacing(8);
   }
-  :root[data-surface="video"] .pc-title {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-title {
     font-size: var(--text-2xl);
   }
-  :root[data-surface="video"] .pc-bottom {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-bottom {
     padding: --spacing(16) --spacing(6) --spacing(2.5);
   }
-  :root[data-surface="video"] .pc-seek {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-seek {
     --seek-padding: 8px;
   }
-  :root[data-surface="video"] .pc-row {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-row {
     height: 60px;
     gap: --spacing(1.5);
   }
-  :root[data-surface="video"] .pc-time {
+  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-time {
     margin-left: --spacing(3);
     font-size: var(--text-base);
   }

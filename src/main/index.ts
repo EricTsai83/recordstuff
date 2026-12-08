@@ -91,6 +91,8 @@ import { AppTray } from "./menus/tray";
 import { AppMenu } from "./menus/app-menu";
 import { VideoFullScreen } from "./library/video-fullscreen";
 import { SettingsWindow } from "./settings/settings-window";
+import { WindowFullScreen } from "./settings/window-full-screen";
+import { makeCurtainWindow } from "./settings/curtain-window";
 import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, MoveFailure, RecordingsLibrary } from "./library/recordings-library";
 import { videoThumbnail } from "./library/video-thumbnail";
 import type { AppAction, AppContext } from "./app/ui-model";
@@ -291,6 +293,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // Hiding leaves only the menu bar's icon, as closing does; Quit alone ends RecordStuff.
     hide: hideSettings,
     zoom: request => settingsWindow.zoom(request),
+    toggleFullScreen: window => settingsWindow.toggleFullScreen(window),
   });
   const library = new RecordingsLibrary({
     dir: () => settings.outputDir,
@@ -1211,6 +1214,13 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       htmlPath: path.join(__dirname, "../renderer/video.html"),
       devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("video.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
       platform: process.platform,
+      log,
+    }),
+    // The recordings player's full screen (issue #88): this window itself, behind a black curtain.
+    windowFullScreen: new WindowFullScreen({
+      platform: process.platform,
+      makeCurtain: () => makeCurtainWindow(process.platform),
+      display: (window) => screen.getDisplayMatching(window.getBounds()).bounds,
       log,
     }),
     log,
