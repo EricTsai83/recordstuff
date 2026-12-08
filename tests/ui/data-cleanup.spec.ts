@@ -32,7 +32,11 @@ test.afterEach(async () => {
     if (child.exitCode !== null || child.signalCode !== null) continue;
     const exited = new Promise(resolve => child.once("exit", resolve));
     child.stdin.end();
-    if (await Promise.race([exited.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 5000))]) === false) child.kill("SIGKILL");
+    const within = () => Promise.race([exited.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 5000))]);
+    if (!await within()) {
+      child.kill("SIGKILL");
+      if (!await within()) throw new Error(`teardown: the cleanup helper ${child.pid} did not exit`);
+    }
   }
   await fs.rm(directory, { recursive: true, force: true });
 });

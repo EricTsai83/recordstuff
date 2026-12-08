@@ -147,10 +147,10 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
      * The path as the system names it: links resolved, and the names' case and Windows short names as on disk (the
      * native call), since deletion compares it with the names it reads; the missing part kept as it is.
      */
-    const canonical = (value: string): string => {
+    const canonical = (value: string, real: (value: string) => string = fs.realpathSync.native): string => {
       const rest: string[] = [];
       for (let head = path.resolve(value); ; head = path.dirname(head)) {
-        try { return path.join(fs.realpathSync.native(head), ...rest); }
+        try { return path.join(real(head), ...rest); }
         catch (error) { if (!missing(error) || path.dirname(head) === head) throw error; }
         rest.unshift(path.basename(head));
       }
@@ -165,19 +165,23 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       const stat = lstat(root);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error("App data root is not a plain directory");
     }
-    // What to keep only: a drive the native call cannot name (some Windows virtual drives) keeps its links resolved
-    // instead of refusing the cleanup; it cannot hold app data, whose own names were resolved.
+    // What to keep only: a drive the native call cannot name (some Windows virtual drives answer EISDIR, EINVAL or
+    // UNKNOWN) is named by resolving its links instead of refusing the cleanup; it cannot hold app data, whose own names
+    // were resolved. Any other error (no permission, a loop) refuses, since the folder's real place is then unknown.
     const keptName = (value: string): string => {
       try { return canonical(value); }
-      catch { try { return fs.realpathSync(value); } catch { return path.resolve(value); } }
+      catch (error) {
+        if (!["EISDIR", "EINVAL", "UNKNOWN", "ENOTSUP"].includes(String((error as NodeJS.ErrnoException).code))) throw error;
+        return canonical(value, fs.realpathSync);
+      }
     };
     const output = path.resolve(request.outputDir), actualOutput = keptName(output);
     // If a recording folder contains a data root, its arbitrary files cannot be
     // distinguished safely from app data. Refuse instead of deleting user files.
-    const deletionRoots = [...new Set(dataRoots.map(canonical))];
+    const deletionRoots = [...new Set(dataRoots.map(value => canonical(value)))];
     if (deletionRoots.some(root => inside(actualOutput, root))) throw new Error("The output folder overlaps app data; move recordings outside app data first");
     const originalPaths = [output, ...request.media.map(value => path.resolve(value))];
-    const protectedPaths = [...originalPaths, ...originalPaths.map(keptName)];
+    const protectedPaths = [...originalPaths, ...originalPaths.map(value => keptName(value))];
     // A cache folder is cleared whole, so it must be RecordStuff's alone: a plain folder reached without a link, never a
     // broad one, and never holding or inside the output folder or protected media. Any doubt refuses the whole cleanup.
     const cacheRoots: string[] = [], scheduledCaches: string[] = [];
@@ -206,7 +210,7 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       sleep(100);
     }
     // Checked again now: a folder of the path may have become a link while this waited.
-    if (![...dataRoots, ...scheduledCaches].every(linkFree)) throw new Error("App data folder is reached through a link; no data was cleared");
+    if (![...dataRoots, ...deletionRoots, ...scheduledCaches, ...cacheRoots].every(linkFree)) throw new Error("App data folder is reached through a link; no data was cleared");
     // Never follow directory symlinks. Retain every MP4, including partials not
     // listed in history, and an output folder nested in app data in its entirety.
     const remove = (target: string): void => {
