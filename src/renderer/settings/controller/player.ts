@@ -98,7 +98,8 @@ type Size = { width: number; height: number };
 const viewport = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
 /**
  * Once the viewport has its new size and the page has drawn at it: main then uncovers the display. `from` is the size
- * to leave behind; `to`, when known, the size to reach (back to the window it was), so a passing resize does not count.
+ * to leave behind; `to`, when known, the size to reach (back to the window it was), so a passing resize (macOS's own
+ * restored frame before main puts the window back) does not count, and it is checked again after the frames drawn.
  * A window already at its new size (one full screen before) has no resize to wait for; it waits 300 ms at most.
  */
 async function drawnAtNewSize(from: Size, to?: Size): Promise<void> {
@@ -106,15 +107,22 @@ async function drawnAtNewSize(from: Size, to?: Size): Promise<void> {
     const now = viewport();
     return to ? now.width === to.width && now.height === to.height : now.width !== from.width || now.height !== from.height;
   };
-  if (!arrived())
-    await new Promise<void>((resolve) => {
-      const done = (): void => { clearTimeout(timer); window.removeEventListener("resize", check); resolve(); };
-      const check = (): void => { if (arrived()) done(); };
-      const timer = setTimeout(done, 300);
-      window.addEventListener("resize", check);
-    });
-  for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const deadline = performance.now() + 300;
+  for (;;) {
+    const left = deadline - performance.now();
+    if (!arrived() && left > 0)
+      await new Promise<void>((resolve) => {
+        const done = (): void => { clearTimeout(timer); window.removeEventListener("resize", check); resolve(); };
+        const check = (): void => { if (arrived()) done(); };
+        const timer = setTimeout(done, left);
+        window.addEventListener("resize", check);
+      });
+    for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (arrived() || performance.now() >= deadline) return;
+  }
 }
+/** The window's size before full screen: the size each way back must reach (review, 2026-12-08). */
+let windowedSize: Size | undefined;
 /** Each step in or out; a step's `drawn` is sent only while no later step has begun (review, 2026-12-08). */
 let transition = 0;
 /** Escape or a close while on the way in: carried out under the same curtain, the full-screen layout never shown. */
@@ -163,6 +171,7 @@ async function enterFullScreen(): Promise<void> {
     return enterFullScreen();
   }
   const item = playingItem, before = viewport(), mine = ++transition;
+  windowedSize = before;
   pendingExit = undefined;
   // Escape answers at once in a new full screen, not a second after the last one ended.
   escapeClosed = -Infinity;
@@ -193,7 +202,7 @@ export async function leaveFullScreen(): Promise<void> {
   if (mine !== transition || currentFullScreen() !== "leaving") return;
   markEscapeClosed();
   settleWindowed();
-  if (left) await sayDrawn(mine, before);
+  if (left) await sayDrawn(mine, before, windowedSize);
 }
 /** Main ended full screen itself (the window hidden or closed, or the system took it out): the page lays out windowed. */
 export function fullScreenEnded(): void {

@@ -193,3 +193,26 @@ it("a player closed while full screen closes once the window is back, under the 
   await vi.waitFor(() => expect(document.querySelector(".player[data-open]")).toBeNull());
   expect(document.documentElement.dataset.fullScreen).toBeUndefined();
 });
+
+it("leaving waits for the window's own size, not a stale frame passing through (review, 2026-12-08)", async () => {
+  await settled();
+  steps.length = 0;
+  resized(1024, 768);
+  document.getElementById("clip-a-open")!.click();
+  await vi.waitFor(() => expect(document.querySelector(".player[data-open]")).not.toBeNull());
+  document.getElementById("player-fullscreen")!.click();
+  await vi.waitFor(() => expect(last().step).toBe("enter"));
+  await answerAll();
+  resized(1920, 1080);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
+  steps.length = 0;
+  menuExit();
+  await vi.waitFor(() => expect(last().step).toBe("leave"));
+  await answerAll();
+  // macOS's own restored frame, before main puts the window back where it was.
+  resized(800, 600);
+  await new Promise(resolve => setTimeout(resolve, 120));
+  expect(steps).toEqual([]);
+  resized(1024, 768);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
+});

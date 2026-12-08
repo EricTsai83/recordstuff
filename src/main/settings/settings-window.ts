@@ -303,9 +303,12 @@ export class SettingsWindow {
       }
       // Nothing new opens while a quit runs or the window is hidden.
       if (this.quitStarted() || this.hiddenByUser || !window.isVisible()) return false;
+      // The size it was just given is saved now: the full screen's own resizes drop a save still waiting (review, 2026-12-08).
+      this.flushSize();
+      const entered = await fullScreen.enter(window);
       // Escape is quiet a second after a full screen ends; a new one answers it at once (review, 2026-12-08).
-      this.escapeQuietUntil = 0;
-      return fullScreen.enter(window);
+      if (entered) this.escapeQuietUntil = 0;
+      return entered;
     });
     ipcMain.handle(SETTINGS_CHANNELS.choose, (event, group: unknown, choice: unknown) => {
       const window = authorize(event);
@@ -727,7 +730,11 @@ export class SettingsWindow {
       window.webContents.send(SETTINGS_CHANNELS.fullScreenExit);
       return;
     }
-    if (target && !target.isDestroyed() && target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
+    if (!target || target.isDestroyed()) return;
+    // The edit view's full-screen window (video-fullscreen.ts) is in the simple full screen and takes no other: the
+    // item leaves it, as the menu role did.
+    if (process.platform === "darwin" && target.isSimpleFullScreen()) target.setSimpleFullScreen(false);
+    else if (target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
   }
 
   /** A recording plays full screen in `window` itself, or is on its way in or out (issue #88). */

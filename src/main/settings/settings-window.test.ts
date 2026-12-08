@@ -574,12 +574,36 @@ describe("settings window lifecycle", () => {
     s.panel.show();
     const window = s.window();
     window.isFullScreenable = () => true;
+    window.isSimpleFullScreen = () => false;
     s.panel.toggleFullScreen(window);
     expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-exit");
     expect(window.setFullScreen).not.toHaveBeenCalled();
     active = false;
     s.panel.toggleFullScreen(window);
     expect(window.setFullScreen).toHaveBeenCalledWith(true);
+  });
+  it("leaves the edit view's simple full screen on View → Toggle Full Screen, as the menu role did (review, 2026-12-08)", () => {
+    const s = setup();
+    s.panel.show();
+    const viewer = { isDestroyed: () => false, isSimpleFullScreen: () => true, setSimpleFullScreen: vi.fn(), isFullScreenable: () => false, setFullScreen: vi.fn() };
+    s.panel.toggleFullScreen(viewer as never);
+    if (process.platform === "darwin") expect(viewer.setSimpleFullScreen).toHaveBeenCalledWith(false);
+    expect(viewer.setFullScreen).not.toHaveBeenCalled();
+  });
+  it("saves a size still waiting before a recording goes full screen in the window (review, 2026-12-08)", async () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn();
+      const windowFullScreen = { enter: vi.fn(async () => true), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => false), dispose: vi.fn() };
+      const s = setup({ windowFullScreen, geometry: { size: { width: 900, height: 600 }, save } });
+      s.panel.show();
+      const window = s.window();
+      window.getSize = vi.fn(() => [1000, 700]);
+      window.events.get("resize")?.();
+      await mock.handlers.get("settings:full-screen")!(s.event(), "enter");
+      expect(save).toHaveBeenCalledWith({ width: 1000, height: 700 });
+    } finally { vi.useRealTimers(); }
   });
   it("does not save a size or place it had while a recording played full screen in it (issue #88)", () => {
     vi.useFakeTimers();
