@@ -29,7 +29,7 @@ import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, RecordingsLibrary } from "../../
 import { videoThumbnail } from "../../../src/main/library/video-thumbnail";
 import { settingsWindowOptions } from "../../../src/main/settings/settings-window";
 import { DEFAULT_SETTINGS_SIZE, MIN_SETTINGS_SIZE } from "../../../src/main/settings/settings-window-state";
-import { prepareDataCleanup } from "../../../src/main/app/data-cleanup";
+import { cleanupWorkerSource, prepareDataCleanup } from "../../../src/main/app/data-cleanup";
 import { installQuitCoordinator } from "../../../src/main/app/quit-coordinator";
 
 const require = createRequire(__filename);
@@ -601,7 +601,12 @@ void app.whenReady().then(async () => {
       const quit = installQuitCoordinator(app, {
         shutdown: async () => { await panel!.webContents.session.cookies.set({ url: "https://fixture.local", name: "test", value: "private" }); return true; },
         pending() {}, error: error => { console.error(error); },
-        beforeExit: () => prepareDataCleanup({ userData: profile, sessionData: app.getPath("sessionData"), logs, outputDir: output, media: [], parentPid: process.pid }),
+        // Development Electron keeps running as Node, which a packaged App's fuses turn off; the App runs the same worker from its own entry.
+        beforeExit: () => prepareDataCleanup({ outputDir: output, media: [], parentPid: process.pid }, {
+          // Resolved: cleanup refuses a folder reached through a link, and macOS's temporary folder is under /var, one.
+          executable: process.execPath, args: ["-e", cleanupWorkerSource({ userData: fs.realpathSync(profile), sessionData: fs.realpathSync(app.getPath("sessionData")), logs: fs.realpathSync(logs) })],
+          env: { ELECTRON_RUN_AS_NODE: "1" }, userData: fs.realpathSync(profile),
+        }),
       });
       quit.quit();
     };
