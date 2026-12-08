@@ -92,6 +92,16 @@ it("moves the window over the whole display at once on macOS, with no simple ful
   expect(window.state).toMatchObject({ focused: 0, pageFocused: 2 });
 });
 
+it("gives back only what the window allowed before: one that could not be resized stays so (review, 2026-12-08)", () => {
+  const full = make("darwin"), window = fakeWindow();
+  window.state.resizable = false;
+  window.state.minimizable = false;
+  full.enter(window);
+  expect(window.state).toMatchObject(NOTHING_ALLOWED);
+  full.leave(window);
+  expect(window.state).toMatchObject({ ...ALL_ALLOWED, resizable: false, minimizable: false, buttons: true });
+});
+
 it("gives the page the keys on the way in, and lays the backing, only while its window is the focused one", () => {
   const full = make("darwin"), window = fakeWindow();
   full.enter(window);

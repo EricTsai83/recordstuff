@@ -38,7 +38,7 @@ export interface Backing {
 
 export interface WindowFullScreenOptions {
   platform: NodeJS.Platform;
-  /** The black window beneath the full-screen one on macOS; made when first needed and kept while the Settings window lives. */
+  /** The black window beneath the full-screen one on macOS; made when first needed, kept between entries, and destroyed when a full screen ends because the window hid or closed. */
   makeBacking: () => Backing;
   /** The bounds of the display `window` is on. */
   display: (window: BrowserWindow) => Rectangle;
@@ -228,7 +228,6 @@ export class WindowFullScreen {
       window.setAlwaysOnTop(false);
       if (this.bounds) window.setBounds(this.bounds, false);
       this.bounds = undefined;
-      window.setWindowButtonVisibility(true);
       const allowed = this.allowed;
       this.allowed = undefined;
       if (allowed) {
@@ -238,6 +237,9 @@ export class WindowFullScreen {
         window.setMaximizable(allowed.maximizable);
         window.setMinimizable(allowed.minimizable);
       }
+      // Last: a change of the window's style flags may lay the buttons out again, and showing them puts them back at the
+      // window's own position (review, 2026-12-08).
+      window.setWindowButtonVisibility(true);
     } else if (window.isFullScreen()) window.setFullScreen(false);
   }
 
