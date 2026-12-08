@@ -48,7 +48,9 @@ import {
 } from "./library";
 import {
   closePlayer,
+  exitFullScreen,
   fullScreenEnded,
+  fullScreenPending,
   markEscapeClosed,
   playFullScreen,
   playerHidden,
@@ -660,6 +662,12 @@ export function start(): () => void {
     // The first-launch guide's dialog takes Escape, which sets it aside (onboarding.tsx); the window stays.
     if (event.key === "Escape" && view?.onboarding) {
       event.preventDefault();
+      return;
+    }
+    // Full screen, Escape and ⌘W (Ctrl+W) leave it and the player stays, wherever focus is (review, 2026-12-08).
+    if (fullScreenPending && (event.key === "Escape" || isCloseChord(event, platform()))) {
+      event.preventDefault();
+      if (!event.repeat) exitFullScreen();
       return;
     }
     if (event.key === "Escape" && playingItem) {

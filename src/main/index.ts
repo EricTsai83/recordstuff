@@ -91,7 +91,8 @@ import { AppTray } from "./menus/tray";
 import { AppMenu } from "./menus/app-menu";
 import { VideoFullScreen } from "./library/video-fullscreen";
 import { SettingsWindow } from "./settings/settings-window";
-import { WindowFullScreen, curtainWindowOptions } from "./settings/window-full-screen";
+import { WindowFullScreen } from "./settings/window-full-screen";
+import { makeCurtainWindow } from "./settings/curtain-window";
 import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, MoveFailure, RecordingsLibrary } from "./library/recordings-library";
 import { videoThumbnail } from "./library/video-thumbnail";
 import type { AppAction, AppContext } from "./app/ui-model";
@@ -1217,15 +1218,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // The recordings player's full screen (issue #88): this window itself, behind a black curtain.
     windowFullScreen: new WindowFullScreen({
       platform: process.platform,
-      makeCurtain: () => {
-        const curtain = new BrowserWindow(curtainWindowOptions(process.platform));
-        // Above the menu bar, the Dock and the taskbar, and on a Space already full screen.
-        curtain.setAlwaysOnTop(true, "screen-saver");
-        if (process.platform === "darwin") curtain.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-        curtain.setIgnoreMouseEvents(true);
-        curtain.setOpacity(0);
-        return curtain;
-      },
+      makeCurtain: () => makeCurtainWindow(process.platform),
       display: (window) => screen.getDisplayMatching(window.getBounds()).bounds,
       log,
     }),

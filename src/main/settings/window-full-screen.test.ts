@@ -17,7 +17,7 @@ class FakeCurtain implements Curtain {
 }
 
 function fakeWindow(full = false) {
-  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, destroyed: false };
+  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, destroyed: false, fullScreenable: true };
   const window = {
     state,
     isDestroyed: () => state.destroyed,
@@ -26,6 +26,8 @@ function fakeWindow(full = false) {
     isSimpleFullScreen: () => state.simple,
     setSimpleFullScreen: (value: boolean) => { state.simple = value; },
     setWindowButtonVisibility: (value: boolean) => { state.buttons = value; },
+    isFullScreenable: () => state.fullScreenable,
+    setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
     focus: () => { state.focused++; },
     webContents: { setBackgroundThrottling: (value: boolean) => { state.throttled = value; } },
   };
@@ -55,7 +57,8 @@ it("covers the display before macOS's simple full screen, and uncovers once the 
   expect(await settle(entering)).toBe(true);
   expect(curtain.opacity).toBe(1);
   expect(curtain.bounds).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
-  expect(window.state).toMatchObject({ simple: true, buttons: false, throttled: false });
+  // The system's own full screen (⌃⌘F) is off meanwhile, so it cannot stack a Space over this one.
+  expect(window.state).toMatchObject({ simple: true, buttons: false, throttled: false, fullScreenable: false });
   expect(full.isActive(window)).toBe(true);
 
   full.drawn(window);
@@ -65,7 +68,7 @@ it("covers the display before macOS's simple full screen, and uncovers once the 
   expect(full.isActive(window)).toBe(true);
 
   expect(await settle(full.leave(window))).toBe(true);
-  expect(window.state).toMatchObject({ simple: false, buttons: true });
+  expect(window.state).toMatchObject({ simple: false, buttons: true, fullScreenable: true });
   // Still covered until the page has drawn windowed.
   expect(curtain.opacity).toBe(1);
   full.drawn(window);
@@ -135,12 +138,64 @@ it("ends at once, with no fade, when the window is hidden or closes", async () =
 it("ends when the system takes the window out of full screen, but not on its own way out", async () => {
   const full = make("win32"), window = fakeWindow();
   await settle(full.enter(window));
+  // Before the page has drawn, too (review, 2026-12-08).
+  window.state.full = false;
+  expect(full.left(window)).toBe(true);
+  expect(full.isActive(window)).toBe(false);
+  await settle(full.enter(window));
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(200);
+  const leaving = full.leave(window);
   expect(full.left(window)).toBe(false);
+  await settle(leaving);
+  expect(full.isActive(window)).toBe(true);
+});
+
+it("ends when macOS's own full screen, which the window was in already, is left (review, 2026-12-08)", async () => {
+  const full = make("darwin"), window = fakeWindow(true);
+  await settle(full.enter(window));
   full.drawn(window);
   await vi.advanceTimersByTimeAsync(200);
   window.state.full = false;
   expect(full.left(window)).toBe(true);
+  expect(window.state).toMatchObject({ simple: false, full: false });
+});
+
+it("counts only the drawn it waits for: a late one, for a step since overtaken, never uncovers (review, 2026-12-08)", async () => {
+  const full = make("darwin"), window = fakeWindow();
+  await settle(full.enter(window));
+  // Left before the entry's drawn came: the entry's drawn, arriving now, is the leave's to wait out.
+  const leaving = full.leave(window);
+  full.drawn(window);
+  expect(curtain.opacity).toBe(1);
+  await settle(leaving);
+  // A drawn while the next entry still covers is not one main waits for either.
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + 50);
   expect(full.isActive(window)).toBe(false);
+  const entering = full.enter(window);
+  full.drawn(window);
+  expect(await settle(entering)).toBe(true);
+  expect([window.state.simple, curtain.opacity]).toEqual([true, 1]);
+});
+
+it("a quick reversal stops the fade away before the window changes, and an end during a fade away hides the curtain", async () => {
+  const full = make("darwin"), window = fakeWindow();
+  await settle(full.enter(window));
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(32);
+  expect(curtain.opacity).toBeGreaterThan(0);
+  const leaving = full.leave(window);
+  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + FULL_SCREEN_TIMING.coverMs);
+  expect(await leaving).toBe(true);
+  expect([curtain.shown, curtain.opacity]).toEqual([true, 1]);
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(32);
+  expect(curtain.shown).toBe(true);
+  expect(full.end(window)).toBe(false);
+  expect(curtain.shown).toBe(false);
+  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs);
+  expect(curtain.shown).toBe(false);
 });
 
 it("answers an entry cut short while the curtain fades in, refusing it", async () => {

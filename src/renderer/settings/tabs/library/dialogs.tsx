@@ -193,9 +193,9 @@ export function PlayerDialog() {
         // 16:9), at least wide enough for its controls, black in both themes, below the title bar on macOS (ui.css
         // `.player`). The backdrop only darkens; ui.css blurs the page under it (#root), which costs nothing per frame.
         overlayClassName="bg-media-backdrop supports-backdrop-filter:backdrop-blur-none"
-        // Full screen it covers the window edge to edge, square; nothing in it moves by transition, so the page has drawn at
-        // its new size the moment it says so.
-        className="player rounded-xl shadow-player ring-0 max-w-none gap-0 overflow-hidden bg-media p-0 text-media-foreground sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)] transition-none data-full-screen:top-1/2 data-full-screen:rounded-none data-full-screen:shadow-none"
+        // Full screen it is pinned to the window's four edges, square and untransformed, so no fraction of a pixel of the
+        // page shows at an edge; nothing in it moves by transition, so the page has drawn at its new size when it says so.
+        className="player rounded-xl shadow-player ring-0 max-w-none gap-0 overflow-hidden bg-media p-0 text-media-foreground sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)] transition-none data-full-screen:inset-0 data-full-screen:translate-x-0 data-full-screen:translate-y-0 data-full-screen:rounded-none data-full-screen:shadow-none"
         // Inline, so the dialog's own width utilities do not win over it.
         style={{ "--player-ratio": model.playerRatio, width: "var(--player-w)", height: "var(--player-h)" } as React.CSSProperties}
         data-id={item?.id}
@@ -207,7 +207,7 @@ export function PlayerDialog() {
           if (event.key !== "Escape" || !(event.repeat || model.fullScreenPending)) return;
           // Full screen, Escape leaves it and the player stays (issue #88); on its way in or out, it waits.
           event.preventDefault();
-          if (!event.repeat) void model.leaveFullScreen();
+          if (!event.repeat) model.exitFullScreen();
         }}
       >
         <DialogTitle id="player-title" className="sr-only">

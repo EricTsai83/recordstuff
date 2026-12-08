@@ -13,7 +13,11 @@
  *
  * Under the curtain the window is covered, and macOS stops drawing a covered window (the prototype's leave waited for
  * a frame that never came), so its page is kept drawing while the curtain is up, and a page that does not say it has
- * drawn within `DRAWN_TIMEOUT_MS` is uncovered anyway.
+ * drawn within `DRAWN_TIMEOUT_MS` is uncovered anyway. Only the `drawn` main waits for counts: one the page sends late,
+ * for a step since overtaken, changes nothing (review, 2026-12-08).
+ *
+ * While it is full screen on macOS the window takes no other full screen (View → Toggle Full Screen, ⌃⌘F), which would
+ * stack a Space over the simple kind; the system taking it out of its own full screen ends this one too.
  */
 import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle } from "electron";
 
@@ -46,7 +50,7 @@ export interface WindowFullScreenOptions {
   log: (message: string) => void;
 }
 
-/** The curtain's own window: black, frameless, above everything (the menu bar and the taskbar too), taking no focus or click. */
+/** The curtain's own window: black, frameless, above everything (the menu bar and the taskbar too), taking no focus. */
 export function curtainWindowOptions(platform: NodeJS.Platform): BrowserWindowConstructorOptions {
   return {
     show: false,
@@ -75,9 +79,12 @@ export class WindowFullScreen {
   private fading: ReturnType<typeof setInterval> | undefined;
   /** A cover still fading in answers when it is cut short, so an entry or a leave never waits forever. */
   private covering: (() => void) | undefined;
+  /** Set while main waits for the page's `drawn`: the only time one counts. */
   private drawnTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window was in macOS's own full screen (the green button) already: only the page changes, the window stays. */
   private alreadyFull = false;
+  /** Whether the window took the system's own full screen before this one: given back as it ends. */
+  private fullScreenable = true;
   /** When the step began, for the log. */
   private began = 0;
 
@@ -90,20 +97,22 @@ export class WindowFullScreen {
 
   /**
    * Covers the display and makes `window` full screen beneath the curtain. Resolves true once the page may lay out as
-   * the picture alone; it then says `drawn`. False when it is not windowed (a second press while one runs).
+   * the picture alone; it then says `drawn`. False when it is not windowed (a second press while one runs) or was ended
+   * meanwhile.
    */
   async enter(window: BrowserWindow): Promise<boolean> {
     if (this.phase !== "windowed" || window.isDestroyed()) return false;
     this.window = window;
     this.phase = "entering";
     this.began = performance.now();
-    const mac = this.options.platform === "darwin";
     this.alreadyFull = window.isFullScreen();
     window.webContents.setBackgroundThrottling(false);
     await this.cover(window);
     if (this.window !== window || this.phase !== "entering" || window.isDestroyed()) return false;
     if (!this.alreadyFull) {
-      if (mac) {
+      if (this.options.platform === "darwin") {
+        this.fullScreenable = window.isFullScreenable();
+        window.setFullScreenable(false);
         window.setWindowButtonVisibility(false);
         window.setSimpleFullScreen(true);
       } else window.setFullScreen(true);
@@ -118,8 +127,7 @@ export class WindowFullScreen {
    */
   async leave(window: BrowserWindow): Promise<boolean> {
     if (this.window !== window || (this.phase !== "full" && this.phase !== "entering") || window.isDestroyed()) return false;
-    clearTimeout(this.drawnTimer);
-    this.drawnTimer = undefined;
+    this.stopWaiting();
     this.phase = "leaving";
     this.began = performance.now();
     window.webContents.setBackgroundThrottling(false);
@@ -130,86 +138,90 @@ export class WindowFullScreen {
     return true;
   }
 
-  /** The page has laid out and drawn at the window's new size: the curtain fades away. */
+  /** The page has laid out and drawn at the window's new size: the curtain fades away. Only while main waits for it. */
   drawn(window: BrowserWindow): void {
-    if (this.window !== window || (this.phase !== "entering" && this.phase !== "leaving")) return;
-    clearTimeout(this.drawnTimer);
-    this.drawnTimer = undefined;
+    if (this.window !== window || this.drawnTimer === undefined || (this.phase !== "entering" && this.phase !== "leaving")) return;
+    this.stopWaiting();
     const entering = this.phase === "entering";
     this.phase = entering ? "full" : "windowed";
     const covered = Math.round(performance.now() - this.began);
+    if (!entering) this.window = undefined;
     this.uncover(() => {
-      if (!window.isDestroyed()) window.webContents.setBackgroundThrottling(true);
+      if (!window.isDestroyed() && this.phase !== "entering" && this.phase !== "leaving") window.webContents.setBackgroundThrottling(true);
       this.options.log(`video fullscreen: ${entering ? "entered" : "left"}: drawn ${covered} ms, uncovered ${Math.round(performance.now() - this.began)} ms${this.alreadyFull ? " (the window was full screen already)" : ""}`);
-      if (!entering) this.window = undefined;
     });
     if (!entering) window.focus();
   }
 
   /**
-   * Ends it at once, with no fade: the window is hidden, closes or a quit begins. Its page is told by the caller.
-   * True when there was one to end.
+   * Ends it at once, with no fade: the window is hidden, closes or a quit begins. Its page is told by the caller. True
+   * when there was one to end; a curtain still fading away after one goes too.
    */
   end(window?: BrowserWindow): boolean {
     const target = this.window;
-    if (!target || this.phase === "windowed" || (window && window !== target)) return false;
-    clearTimeout(this.drawnTimer);
-    this.drawnTimer = undefined;
-    this.stopFade();
+    if (window && target && window !== target) return false;
+    const active = target !== undefined && this.phase !== "windowed";
+    this.stopWaiting();
     this.phase = "windowed";
     this.window = undefined;
+    this.stopFade();
+    this.hideCurtain();
+    if (!active) return false;
     if (!target.isDestroyed()) {
       this.restore(target);
       target.webContents.setBackgroundThrottling(true);
     }
-    this.hideCurtain();
     this.options.log("video fullscreen: ended by main");
     return true;
   }
 
   /**
-   * The window left full screen without being asked here (on Windows, the system's own way out): it ends, and the page
-   * is told by the caller. True when it was full screen.
+   * The window left the system's full screen without being asked here: on Windows the system's own way out, on macOS the
+   * native full screen it was in already. It ends, and the page is told by the caller. True when there was one.
    */
   left(window: BrowserWindow): boolean {
-    if (this.window !== window || this.phase !== "full" || this.alreadyFull) return false;
+    if (this.window !== window || (this.phase !== "full" && this.phase !== "entering")) return false;
     return this.end(window);
   }
 
   /** The curtain goes with the Settings window. */
   dispose(): void {
     this.end();
-    this.stopFade();
     if (this.curtain && !this.curtain.isDestroyed()) this.curtain.destroy();
     this.curtain = undefined;
   }
 
-  /** The window as it was: out of the full screen it was put in, its controls back. */
+  /** The window as it was: out of the full screen it was put in, its controls and the system's full screen back. */
   private restore(window: BrowserWindow): void {
     if (this.alreadyFull) return;
     if (this.options.platform === "darwin") {
       if (window.isSimpleFullScreen()) window.setSimpleFullScreen(false);
       window.setWindowButtonVisibility(true);
+      window.setFullScreenable(this.fullScreenable);
     } else if (window.isFullScreen()) window.setFullScreen(false);
   }
 
   private awaitDrawn(window: BrowserWindow): void {
-    clearTimeout(this.drawnTimer);
+    this.stopWaiting();
     this.drawnTimer = setTimeout(() => {
       this.options.log(`video fullscreen: the page did not say it had drawn in ${FULL_SCREEN_TIMING.drawnTimeoutMs} ms; uncovering`);
       this.drawn(window);
     }, FULL_SCREEN_TIMING.drawnTimeoutMs);
   }
 
+  private stopWaiting(): void {
+    clearTimeout(this.drawnTimer);
+    this.drawnTimer = undefined;
+  }
+
   private cover(window: BrowserWindow): Promise<void> {
+    // A fade away still running (a quick reversal) stops here, before it could uncover the change about to happen.
+    this.stopFade();
     let curtain = this.curtain;
     if (!curtain || curtain.isDestroyed()) curtain = this.curtain = this.options.makeCurtain();
     curtain.setBounds(this.options.display(window));
-    if (curtain.getOpacity() >= 1) {
-      curtain.showInactive();
-      return Promise.resolve();
-    }
     curtain.showInactive();
+    if (curtain.getOpacity() >= 1) return Promise.resolve();
     return new Promise((resolve) => {
       this.fade(1, FULL_SCREEN_TIMING.coverMs, () => { this.covering = undefined; resolve(); });
       if (this.fading) this.covering = resolve;

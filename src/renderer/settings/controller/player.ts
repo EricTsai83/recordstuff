@@ -39,9 +39,14 @@ export function openPlayer(item: LibraryItemView, start?: number): void {
   void playerVideo?.play().catch(() => {});
 }
 export function closePlayer(restore = true): void {
+  // Full screen, or on its way in or out: the window comes back under the curtain first, and the player closes there,
+  // so the list is never seen laid out at the screen's size (review, 2026-12-08).
+  if (playerFullScreen !== "off") {
+    pendingExit = { close: true, restore };
+    if (playerFullScreen === "on") void leaveFullScreen();
+    return;
+  }
   const id = playingItem?.id;
-  // Closed while full screen (its recording gone from the list): the window comes back first.
-  if (playerFullScreen === "on") void leaveFullScreen();
   playerVideo?.pause();
   playerVideo?.removeAttribute("src");
   playerVideo?.load();
@@ -103,42 +108,68 @@ async function drawnAtNewSize(before: { width: number; height: number }): Promis
   for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 const viewport = (): { width: number; height: number } => ({ width: window.innerWidth, height: window.innerHeight });
+/** Each step in or out; a step's `drawn` is sent only while no later step has begun (review, 2026-12-08). */
+let transition = 0;
+/** Escape or a close while on the way in: carried out under the same curtain, the full-screen layout never shown. */
+let pendingExit: { close: boolean; restore: boolean } | undefined;
+async function sayDrawn(step: number, before: { width: number; height: number }): Promise<void> {
+  await drawnAtNewSize(before);
+  if (step === transition) void window.settings.fullScreen?.("drawn").catch(() => false);
+}
+/** Windowed again: the player closes if a close waited for it, else its video keeps the keys. */
+function settleWindowed(): void {
+  const exit = pendingExit;
+  pendingExit = undefined;
+  setPlayerFullScreen("off");
+  if (exit?.close) closePlayer(exit.restore);
+  else playerVideo?.focus({ preventScroll: true });
+}
 /** Full screen, or back out of it: the button, F, a double-click and the page's own full-screen request. */
 export function playFullScreen(): Promise<void> {
   return playerFullScreen === "on" ? leaveFullScreen() : enterFullScreen();
 }
+/** Escape, or ⌘W (Ctrl+W), while full screen: out of it, at once or once it is in; the player stays. */
+export function exitFullScreen(): void {
+  if (playerFullScreen === "on") void leaveFullScreen();
+  else if (playerFullScreen === "entering") pendingExit ??= { close: false, restore: false };
+}
 async function enterFullScreen(): Promise<void> {
   const step = window.settings.fullScreen;
   if (!playingItem || !playerVideo || playerFullScreen !== "off" || !step) return;
-  const item = playingItem, before = viewport();
+  const item = playingItem, before = viewport(), mine = ++transition;
+  pendingExit = undefined;
   setPlayerFullScreen("entering");
   const entered = await step("enter").catch(() => false);
-  if (currentFullScreen() !== "entering") return;
-  if (!entered || playingItem?.id !== item.id) {
-    if (entered) void step("leave").catch(() => false);
-    setPlayerFullScreen("off");
+  if (mine !== transition || currentFullScreen() !== "entering") return;
+  if (!entered) { settleWindowed(); return; }
+  if (!pendingExit && playingItem?.id === item.id) {
+    setPlayerFullScreen("on");
+    playerVideo?.focus({ preventScroll: true });
+    await sayDrawn(mine, before);
     return;
   }
-  setPlayerFullScreen("on");
-  playerVideo?.focus({ preventScroll: true });
-  await drawnAtNewSize(before);
-  void step("drawn").catch(() => false);
+  // Escape or a close came on the way in: back under the same curtain.
+  const back = ++transition, full = viewport();
+  const left = await step("leave").catch(() => false);
+  if (back !== transition) return;
+  markEscapeClosed();
+  settleWindowed();
+  if (left) await sayDrawn(back, full);
 }
 export async function leaveFullScreen(): Promise<void> {
   const step = window.settings.fullScreen;
   if (playerFullScreen !== "on" || !step) return;
-  const before = viewport();
+  const before = viewport(), mine = ++transition;
   setPlayerFullScreen("leaving");
   const left = await step("leave").catch(() => false);
-  if (currentFullScreen() !== "leaving") return;
+  if (mine !== transition || currentFullScreen() !== "leaving") return;
   markEscapeClosed();
-  setPlayerFullScreen("off");
-  playerVideo?.focus({ preventScroll: true });
-  if (!left) return;
-  await drawnAtNewSize(before);
-  void step("drawn").catch(() => false);
+  settleWindowed();
+  if (left) await sayDrawn(mine, before);
 }
 /** Main ended full screen itself (the window hidden or closed, or the system took it out): the page lays out windowed. */
 export function fullScreenEnded(): void {
-  if (playerFullScreen !== "off") setPlayerFullScreen("off");
+  if (playerFullScreen === "off") return;
+  transition++;
+  settleWindowed();
 }

@@ -355,7 +355,8 @@ export function Player({
     else if (action.kind === "seekTo")
       seekTo(action.to === "start" ? 0 : Number.isFinite(el.duration) ? el.duration : el.currentTime);
     else if (action.kind === "mute") mute();
-    else props.current.fullScreen();
+    // A held F goes in or out once: its repeats would black the display out again and again (review, 2026-12-08).
+    else if (!event.repeat) props.current.fullScreen();
     event.preventDefault();
     event.stopPropagation();
     wake();

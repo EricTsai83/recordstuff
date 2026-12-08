@@ -87,3 +87,73 @@ it("stays windowed when main refuses, and lays out windowed when main ends full 
   await vi.waitFor(() => expect(player().hasAttribute("data-full-screen")).toBe(false));
   expect(document.documentElement.dataset.fullScreen).toBeUndefined();
 });
+
+/** Waits out the second after a full screen's end in which Escape closes nothing. */
+const settled = (): Promise<unknown> => new Promise(resolve => setTimeout(resolve, 1100));
+const isFull = (): boolean => player().hasAttribute("data-full-screen");
+/** Main answers each step at once, and the window takes its new size. */
+async function answerAll(): Promise<void> {
+  for (const entry of steps.splice(0)) entry.answer(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+it("goes in once for a held F, and ⌘W leaves full screen without closing the window (review, 2026-12-08)", async () => {
+  await settled();
+  steps.length = 0;
+  const video = document.querySelector<HTMLVideoElement>(".player video")!;
+  video.focus();
+  video.dispatchEvent(new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }));
+  for (let i = 0; i < 5; i++) video.dispatchEvent(new KeyboardEvent("keydown", { key: "f", repeat: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["enter"]));
+  await answerAll();
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  for (let i = 0; i < 5; i++) video.dispatchEvent(new KeyboardEvent("keydown", { key: "f", repeat: true, bubbles: true, cancelable: true }));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(isFull()).toBe(true);
+  const close = vi.spyOn(window, "close").mockImplementation(() => {});
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toContain("leave"));
+  await answerAll();
+  await vi.waitFor(() => expect(isFull()).toBe(false));
+  expect(close).not.toHaveBeenCalled();
+  expect(player().hasAttribute("data-open")).toBe(true);
+  close.mockRestore();
+});
+
+it("Escape on the way in goes back under the same curtain, never laying out full screen", async () => {
+  await settled();
+  steps.length = 0;
+  document.getElementById("player-fullscreen")!.click();
+  await vi.waitFor(() => expect(last().step).toBe("enter"));
+  press("Escape");
+  const layouts: boolean[] = [];
+  const watch = new MutationObserver(() => layouts.push(isFull()));
+  watch.observe(player(), { attributes: true, attributeFilter: ["data-full-screen"] });
+  last().answer(true);
+  await vi.waitFor(() => expect(last().step).toBe("leave"));
+  last().answer(true);
+  resized(1024, 700);
+  await vi.waitFor(() => expect(last().step).toBe("drawn"));
+  watch.disconnect();
+  expect(layouts).not.toContain(true);
+  expect(player().hasAttribute("data-open")).toBe(true);
+  // The entry's own drawn was never sent: only the leave's.
+  expect(steps.map(entry => entry.step)).toEqual(["enter", "leave", "drawn"]);
+});
+
+it("a player closed while full screen closes once the window is back, under the curtain (review, 2026-12-08)", async () => {
+  await settled();
+  steps.length = 0;
+  const { closePlayer } = await import("../settings-controller");
+  document.getElementById("player-fullscreen")!.click();
+  await vi.waitFor(() => expect(last().step).toBe("enter"));
+  await answerAll();
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  closePlayer();
+  await vi.waitFor(() => expect(last().step).toBe("leave"));
+  // Still open, still full screen, until main has the window back under the curtain.
+  expect([player().hasAttribute("data-open"), isFull()]).toEqual([true, true]);
+  last().answer(true);
+  await vi.waitFor(() => expect(document.querySelector(".player[data-open]")).toBeNull());
+  expect(document.documentElement.dataset.fullScreen).toBeUndefined();
+});

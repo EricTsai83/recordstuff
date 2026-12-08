@@ -3705,8 +3705,8 @@
   }
   /* Full screen (issue #88): the window's whole room, the picture letterboxed inside at its own shape. */
   .player[data-full-screen] {
-    --player-w: 100vw;
-    --player-h: 100dvh;
+    --player-w: 100%;
+    --player-h: 100%;
   }
   .editor-panel {
     display: flex;

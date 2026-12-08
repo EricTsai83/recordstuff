@@ -494,7 +494,9 @@ export class SettingsWindow {
     };
     let moveTimer: ReturnType<typeof setTimeout> | undefined;
     window.on("move", () => { clearTimeout(moveTimer); moveTimer = setTimeout(place, 250); });
-    window.on("close", () => { clearTimeout(moveTimer); place(); });
+    // A recording full screen in it ends while the window still lives: once `closed`, Electron skips what would give the
+    // menu bar and the Dock back (review, 2026-12-08).
+    window.on("close", () => { clearTimeout(moveTimer); this.endFullScreen(window); place(); });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     // `ready-to-show` is the first frame, painted before the page has read its view, so
