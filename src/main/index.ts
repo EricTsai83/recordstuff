@@ -3,6 +3,8 @@
  * quitting wait for recording work, metadata writes and failure history. Settings use a separate sandboxed window;
  * capture runs in the native engine's `utilityProcess` (plan 076).
  */
+// First: a packaged App started with an argument exits before any other module runs (startup-guard.ts).
+import { packaged } from "./app/startup-guard";
 import { createPreferenceActions } from "./settings/preferences";
 import { DEFAULT_AUDIO_VOLUME } from "../shared/audio-volume";
 import { DIAGNOSTICS_ENV } from "../shared/pipeline-histogram";
@@ -187,7 +189,7 @@ async function isFirstRun(userDataDir: string): Promise<boolean> {
 }
 
 function resourcesDir(): string {
-  return app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
+  return packaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
 }
 
 // Global shortcuts register by physical key; this must precede app ready and every registration.
@@ -237,7 +239,7 @@ async function start(): Promise<void> {
 }
 
 async function main(earlyReopens: EarlyReopens): Promise<void> {
-  app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath);
+  app.setAppUserModelId(packaged ? APP_ID : process.execPath);
   // Closing Settings must leave the menu-bar recorder running.
   app.on("window-all-closed", () => undefined);
   // A menu-bar app from its first moment: the bundle declares no LSUIElement (app-menu.ts), so the Dock icon is
@@ -254,7 +256,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   });
   await settings.resetOlderFormat().catch(cause => log(`settings: startup reset failed; original retained: ${String(cause)}`));
   // Open at login (2026-12-07): on by default, once, and only for the installed app, never a build in `dist/`.
-  const registrable = installedApp({ platform: process.platform, packaged: app.isPackaged,
+  const registrable = installedApp({ platform: process.platform, packaged,
     inApplications: () => app.isInApplicationsFolder(), execPath: process.execPath, exists: existsSync });
   const loginItem = new LoginItem({
     registrable: () => registrable,
@@ -342,12 +344,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     `start: ${APP_NAME} ${app.getVersion()}; run ${runId}; electron ${process.versions.electron}; ` +
       `${process.platform} ${os.release()}; outputDir ${settings.outputDir}; ` +
       `quality ${JSON.stringify(settings.quality)}; log ${logPath}; ` +
-      `packaged ${app.isPackaged}; executable ${process.execPath}`,
+      `packaged ${packaged} (Electron says ${app.isPackaged}); executable ${process.execPath}`,
   );
   // Autorecord: a development-only unattended run driven by an environment
   // variable; its quality and folder overrides live in memory only. Packaged builds
   // never read it (`parseAutoRecord` returns undefined).
-  const autoRecord = parseAutoRecord(process.env["RECORDSTUFF_AUTORECORD"], app.isPackaged);
+  const autoRecord = parseAutoRecord(process.env["RECORDSTUFF_AUTORECORD"], packaged);
   if (autoRecord && !autoRecord.ok) log(`autorecord: ignoring RECORDSTUFF_AUTORECORD: ${autoRecord.error}`);
   const qualityOverride = autoRecord?.ok ? autoRecord.config.quality : undefined;
   /** A stored 60 fps on a platform where it is not yet verified records at 30. */
@@ -410,7 +412,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   });
   const cameraPreview = process.platform === "darwin" && cameraPreviewOn(process.env) ? new CameraPreview({
     preloadPath: path.join(__dirname, "../preload/camera-preview.js"),
-    devUrl: !app.isPackaged && process.env["ELECTRON_RENDERER_URL"]
+    devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"]
       ? new URL("camera-preview.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
     htmlPath: path.join(__dirname, "../renderer/camera-preview.html"),
     log,
@@ -470,7 +472,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
 
   const overlay = new CountdownOverlay({
     preloadPath: path.join(__dirname, "../preload/countdown.js"),
-    devUrl: !app.isPackaged && process.env["ELECTRON_RENDERER_URL"]
+    devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"]
       ? new URL("countdown.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
     htmlPath: path.join(__dirname, "../renderer/countdown.html"),
     display: () => {
@@ -586,11 +588,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // (by its health, on a Mac whose class passed the gate), a Live preview, a save, heat or Low Power Mode.
   const chip = os.cpus()[0]?.model;
   // Development only (plan 100 step 4's gate, `pnpm matrix -- pace`): the pace forced, and a version prepared at launch.
-  const forcedPace = app.isPackaged ? undefined : process.env[VERSION_PACE_ENV];
+  const forcedPace = packaged ? undefined : process.env[VERSION_PACE_ENV];
   const policy = forcedPace === "governed" || forcedPace === "pause" ? forcedPace : pacePolicy(process.platform, chip);
   const governor = new Governor({ policy, changed: (pace) => sharing.pace(pace), log });
   log(`versions: during a recording, ${policy === "governed" ? "paced by its health" : "held until it ends"} on this Mac (${chip ?? "unknown chip"}${forcedPace ? `; ${VERSION_PACE_ENV}=${forcedPace}` : ""})`);
-  const prepareAtLaunch = app.isPackaged ? undefined : process.env[PREPARE_AT_LAUNCH_ENV];
+  const prepareAtLaunch = packaged ? undefined : process.env[PREPARE_AT_LAUNCH_ENV];
   if (prepareAtLaunch) {
     // Made afresh each launch, so every case of the gate prepares it while it records.
     void versionCache.removeSource(prepareAtLaunch, "prepared again at launch").then(() => {
@@ -802,7 +804,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     displays: () => screen.getAllDisplays().map((display) => ({ id: String(display.id), bounds: display.bounds })),
     openOverlays: (views, events) => openPickerOverlays({
       preloadPath: path.join(__dirname, "../preload/picker.js"),
-      devUrl: !app.isPackaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("picker.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
+      devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("picker.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
       htmlPath: path.join(__dirname, "../renderer/picker.html"),
       platform: process.platform,
       pointerDisplayId: () => String(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id),
@@ -1048,6 +1050,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   });
   const settingsWindow = new SettingsWindow({
     sharePreparing: () => sharing.working,
+    devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? process.env["ELECTRON_RENDERER_URL"] : undefined,
     geometry: new SettingsWindowState(path.join(app.getPath("userData"), "settings-window.json"), log),
     cameraPreview: (page) => studioLink.watch("preview", page),
     levels: (page) => studioLink.watch("levels", page),
@@ -1206,7 +1209,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     fullScreen: new VideoFullScreen({
       preloadPath: path.join(__dirname, "../preload/video.js"),
       htmlPath: path.join(__dirname, "../renderer/video.html"),
-      devUrl: !app.isPackaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("video.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
+      devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("video.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
       platform: process.platform,
       log,
     }),
@@ -1743,7 +1746,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   /** The metadata writes the last quit waited on; a line about them clears once they finish. */
   let metadataWritten: Promise<void> = Promise.resolve();
   const quitCoordinator = installQuitCoordinator(app, {
-    relaunch: () => app.relaunch(),
+    // A packaged App starts again with no argument, whatever it was started with (startup-guard.ts).
+    relaunch: () => app.relaunch(packaged ? { args: [] } : undefined),
     shutdown: async () => {
       cleanupPromptOpen = clearData.confirming;
       if (cleanupPromptOpen) return false;

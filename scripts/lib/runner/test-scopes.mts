@@ -129,8 +129,8 @@ export const TEST_SCOPES: readonly TestScope[] = [
   },
   {
     name: "app-lifecycle",
-    covers: "quit, relaunch and session end, deferred-quit feedback, the fault dialog and reopening. Unit tests only: the lifecycle row of docs/testing.md adds pnpm acceptance:lifecycle",
-    unit: ["src/main/app/quit-", "src/main/app/session-end.test.ts", "src/main/app/fault-dialog.test.ts", "src/main/app/reopen.test.ts"],
+    covers: "startup's refusal of launch arguments, quit, relaunch and session end, deferred-quit feedback, the fault dialog and reopening. Unit tests only: the lifecycle row of docs/testing.md adds pnpm acceptance:lifecycle",
+    unit: ["src/main/app/launch-arguments.test.ts", "src/main/app/quit-", "src/main/app/session-end.test.ts", "src/main/app/fault-dialog.test.ts", "src/main/app/reopen.test.ts"],
     ui: [],
   },
   {
