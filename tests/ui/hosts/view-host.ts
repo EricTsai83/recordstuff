@@ -603,7 +603,8 @@ void app.whenReady().then(async () => {
         pending() {}, error: error => { console.error(error); },
         // Development Electron keeps running as Node, which a packaged App's fuses turn off; the App runs the same worker from its own entry.
         beforeExit: () => prepareDataCleanup({ outputDir: output, media: [], parentPid: process.pid }, {
-          executable: process.execPath, args: ["-e", cleanupWorkerSource({ userData: profile, sessionData: app.getPath("sessionData"), logs })],
+          // Resolved: cleanup refuses a folder reached through a link, and macOS's temporary folder is under /var, one.
+          executable: process.execPath, args: ["-e", cleanupWorkerSource({ userData: fs.realpathSync(profile), sessionData: fs.realpathSync(app.getPath("sessionData")), logs: fs.realpathSync(logs) })],
           env: { ELECTRON_RUN_AS_NODE: "1" },
         }),
       });

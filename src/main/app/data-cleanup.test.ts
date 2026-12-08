@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { appDataRoots } from "./app-data";
 import { CLEANUP_MARKER, cleanupWorkerSource, prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup, type CleanupRequest, type CleanupRoots } from "./data-cleanup";
 
 /** The roots the cleanup works out and the request the App sends, in one place for the tests. */
@@ -11,7 +12,8 @@ type Plan = CleanupRoots & CleanupRequest;
 let directory: string, plan: Plan;
 const children: ChildProcess[] = [];
 beforeEach(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordstuff-cleanup-"));
+  // Resolved: macOS's temporary folder is under /var, a link, and cleanup refuses a folder reached through one.
+  directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "recordstuff-cleanup-")));
   plan = { userData: path.join(directory, "data"), logs: path.join(directory, "logs"), sessionData: path.join(directory, "data"),
     outputDir: path.join(directory, "videos"), media: [], parentPid: process.pid };
   await fs.mkdir(plan.userData); await fs.mkdir(plan.logs); await fs.mkdir(plan.outputDir);
@@ -218,4 +220,45 @@ it("refuses a cache folder that holds the output folder, clearing nothing", asyn
   owner.kill();
   expect(await run.exited).toBe(1);
   expect(await readSettings()).toBe("settings");
+});
+
+it("refuses app data reached through a link in a parent folder, clearing nothing", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  const elsewhere = path.join(directory, "elsewhere"); await fs.mkdir(path.join(elsewhere, "data"), { recursive: true });
+  await fs.writeFile(path.join(elsewhere, "data", "work.txt"), "someone else's");
+  await fs.symlink(elsewhere, path.join(directory, "linked-parent"), process.platform === "win32" ? "junction" : "dir");
+  for (const input of [{ ...plan, logs: path.join(directory, "linked-parent", "data") }, { ...plan, caches: [path.join(directory, "linked-parent", "data")] }]) {
+    const run = worker(input);
+    expect(await run.exited).toBe(1);
+    expect(run.messages.at(-1)).toMatch(/^error .*link/);
+  }
+  expect(await fs.readFile(path.join(elsewhere, "data", "work.txt"), "utf8")).toBe("someone else's");
+  expect(await readSettings()).toBe("settings");
+});
+
+it("keeps a protected file whose name's characters arrive split between two reads", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  const known = path.join(plan.logs, "錄影.part"); await fs.writeFile(known, "known media");
+  // The request arrives in two pieces, split inside a character of the protected name.
+  const child = spawn(process.execPath, ["-e", cleanupWorkerSource(rootsOf(plan))], { stdio: ["pipe", "pipe", "pipe"] });
+  children.push(child);
+  const messages: string[] = [];
+  createInterface({ input: child.stdout }).on("line", line => messages.push(line));
+  const line = Buffer.from(`${JSON.stringify(requestOf({ ...plan, media: [known] }))}\n`);
+  const split = line.indexOf(Buffer.from("錄")) + 1;
+  child.stdin.write(line.subarray(0, split));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  child.stdin.write(line.subarray(split));
+  await vi.waitFor(() => expect(messages).toContain("ready"));
+  child.stdin.write("commit\n"); await vi.waitFor(() => expect(messages).toContain("committed")); owner.kill();
+  expect(await new Promise(resolve => child.once("exit", resolve))).toBe(0);
+  expect(await fs.readFile(known, "utf8")).toBe("known media");
+  await expect(readSettings()).rejects.toThrow();
+});
+
+it("works out the App's folders, the versions prepared for sharing included, from the platform's locations", () => {
+  const getPath = (name: string) => `/paths/${name}`;
+  expect(appDataRoots(getPath, "darwin", {})).toEqual({ userData: "/paths/userData", logs: "/paths/logs", sessionData: "/paths/sessionData",
+    versions: path.join("/paths/home", "Library", "Caches", "RecordStuff", "Versions") });
+  expect(appDataRoots(getPath, "win32", { LOCALAPPDATA: "/local" }).versions).toBe(path.join("/local", "RecordStuff", "Cache", "Versions"));
 });

@@ -11,7 +11,7 @@ import { DIAGNOSTICS_ENV } from "../shared/pipeline-histogram";
 import { createHistoryQuit, createQuitFeedback } from "./app/quit-feedback";
 import { QuitStatus } from "./app/quit-status";
 import { installQuitCoordinator } from "./app/quit-coordinator";
-import { prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup } from "./app/data-cleanup";
+import { DATA_CLEANUP_ROOTS_ENV, prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup } from "./app/data-cleanup";
 import { appDataRoots } from "./app/app-data";
 import { DataCleanupRequest } from "./app/data-cleanup-request";
 import { RecordingResultStore } from "./recording/recording-result-store";
@@ -1808,12 +1808,17 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     },
     beforeExit: async () => {
       if (!clearData.requested) return;
-      // The cleanup works out the App's folders itself (app-data.ts, the versions prepared for sharing included); this
-      // names only what to keep. A development run's executable is Electron, which needs the App's folder.
+      // A packaged App's cleanup works out the App's folders itself (app-data.ts, the versions prepared for sharing
+      // included); this names only what to keep. A development run's executable is Electron, which needs the App's
+      // folder, and its folders may have been moved (a test host), so it is told them.
+      const own = appDataRoots(name => app.getPath(name), process.platform, process.env);
       await prepareDataCleanup({
         outputDir: settings.outputDir, parentPid: process.pid,
         media: recordingResults.all.flatMap(result => [result.partialPath, result.recordingPath].filter((file): file is string => Boolean(file))),
-      }, { executable: process.execPath, args: packaged ? [] : [app.getAppPath()] });
+      }, packaged ? { executable: process.execPath, args: [] } : {
+        executable: process.execPath, args: [app.getAppPath()],
+        env: { [DATA_CLEANUP_ROOTS_ENV]: JSON.stringify({ userData: own.userData, logs: own.logs, sessionData: own.sessionData, caches: [own.versions] }) },
+      });
       recordingResults.close();
     },
     resume: () => {

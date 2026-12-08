@@ -8,9 +8,14 @@ import { messageOf } from "../lib/errors";
 export const CLEANUP_MARKER = ".data-cleanup.json";
 /**
  * Set on the App's own executable to start it as local data cleanup instead of the App (startup-guard.ts). Whoever sets
- * it can only have the App clear its own data, which the cleanup works out itself, and keep more.
+ * it can only have the App clear folders at the App's own data locations (app-data.ts), never through a link, and keep more.
  */
 export const DATA_CLEANUP_ENV = "RECORDSTUFF_DATA_CLEANUP";
+/**
+ * A development run's own folders, as JSON CleanupRoots, for its cleanup: a test host moves them (tests/ui/hosts), and
+ * the cleanup must clear those, never the installed App's. A packaged App ignores it and works its folders out itself.
+ */
+export const DATA_CLEANUP_ROOTS_ENV = "RECORDSTUFF_DATA_CLEANUP_ROOTS";
 
 /** What cleanup clears: the App's own folders, worked out by the instance that clears them (app-data.ts), never sent to it. */
 export interface CleanupRoots {
@@ -48,8 +53,11 @@ export interface CleanupLaunch { executable: string; args: string[]; env?: Recor
  * It runs from the entry point's first import (startup-guard.ts) and is synchronous throughout, so no other code of the
  * App runs, Electron never becomes ready and Chromium starts nothing. The parent writes one line, the request, then
  * `commit` or `cancel`; this answers `ready` once the marker is written and `committed` once that is durable, or
- * `error <message>`. Before commit, the end of input (the parent closed it or exited) cancels. After commit the parent
- * closes its end and quits; this waits for its exit, at most 60 s from the start, then clears. Self-contained (its
+ * `error <message>`. Before commit, the end of input (the parent closed it or exited) cancels, as does a parent that
+ * stopped listening before `ready`. After commit the parent closes its end and quits; this waits for its exit, at most
+ * 60 s from the start, then clears. A parent that fails after sending `commit` ends this process instead of cancelling,
+ * since this no longer reads (prepareDataCleanup). Every folder it clears must be reached without a link: a link
+ * anywhere in its path, the parent folders included, refuses the whole cleanup. Self-contained (its
  * modules are required inside), so the tests run its source under Node. Reads stdin, writes stdout, returns the exit code.
  */
 export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number {
@@ -61,17 +69,19 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
   let owned = false;
   const send = (line: string): void => { fs.writeSync(1, `${line}\n`); };
   const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-  let pending = "";
+  // Bytes, decoded a whole line at a time: a character split between two reads must not become a different path.
+  let pending = Buffer.alloc(0);
   const buffer = Buffer.alloc(4096);
   /** The parent's next line, or undefined at the end of its input. */
   const readLine = (): string | undefined => {
     for (;;) {
-      const newline = pending.indexOf("\n");
+      const newline = pending.indexOf(10);
       if (newline >= 0) {
-        const line = pending.slice(0, newline);
-        pending = pending.slice(newline + 1);
+        const line = pending.subarray(0, newline).toString("utf8");
+        pending = pending.subarray(newline + 1);
         return line.trim();
       }
+      if (pending.length > 4 * 1024 * 1024) throw new Error("App data cleanup request is too long");
       let count: number;
       try { count = fs.readSync(0, buffer, 0, buffer.length, null); }
       catch (error) {
@@ -81,7 +91,7 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
         throw error;
       }
       if (count === 0) return undefined;
-      pending += buffer.toString("utf8", 0, count);
+      pending = Buffer.concat([pending, buffer.subarray(0, count)]);
     }
   };
   const writeStatus = (status: Record<string, unknown>, create = false): void => {
@@ -119,12 +129,21 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       || !Number.isSafeInteger(request.parentPid) || Number(request.parentPid) <= 0)
       throw new Error("Invalid app data cleanup request");
     const parentPid = Number(request.parentPid);
+    /** The path with every link resolved, the missing part kept as it is. */
     const canonical = (value: string): string => {
-      try { return fs.realpathSync(value); } catch (error) { if (missing(error)) return path.resolve(value); throw error; }
+      const rest: string[] = [];
+      for (let head = path.resolve(value); ; head = path.dirname(head)) {
+        try { return path.join(fs.realpathSync(head), ...rest); }
+        catch (error) { if (!missing(error) || path.dirname(head) === head) throw error; }
+        rest.unshift(path.basename(head));
+      }
     };
+    // A link anywhere in a folder's path would let whoever made it choose what is cleared (2026-12-08, council).
+    const linkFree = (value: string): boolean => canonical(value) === path.resolve(value);
     const home = canonical(os.homedir()), temp = canonical(os.tmpdir());
     const dataRoots = [...new Set([roots.userData, roots.logs, roots.sessionData].map(value => path.resolve(value)))];
     for (const root of dataRoots) {
+      if (!linkFree(root)) throw new Error("App data folder is reached through a link");
       const actual = canonical(root);
       if (inside(actual, home) || inside(actual, temp) || actual === path.parse(actual).root)
         throw new Error("Refusing to clear a broad system or home directory");
@@ -142,9 +161,10 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
     // holding or inside the output folder or protected media. Any doubt keeps it, and the rest is still cleared.
     const cacheRoots: string[] = [];
     for (const cache of caches) {
-      const actual = canonical(cache);
       const stat = lstat(cache);
       if (!stat) continue;
+      if (!linkFree(cache)) throw new Error("Cache folder is reached through a link");
+      const actual = canonical(cache);
       if (!stat.isDirectory() || stat.isSymbolicLink() || inside(actual, home) || inside(actual, temp)
         || actual === path.parse(actual).root || protectedPaths.some(keep => inside(actual, keep) || inside(keep, actual)))
         throw new Error("Refusing to clear a cache folder that is not RecordStuff's alone");
@@ -154,7 +174,8 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
     writeStatus({ version: 1, pid: process.pid, status: "waiting" }, true);
     owned = true;
     const actualMarker = canonical(marker);
-    send("ready");
+    // A parent that already gave up has closed its end: nothing was committed.
+    try { send("ready"); } catch { unlinkMarker(); return 0; }
     // Blocks until the parent answers; it always does, and its exit ends the input.
     if (readLine() !== "commit") { unlinkMarker(); return 0; }
     writeStatus({ version: 1, pid: process.pid, status: "committed" });
@@ -213,6 +234,8 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
   child.on("error", () => undefined);
   child.stdin.on("error", () => undefined);
   const lines = createInterface({ input: child.stdout });
+  const exited = new Promise<void>(resolve => { child.once("exit", () => resolve()); child.once("error", () => resolve()); });
+  let committing = false;
   try {
     await new Promise<void>((resolve, reject) => {
       // The App's executable starts more slowly than plain Node did.
@@ -228,7 +251,7 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
       const onExit = () => finish(new Error("Data cleanup helper exited before confirmation"));
       // Anything else Electron prints is not the helper's.
       const onLine = (line: string) => {
-        if (line === "ready") child.stdin.write("commit\n");
+        if (line === "ready") { committing = true; child.stdin.write("commit\n"); }
         else if (line === "committed") finish();
         else if (line.startsWith("error ")) finish(new Error(line.slice("error ".length)));
       };
@@ -236,7 +259,13 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
       child.stdin.write(`${JSON.stringify(request)}\n`);
     });
   } catch (error) {
-    if (child.stdin.writable) child.stdin.write("cancel\n");
+    if (!committing) { if (child.stdin.writable) child.stdin.write("cancel\n"); }
+    else {
+      // It may already have committed and stopped reading, and would clear on a later quit: end it, and admit the
+      // failure only once it is gone. A committed marker it leaves is reported as interrupted at the next launch.
+      child.kill("SIGKILL");
+      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5000))]);
+    }
     throw error;
   } finally {
     child.stdin.end();
