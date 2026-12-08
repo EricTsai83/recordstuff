@@ -2,10 +2,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CLEANUP_MARKER, cleanupWorkerSource, prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup, type CleanupPlan } from "./data-cleanup";
+import { CLEANUP_MARKER, cleanupWorkerSource, prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup, type CleanupRequest, type CleanupRoots } from "./data-cleanup";
 
-let directory: string, plan: CleanupPlan;
+/** The roots the cleanup works out and the request the App sends, in one place for the tests. */
+type Plan = CleanupRoots & CleanupRequest;
+let directory: string, plan: Plan;
 const children: ChildProcess[] = [];
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordstuff-cleanup-"));
@@ -28,13 +31,18 @@ const parent = () => {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   children.push(child); return child;
 };
-function worker(input = plan) {
-  const child = spawn(process.execPath, ["-e", cleanupWorkerSource(), JSON.stringify(input)], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+const rootsOf = ({ userData, logs, sessionData, caches }: Plan): CleanupRoots => ({ userData, logs, sessionData, ...(caches ? { caches } : {}) });
+const requestOf = ({ outputDir, media, parentPid }: Plan): CleanupRequest => ({ outputDir, media, parentPid });
+/** The cleanup under Node, as the quitting App drives it: the request first, then `commit` or `cancel` through `send`. */
+function worker(input = plan, deadlineMs?: number) {
+  const child = spawn(process.execPath, ["-e", cleanupWorkerSource(rootsOf(input), deadlineMs)], { stdio: ["pipe", "pipe", "pipe"] });
   children.push(child);
-  const messages: unknown[] = [];
-  child.on("message", message => messages.push(message));
+  const messages: string[] = [];
+  createInterface({ input: child.stdout }).on("line", line => messages.push(line));
+  child.stdin.on("error", () => undefined);
+  child.stdin.write(`${JSON.stringify(requestOf(input))}\n`);
   const exited = new Promise<number | null>(resolve => child.once("exit", code => resolve(code)));
-  return { child, messages, exited };
+  return { child, messages, exited, send: (line: string) => child.stdin.write(`${line}\n`) };
 }
 const readSettings = () => fs.readFile(path.join(plan.userData, "settings.json"), "utf8");
 const marker = () => path.join(plan.userData, CLEANUP_MARKER);
@@ -48,7 +56,7 @@ it("requires commit and parent exit, then removes old settings, backups, history
   const run = worker();
   await vi.waitFor(() => expect(run.messages).toContain("ready"));
   expect(await readSettings()).toBe("settings");
-  run.child.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
   const starting = waitForDataCleanup(plan.userData);
   let started = false; void starting.then(() => { started = true; });
   await new Promise(resolve => setTimeout(resolve, 150));
@@ -60,20 +68,29 @@ it("requires commit and parent exit, then removes old settings, backups, history
   expect(await fs.readFile(path.join(plan.outputDir, "video.mp4"), "utf8")).toBe("recording");
 });
 
-it("an uncommitted helper never deletes data when its parent exits", async () => {
-  const owner = parent(); plan.parentPid = owner.pid!;
+it("an uncommitted helper never deletes data when its parent goes away and its input ends", async () => {
   const run = worker(); await vi.waitFor(() => expect(run.messages).toContain("ready"));
-  owner.kill(); expect(await run.exited).toBe(0);
+  run.child.stdin.end(); expect(await run.exited).toBe(0);
   expect(await readSettings()).toBe("settings");
   await expect(fs.access(marker())).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it("cancelling a committed helper keeps the data, even if the parent quits later", async () => {
+it("a cancel before commit keeps the data and removes the marker", async () => {
   const owner = parent(); plan.parentPid = owner.pid!;
   const run = worker(); await vi.waitFor(() => expect(run.messages).toContain("ready"));
-  run.child.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
-  run.child.send("cancel"); expect(await run.exited).toBe(0);
+  run.send("cancel"); expect(await run.exited).toBe(0);
   owner.kill(); expect(await readSettings()).toBe("settings");
+  await expect(fs.access(marker())).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("a committed helper whose App never exits clears nothing and marks the cleanup failed", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  const run = worker(plan, 1500); await vi.waitFor(() => expect(run.messages).toContain("ready"));
+  run.send("commit");
+  expect(await run.exited).toBe(1);
+  expect(run.messages.at(-1)).toMatch(/^error .*did not exit/);
+  expect(await readSettings()).toBe("settings");
+  expect(JSON.parse(await fs.readFile(marker(), "utf8"))).toMatchObject({ status: "failed" });
 });
 
 it("preserves nested output folders, all MP4s and known media, without following directory links", async () => {
@@ -85,7 +102,7 @@ it("preserves nested output folders, all MP4s and known media, without following
   const external = path.join(directory, "external"); await fs.mkdir(external); await fs.writeFile(path.join(external, "keep.txt"), "outside");
   await fs.symlink(external, path.join(plan.userData, "link"), process.platform === "win32" ? "junction" : "dir");
   const run = worker(); await vi.waitFor(() => expect(run.messages).toContain("ready"));
-  run.child.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed")); owner.kill();
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed")); owner.kill();
   expect(await run.exited).toBe(0);
   expect(await fs.readFile(path.join(plan.outputDir, "notes.txt"), "utf8")).toBe("user notes");
   expect(await fs.readFile(path.join(plan.userData, ".recording.mp4"), "utf8")).toBe("partial");
@@ -113,8 +130,20 @@ it.each(["home", "ancestor", "output", "relative", "symlink"])("refuses unsafe %
 });
 
 it("preparation reports errors and retains settings instead of silently admitting quit", async () => {
-  await expect(prepareDataCleanup({ ...plan, outputDir: directory })).rejects.toThrow(/overlaps/);
+  const input = { ...plan, outputDir: directory };
+  await expect(prepareDataCleanup(requestOf(input), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(input))] })).rejects.toThrow(/overlaps/);
   expect(await readSettings()).toBe("settings");
+});
+
+it("preparation returns once the helper committed, and the helper clears after the App exits", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  await prepareDataCleanup(requestOf(plan), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(plan))] });
+  expect(JSON.parse(await fs.readFile(marker(), "utf8"))).toMatchObject({ status: "committed" });
+  expect(await readSettings()).toBe("settings");
+  owner.kill();
+  await waitForDataCleanup(plan.userData);
+  await expect(fs.access(plan.userData)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(fs.access(plan.logs)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 it("protects an output folder reached through a symlink outside the data root", async () => {
@@ -125,7 +154,7 @@ it("protects an output folder reached through a symlink outside the data root", 
   await fs.symlink(actual, link, process.platform === "win32" ? "junction" : "dir");
   plan.outputDir = link;
   const run = worker(); await vi.waitFor(() => expect(run.messages).toContain("ready"));
-  run.child.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed")); owner.kill();
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed")); owner.kill();
   expect(await run.exited).toBe(0);
   expect(await fs.readFile(path.join(actual, "notes.txt"), "utf8")).toBe("user notes");
   await expect(readSettings()).rejects.toThrow();
@@ -176,7 +205,7 @@ it("clears the versions prepared for sharing whole, MP4s included, and never a c
   await fs.link(path.join(plan.outputDir, "video.mp4"), path.join(versions, "0123", "out", "video (original).mp4"));
   const run = worker({ ...plan, caches: [versions] });
   await vi.waitFor(() => expect(run.messages).toContain("ready"));
-  run.child.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
   owner.kill();
   expect(await run.exited).toBe(0);
   await expect(fs.access(versions)).rejects.toMatchObject({ code: "ENOENT" });

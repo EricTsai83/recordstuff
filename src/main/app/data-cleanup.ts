@@ -2,195 +2,247 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { createInterface } from "node:readline";
 import { messageOf } from "../lib/errors";
 
 export const CLEANUP_MARKER = ".data-cleanup.json";
-export interface CleanupPlan {
+/**
+ * Set on the App's own executable to start it as local data cleanup instead of the App (startup-guard.ts). Whoever sets
+ * it can only have the App clear its own data, which the cleanup works out itself, and keep more.
+ */
+export const DATA_CLEANUP_ENV = "RECORDSTUFF_DATA_CLEANUP";
+
+/** What cleanup clears: the App's own folders, worked out by the instance that clears them (app-data.ts), never sent to it. */
+export interface CleanupRoots {
   userData: string;
   logs: string;
   sessionData: string;
-  outputDir: string;
-  /** Also protect media named by the failure history, including partial recordings. */
-  media: string[];
   /**
    * Folders only RecordStuff writes whose files can all be made again (plan 100: the versions prepared for sharing, in
    * the system's caches folder). Cleared whole, their MP4s included, since none is a recording; never one that holds or
-   * lies in the output folder or protected media. Absent in a plan made before them.
+   * lies in the output folder or protected media.
    */
   caches?: string[];
+}
+
+/** What the quitting App sends: what to keep, and whose exit to wait for. It names nothing to delete. */
+export interface CleanupRequest {
+  outputDir: string;
+  /** Also protect media named by the failure history, including partial recordings. */
+  media: string[];
   parentPid: number;
 }
 
 /**
- * Self-contained Node program: Electron owns profile files until it exits. Deleting
- * them inside before-quit lets Chromium recreate them during shutdown. The helper
- * only deletes after both explicit commit and parent exit, never on startup alone.
- * Keep all worker dependencies inside this function so its built source can run
- * with ELECTRON_RUN_AS_NODE, without extra packaged files or a resident service.
+ * How to start the cleanup: the App's own executable, with no argument when packaged, which refuses any
+ * (launch-arguments.ts). A test host runs the worker's source on development Electron as Node instead, through `env`.
  */
-async function cleanupWorker(): Promise<void> {
-  const fs = require("node:fs/promises") as typeof import("node:fs/promises");
+export interface CleanupLaunch { executable: string; args: string[]; env?: Record<string, string> }
+
+/**
+ * Local data cleanup, run by the App's own executable started with DATA_CLEANUP_ENV after the App has quit
+ * (2026-12-08: it ran as plain Node through ELECTRON_RUN_AS_NODE before, and that fuse is now off). Electron owns profile
+ * files until it exits, and deleting them inside before-quit lets Chromium recreate them during shutdown, so this only
+ * deletes after both an explicit commit and the parent's exit, never on startup alone.
+ *
+ * It runs from the entry point's first import (startup-guard.ts) and is synchronous throughout, so no other code of the
+ * App runs, Electron never becomes ready and Chromium starts nothing. The parent writes one line, the request, then
+ * `commit` or `cancel`; this answers `ready` once the marker is written and `committed` once that is durable, or
+ * `error <message>`. Before commit, the end of input (the parent closed it or exited) cancels. After commit the parent
+ * closes its end and quits; this waits for its exit, at most 60 s from the start, then clears. Self-contained (its
+ * modules are required inside), so the tests run its source under Node. Reads stdin, writes stdout, returns the exit code.
+ */
+export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number {
+  const fs = require("node:fs") as typeof import("node:fs");
   const path = require("node:path") as typeof import("node:path");
   const os = require("node:os") as typeof import("node:os");
-  const plan = JSON.parse(process.argv[1]!) as CleanupPlan;
-  const marker = path.join(plan.userData, ".data-cleanup.json");
+  const marker = path.join(roots.userData, ".data-cleanup.json");
   const temporary = `${marker}.${process.pid}.tmp`;
   let owned = false;
-  const writeStatus = async (status: Record<string, unknown>, create = false): Promise<void> => {
-    const handle = await fs.open(temporary, "w", 0o600);
-    try { await handle.writeFile(JSON.stringify(status)); await handle.sync(); }
-    finally { await handle.close(); }
+  const send = (line: string): void => { fs.writeSync(1, `${line}\n`); };
+  const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+  let pending = "";
+  const buffer = Buffer.alloc(4096);
+  /** The parent's next line, or undefined at the end of its input. */
+  const readLine = (): string | undefined => {
+    for (;;) {
+      const newline = pending.indexOf("\n");
+      if (newline >= 0) {
+        const line = pending.slice(0, newline);
+        pending = pending.slice(newline + 1);
+        return line.trim();
+      }
+      let count: number;
+      try { count = fs.readSync(0, buffer, 0, buffer.length, null); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EAGAIN") { sleep(20); continue; }
+        if (code === "EOF" || code === "EPIPE") return undefined; // Windows reports a closed pipe this way.
+        throw error;
+      }
+      if (count === 0) return undefined;
+      pending += buffer.toString("utf8", 0, count);
+    }
+  };
+  const writeStatus = (status: Record<string, unknown>, create = false): void => {
+    const handle = fs.openSync(temporary, "w", 0o600);
+    try { fs.writeFileSync(handle, JSON.stringify(status)); fs.fsyncSync(handle); }
+    finally { fs.closeSync(handle); }
     try {
-      if (create) await fs.link(temporary, marker); // Exclusive: never replace another helper's marker.
-      else await fs.rename(temporary, marker);
-    } finally { await fs.unlink(temporary).catch(() => undefined); }
+      if (create) fs.linkSync(temporary, marker); // Exclusive: never replace another helper's marker.
+      else fs.renameSync(temporary, marker);
+    } finally { try { fs.unlinkSync(temporary); } catch { /* renamed away */ } }
   };
   const inside = (base: string, target: string): boolean => {
     const relative = path.relative(base, target);
     return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
   };
-  const delay = () => new Promise<void>(resolve => setTimeout(resolve, 100));
   const alive = (pid: number): boolean => {
     try { process.kill(pid, 0); return true; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
   };
+  const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
+  const lstat = (target: string): import("node:fs").Stats | undefined => {
+    try { return fs.lstatSync(target); } catch (error) { if (missing(error)) return undefined; throw error; }
+  };
+  const rmdir = (target: string): void => {
+    try { fs.rmdirSync(target); }
+    catch (error) { const code = (error as NodeJS.ErrnoException).code; if (code !== "ENOTEMPTY" && code !== "ENOENT") throw error; }
+  };
+  const unlinkMarker = (): void => { try { fs.unlinkSync(marker); } catch (error) { if (!missing(error)) throw error; } };
+  const deadline = Date.now() + deadlineMs;
   try {
-    const caches = plan.caches ?? [];
-    if (![plan.userData, plan.logs, plan.sessionData, plan.outputDir, ...plan.media, ...caches].every(value => typeof value === "string" && path.isAbsolute(value)) || !Number.isSafeInteger(plan.parentPid) || plan.parentPid <= 0)
-      throw new Error("Invalid app data cleanup plan");
-    const canonical = async (value: string): Promise<string> => fs.realpath(value).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return path.resolve(value);
-      throw error;
-    });
-    const roots = [...new Set([plan.userData, plan.logs, plan.sessionData].map(value => path.resolve(value)))];
-    for (const root of roots) {
-      const actual = await canonical(root);
-      if (inside(actual, await canonical(os.homedir())) || inside(actual, await canonical(os.tmpdir())) || actual === path.parse(actual).root)
+    const request = JSON.parse(readLine() ?? "null") as Partial<CleanupRequest> | null;
+    const caches = roots.caches ?? [];
+    if (!request || typeof request.outputDir !== "string" || !Array.isArray(request.media)
+      || ![roots.userData, roots.logs, roots.sessionData, request.outputDir, ...request.media, ...caches].every(value => typeof value === "string" && path.isAbsolute(value))
+      || !Number.isSafeInteger(request.parentPid) || Number(request.parentPid) <= 0)
+      throw new Error("Invalid app data cleanup request");
+    const parentPid = Number(request.parentPid);
+    const canonical = (value: string): string => {
+      try { return fs.realpathSync(value); } catch (error) { if (missing(error)) return path.resolve(value); throw error; }
+    };
+    const home = canonical(os.homedir()), temp = canonical(os.tmpdir());
+    const dataRoots = [...new Set([roots.userData, roots.logs, roots.sessionData].map(value => path.resolve(value)))];
+    for (const root of dataRoots) {
+      const actual = canonical(root);
+      if (inside(actual, home) || inside(actual, temp) || actual === path.parse(actual).root)
         throw new Error("Refusing to clear a broad system or home directory");
-      const stat = await fs.lstat(root).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      });
+      const stat = lstat(root);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error("App data root is not a plain directory");
     }
-    const output = path.resolve(plan.outputDir), actualOutput = await canonical(output);
+    const output = path.resolve(request.outputDir), actualOutput = canonical(output);
     // If a recording folder contains a data root, its arbitrary files cannot be
     // distinguished safely from app data. Refuse instead of deleting user files.
-    const deletionRoots = [...new Set(await Promise.all(roots.map(canonical)))];
+    const deletionRoots = [...new Set(dataRoots.map(canonical))];
     if (deletionRoots.some(root => inside(actualOutput, root))) throw new Error("The output folder overlaps app data; move recordings outside app data first");
-    const originalPaths = [output, ...plan.media.map(value => path.resolve(value))];
-    const protectedPaths = [...originalPaths, ...await Promise.all(originalPaths.map(canonical))];
+    const originalPaths = [output, ...request.media.map(value => path.resolve(value))];
+    const protectedPaths = [...originalPaths, ...originalPaths.map(canonical)];
     // A cache folder is cleared whole, so it must be RecordStuff's alone: a plain folder, never a broad one, and never
     // holding or inside the output folder or protected media. Any doubt keeps it, and the rest is still cleared.
     const cacheRoots: string[] = [];
     for (const cache of caches) {
-      const actual = await canonical(cache);
-      const stat = await fs.lstat(cache).catch(() => undefined);
+      const actual = canonical(cache);
+      const stat = lstat(cache);
       if (!stat) continue;
-      if (!stat.isDirectory() || stat.isSymbolicLink() || inside(actual, await canonical(os.homedir())) || inside(actual, await canonical(os.tmpdir()))
+      if (!stat.isDirectory() || stat.isSymbolicLink() || inside(actual, home) || inside(actual, temp)
         || actual === path.parse(actual).root || protectedPaths.some(keep => inside(actual, keep) || inside(keep, actual)))
         throw new Error("Refusing to clear a cache folder that is not RecordStuff's alone");
       cacheRoots.push(actual);
     }
-    await fs.mkdir(plan.userData, { recursive: true });
-    await writeStatus({ version: 1, pid: process.pid, status: "waiting" }, true);
+    fs.mkdirSync(roots.userData, { recursive: true });
+    writeStatus({ version: 1, pid: process.pid, status: "waiting" }, true);
     owned = true;
-    const actualMarker = await canonical(marker);
-    let committed = false, cancelled = false;
-    process.on("message", message => {
-      if (message === "commit") committed = true;
-      if (message === "cancel") cancelled = true;
-    });
-    if (process.connected) process.send?.("ready");
-    const deadline = Date.now() + 60_000;
-    while (!committed && !cancelled && alive(plan.parentPid) && Date.now() < deadline) await delay();
-    if (!committed || cancelled) { await fs.unlink(marker); return; }
-    await writeStatus({ version: 1, pid: process.pid, status: "committed" });
-    if (process.connected) process.send?.("committed");
-    while (alive(plan.parentPid)) {
-      if (cancelled) { await fs.unlink(marker); return; }
+    const actualMarker = canonical(marker);
+    send("ready");
+    // Blocks until the parent answers; it always does, and its exit ends the input.
+    if (readLine() !== "commit") { unlinkMarker(); return 0; }
+    writeStatus({ version: 1, pid: process.pid, status: "committed" });
+    send("committed");
+    while (alive(parentPid)) {
       if (Date.now() >= deadline) throw new Error("App did not exit; no data was cleared");
-      await delay();
+      sleep(100);
     }
-    if (cancelled) { await fs.unlink(marker); return; }
     // Never follow directory symlinks. Retain every MP4, including partials not
     // listed in history, and an output folder nested in app data in its entirety.
-    const remove = async (target: string): Promise<void> => {
+    const remove = (target: string): void => {
       if (target === marker || target === actualMarker || protectedPaths.some(keep => inside(keep, target)) || /\.mp4$/i.test(target)) return;
-      const stat = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      });
+      const stat = lstat(target);
       if (!stat) return;
       if (stat.isDirectory() && !stat.isSymbolicLink()) {
-        for (const entry of await fs.readdir(target)) await remove(path.join(target, entry));
-        await fs.rmdir(target).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOTEMPTY" && error.code !== "ENOENT") throw error;
-        });
-      } else await fs.unlink(target);
+        for (const entry of fs.readdirSync(target)) remove(path.join(target, entry));
+        rmdir(target);
+      } else fs.unlinkSync(target);
     };
     // An outer root owns its nested roots; process it once, without losing the
     // marker that makes a simultaneous new launch wait until cleanup is done.
-    for (const root of deletionRoots.filter(root => !deletionRoots.some(other => other !== root && inside(other, root)))) await remove(root);
+    for (const root of deletionRoots.filter(root => !deletionRoots.some(other => other !== root && inside(other, root)))) remove(root);
     // The caches: every file, MP4s included (none is a recording: a link to one is only its second name), never
     // following a link out of them.
-    const clear = async (target: string): Promise<void> => {
-      const stat = await fs.lstat(target).catch(() => undefined);
+    const clear = (target: string): void => {
+      const stat = lstat(target);
       if (!stat) return;
       if (stat.isDirectory() && !stat.isSymbolicLink()) {
-        for (const entry of await fs.readdir(target)) await clear(path.join(target, entry));
-        await fs.rmdir(target).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOTEMPTY" && error.code !== "ENOENT") throw error;
-        });
-      } else await fs.unlink(target);
+        for (const entry of fs.readdirSync(target)) clear(path.join(target, entry));
+        rmdir(target);
+      } else fs.unlinkSync(target);
     };
-    for (const root of cacheRoots) await clear(root);
-    await fs.unlink(marker);
-    await fs.rmdir(plan.userData).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOTEMPTY" && error.code !== "ENOENT") throw error;
-    });
+    for (const root of cacheRoots) clear(root);
+    unlinkMarker();
+    rmdir(roots.userData);
+    return 0;
   } catch (error) {
-    if (owned) await writeStatus({ version: 1, pid: process.pid, status: "failed", error: String(error) }).catch(() => undefined);
-    if (process.connected) process.send?.({ error: String(error) });
-    process.exitCode = 1;
-  } finally { if (process.connected) process.disconnect?.(); }
+    if (owned) { try { writeStatus({ version: 1, pid: process.pid, status: "failed", error: String(error) }); } catch { /* the marker stays */ } }
+    try { send(`error ${String(error).replace(/\s+/g, " ")}`); } catch { /* the parent has gone */ }
+    return 1;
+  }
 }
 
-export function cleanupWorkerSource(): string { return `(${cleanupWorker.toString()})()`; }
+/** The worker as a Node program, for the tests. */
+export function cleanupWorkerSource(roots: CleanupRoots, deadlineMs?: number): string {
+  return `process.exitCode = (${cleanupWorker.toString()})(${JSON.stringify(roots)}, ${deadlineMs ?? "undefined"});`;
+}
 
 /** Prepare the helper, then commit only once normal quit has admitted exit. */
-export async function prepareDataCleanup(plan: CleanupPlan): Promise<void> {
-  const child = spawn(process.execPath, ["-e", cleanupWorkerSource(), JSON.stringify(plan)], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-    cwd: os.tmpdir(), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
-  });
-  // A late IPC transport error must not become an uncaught main-process error.
+export async function prepareDataCleanup(request: CleanupRequest, launch: CleanupLaunch): Promise<void> {
+  const env: NodeJS.ProcessEnv = { ...process.env, [DATA_CLEANUP_ENV]: "1" };
+  delete env["ELECTRON_RUN_AS_NODE"];
+  Object.assign(env, launch.env);
+  const child = spawn(launch.executable, launch.args, { env, cwd: os.tmpdir(), detached: true, stdio: ["pipe", "pipe", "ignore"] });
+  // A late pipe error must not become an uncaught main-process error.
   child.on("error", () => undefined);
+  child.stdin.on("error", () => undefined);
+  const lines = createInterface({ input: child.stdout });
   try {
     await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => { finish(new Error("Data cleanup helper did not become ready")); }, 5000);
+      // The App's executable starts more slowly than plain Node did.
+      const timeout = setTimeout(() => { finish(new Error("Data cleanup helper did not become ready")); }, 15_000);
       const finish = (error?: Error) => {
         clearTimeout(timeout);
         child.removeListener("error", onError);
         child.removeListener("exit", onExit);
-        child.removeListener("message", onMessage);
+        lines.removeListener("line", onLine);
         if (error) reject(error); else resolve();
       };
       const onError = (error: Error) => finish(error);
       const onExit = () => finish(new Error("Data cleanup helper exited before confirmation"));
-      const onMessage = (message: unknown) => {
-        if (message === "ready") child.send("commit", error => { if (error) finish(error); });
-        else if (message === "committed") finish();
-        else if (message && typeof message === "object" && "error" in message) finish(new Error(String(message.error)));
+      // Anything else Electron prints is not the helper's.
+      const onLine = (line: string) => {
+        if (line === "ready") child.stdin.write("commit\n");
+        else if (line === "committed") finish();
+        else if (line.startsWith("error ")) finish(new Error(line.slice("error ".length)));
       };
-      child.on("error", onError); child.on("exit", onExit); child.on("message", onMessage);
+      child.on("error", onError); child.on("exit", onExit); lines.on("line", onLine);
+      child.stdin.write(`${JSON.stringify(request)}\n`);
     });
-    child.disconnect();
-    child.unref();
   } catch (error) {
-    if (child.connected) child.send("cancel", () => { if (child.connected) child.disconnect(); });
-    child.unref();
+    if (child.stdin.writable) child.stdin.write("cancel\n");
     throw error;
+  } finally {
+    child.stdin.end();
+    lines.close();
+    child.stdout.destroy();
+    child.unref();
   }
 }
 

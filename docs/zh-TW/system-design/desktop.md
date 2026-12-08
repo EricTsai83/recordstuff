@@ -253,7 +253,7 @@ Tray 的儲存位置項目（[output-folder.ts](../../../src/main/library/output
 
 [DataCleanupRequest](../../../src/main/app/data-cleanup-request.ts) 管理「一般 → 本機 App 資料」的原生確認對話框，預設與 Escape 都是取消。Main 依目前提供的 ID 授權，對話框出現前與回答後都檢查錄影已 settle；啟動、倒數、錄影、存檔與退出期間不能清除。取消不改資料，重複請求不再開另一個對話框。一般移除保留資料；明確清除不會移除 App、重設系統權限或刪除錄影。
 
-確認後沿用正常的媒體與 metadata 退出流程，等待歷史寫入結束；使用者已確認刪除歷史，因此不再詢問未存檔紀錄的第二次同意。`beforeExit` 準備 [data-cleanup.ts](../../../src/main/app/data-cleanup.ts) 的一次性 Node 程序；與最後的限時 log flush 不同，準備失敗會拒絕退出並恢復操作。清除程序需同時收到 commit 且確認原 App 程序已退出，才清除 userData、sessionData 與 logs，包括舊格式、遷移備份與 Chromium 快取，避免 Electron 退出時把資料寫回。它使用同一個執行檔與 `ELECTRON_RUN_AS_NODE`，沒有常駐服務或額外移除工具。
+確認後沿用正常的媒體與 metadata 退出流程，等待歷史寫入結束；使用者已確認刪除歷史，因此不再詢問未存檔紀錄的第二次同意。`beforeExit` 準備 [data-cleanup.ts](../../../src/main/app/data-cleanup.ts) 的一次性 Node 程序；與最後的限時 log flush 不同，準備失敗會拒絕退出並恢復操作。清除程序需同時收到 commit 且確認原 App 程序已退出，才清除 userData、sessionData 與 logs，包括舊格式、遷移備份與 Chromium 快取，避免 Electron 退出時把資料寫回。它是 App 自己的執行檔帶 `RECORDSTUFF_DATA_CLEANUP` 環境變數啟動（2026-12-08；之前經由 `ELECTRON_RUN_AS_NODE` 以一般 Node 執行，該 fuse 現已關閉，見[架構](architecture.md#信任邊界與-ipc)）：進入點的第一個 import（[startup-guard.ts](../../../src/main/app/startup-guard.ts)）同步執行清除後結束，App 其餘的程式都不會執行，Electron 不會進入 ready，Electron 自己寫的東西都進暫存資料夾。要清除哪些資料夾由它自己以和 App 相同的方式算出（[app-data.ts](../../../src/main/app/app-data.ts)）；退出中的 App 經 stdin 只傳要保留的東西（輸出資料夾與失敗紀錄提到的媒體）和自己的程序 ID，所以設定這個變數的人最多只能讓 App 清除它自己的資料。沒有常駐服務或額外移除工具；`utilityProcess` 會隨 App 結束，不能用來執行它。
 
 清除程序拒絕檔案系統根目錄、家目錄、暫存根目錄、資料根目錄的資料夾連結，以及包含資料根目錄的儲存資料夾。以實際路徑保護位於資料目錄內的儲存資料夾（含非影片檔）、歷史紀錄指向的媒體，以及每個 `.mp4`（含部分錄影）。資料夾連結只移除連結，不沿連結刪除。保護的檔案與其上層資料夾會保留，外部儲存資料夾不受影響。系統權限紀錄、OS 管理的當機報告、系統備份與 App 資料目錄外的副本不在清除範圍。
 

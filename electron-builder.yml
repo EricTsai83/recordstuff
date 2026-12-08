@@ -15,13 +15,12 @@ extraResources:
       - "*.ico"
 asar: true
 # Electron's fuses, flipped in the executable before it is signed (docs/system-design/architecture.md#trust-boundaries-and-ipc).
-# The App holds the screen, microphone and camera permissions, so nothing else may run code as it: no Node inspector
-# (--inspect or SIGUSR1), no NODE_OPTIONS, and only the app.asar whose hash electron-builder records in the bundle.
+# The App holds the screen, microphone and camera permissions, so nothing else may run code as it: not as plain Node
+# (ELECTRON_RUN_AS_NODE), no Node inspector (--inspect or SIGUSR1), no NODE_OPTIONS, and only the app.asar whose hash
+# electron-builder records in the bundle. Local data cleanup runs as the App itself (src/main/app/data-cleanup.ts).
 # Chromium's switches have no fuse: a packaged App refuses every argument (src/main/app/launch-arguments.ts).
-# Running as plain Node stays on for now: local data cleanup's helper runs that way after the App has quit
-# (src/main/app/data-cleanup.ts) until it is moved off it.
 electronFuses:
-  runAsNode: true
+  runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
