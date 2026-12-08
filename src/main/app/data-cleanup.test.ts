@@ -321,18 +321,19 @@ it("a failure after commit keeps a marker that another process wrote", async () 
 
 it("never writes its failed status through a profile folder that became a link while it waited", async () => {
   const owner = parent(); plan.parentPid = owner.pid!;
-  const elsewhere = path.join(directory, "elsewhere"); await fs.mkdir(path.join(elsewhere, "data"), { recursive: true });
   const holder = path.join(directory, "holder"); await fs.mkdir(path.join(holder, "data"), { recursive: true });
   await fs.writeFile(path.join(holder, "data", "settings.json"), "settings");
   const input = { ...plan, userData: path.join(holder, "data"), sessionData: path.join(holder, "data") };
   const run = worker(input); await vi.waitFor(() => expect(run.messages).toContain("ready"));
   run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
-  await fs.rename(holder, path.join(directory, "moved"));
-  await fs.symlink(elsewhere, holder, process.platform === "win32" ? "junction" : "dir");
+  // The link leads back to the profile itself, where this helper's own marker is: only the link check can stop the write.
+  const moved = path.join(directory, "moved");
+  await fs.rename(holder, moved);
+  await fs.symlink(moved, holder, process.platform === "win32" ? "junction" : "dir");
   owner.kill();
   expect(await run.exited).toBe(1);
-  await expect(fs.access(path.join(elsewhere, "data", CLEANUP_MARKER))).rejects.toMatchObject({ code: "ENOENT" });
-  expect(await fs.readFile(path.join(directory, "moved", "data", "settings.json"), "utf8")).toBe("settings");
+  expect(JSON.parse(await fs.readFile(path.join(moved, "data", CLEANUP_MARKER), "utf8"))).toMatchObject({ status: "committed" });
+  expect(await fs.readFile(path.join(moved, "data", "settings.json"), "utf8")).toBe("settings");
 });
 
 it("a cache that does not exist under a linked folder neither stops nor delays the cleanup", async () => {

@@ -165,13 +165,17 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       const stat = lstat(root);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error("App data root is not a plain directory");
     }
-    // What to keep only: a drive the native call cannot name (some Windows virtual drives answer EISDIR, EINVAL or
-    // UNKNOWN) is named by resolving its links instead of refusing the cleanup; it cannot hold app data, whose own names
-    // were resolved. Any other error (no permission, a loop) refuses, since the folder's real place is then unknown.
+    // What to keep only: a drive the native call cannot name (some Windows virtual drives answer EISDIR, EINVAL,
+    // UNKNOWN or ENOTSUP) is named by resolving its links instead of refusing the cleanup; it cannot hold app data, whose
+    // own names were resolved. A drive that is not there (an unplugged one: ENOENT, which canonical() gives only for a
+    // missing root) holds nothing and no link, so it keeps its name as written. Any other error (no permission, a loop)
+    // refuses, since the folder's real place is then unknown.
     const keptName = (value: string): string => {
       try { return canonical(value); }
       catch (error) {
-        if (!["EISDIR", "EINVAL", "UNKNOWN", "ENOTSUP"].includes(String((error as NodeJS.ErrnoException).code))) throw error;
+        const code = String((error as NodeJS.ErrnoException).code);
+        if (code === "ENOENT") return path.resolve(value);
+        if (!["EISDIR", "EINVAL", "UNKNOWN", "ENOTSUP"].includes(code)) throw error;
         return canonical(value, fs.realpathSync);
       }
     };
