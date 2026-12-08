@@ -213,6 +213,26 @@ describe("settings window lifecycle", () => {
     expect([failed.applied, failed.preparing, failed.failure]).toEqual([false, undefined, "This file could not be made. Try again."]);
   });
 
+  it("writes a Share… morph's stutter the page reports to the log, with main's delay since the opening, and refuses a malformed one (2026-12-08)", async () => {
+    const s = setup({ share: vi.fn(async () => true as const) });
+    s.live.library = { dir: "/d", loading: false, failed: false, files: [{ id: "abc", path: "/d/a.mp4", name: "a.mp4", size: 1, recordedAt: 0, version: "1" }] };
+    s.panel.show();
+    const report = (value: unknown) => mock.handlers.get("settings:share-stutter")!(s.event(), value);
+    const stutter = { opening: true, durationMs: 465, frames: 12, longest: [{ atMs: 70, ms: 200 }], pageWorkMs: 3, nth: 1, sincePageMs: 42_000 };
+    await s.choose(s.event(), "recordingShare:abc", { action: "open" });
+    await report(stutter);
+    expect(s.log).toHaveBeenLastCalledWith(expect.stringMatching(/^share: the opening stuttered: longest frames 200 ms at 70 ms; .*; main longest delay \d+ ms; .*versions idle$/));
+    // A closing has no opening of its own to have watched main since.
+    await report({ ...stutter, opening: false });
+    expect(s.log).toHaveBeenLastCalledWith(expect.stringContaining("main not measured"));
+    const lines = s.log.mock.calls.length;
+    expect(() => report({ ...stutter, extra: 1 })).toThrow();
+    expect(() => report({ ...stutter, longest: [] })).toThrow();
+    expect(() => report({ ...stutter, durationMs: Number.NaN })).toThrow();
+    expect(() => mock.handlers.get("settings:share-stutter")!({ sender: {}, senderFrame: {} }, stutter)).toThrow();
+    expect(s.log.mock.calls.length).toBe(lines);
+  });
+
   it("drops Escapes for a second after a video's fullscreen ended, and a held Escape's repeats always", async () => {
     vi.useFakeTimers();
     try {

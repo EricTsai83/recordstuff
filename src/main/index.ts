@@ -1047,6 +1047,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     log,
   });
   const settingsWindow = new SettingsWindow({
+    sharePreparing: () => sharing.working,
     geometry: new SettingsWindowState(path.join(app.getPath("userData"), "settings-window.json"), log),
     cameraPreview: (page) => studioLink.watch("preview", page),
     levels: (page) => studioLink.watch("levels", page),

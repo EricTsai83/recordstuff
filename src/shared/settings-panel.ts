@@ -12,6 +12,7 @@ import type { Language } from "./i18n";
 import type { ErrorCode, RecordingState } from "./state";
 import type { RecordingFailure } from "./recording-result";
 import type { LibraryLayout } from "./appearance";
+import type { ShareStutter } from "./share-stutter";
 
 export interface SettingsChoice {
   id: string;
@@ -423,6 +424,8 @@ export const SETTINGS_CHANNELS = {
   microphoneLevel: "settings:microphone-level",
   /** Whether the Recording Studio is open and in sight (plan 075, D20): a Live preview lasts only while it is. */
   watchStudio: "settings:watch-studio",
+  /** A Share… morph that stuttered (share-stutter.ts), for the log: the page measured it, only main can write it down. */
+  shareStutter: "settings:share-stutter",
 } as const;
 /** A recording's new name, as typed in its card (group `recordingFile:<id>`); main checks it before renaming. */
 export interface RenameChoice { action: "rename"; name: string }
@@ -529,6 +532,8 @@ export interface SettingsBridge {
   onMicrophoneLevel?(callback: (level: MicrophoneLevel) => void): () => void;
   /** The Recording Studio is open and in sight, or no longer is (D20): main lets a Live preview go once it is not. */
   watchStudio?(open: boolean): Promise<void>;
+  /** A Share… morph stuttered (share-stutter.ts): main writes it to the log. */
+  reportShareStutter?(report: ShareStutter): Promise<void>;
 }
 /** A recording's inputs' loudest samples since the last levels, linear (1 is full scale). */
 export interface StudioLevels { system: number; microphone?: number }

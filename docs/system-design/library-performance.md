@@ -65,6 +65,12 @@ Cost accepted: lengths fill in over the first moments in a large folder, and eac
 | `overflow-clip-margin: 8px` on the same element | The paint containment that `content-visibility` brings does not cut the cards' state outlines, drawn 5 px outside each card | — |
 | Search filters a deferred copy of the query (`useDeferredValue`) | The field answers every key at once, and the list follows in an interruptible background render, with no fixed delay as a debounce would add | The list briefly lags the field. A search the app clears itself (an entry bringing a recording) uses the live value (`queryNow`) so the card it focuses exists, at the price of one synchronous render |
 
+### Share…'s morph
+
+Share… opens and closes as a view transition (`share-morph`, [library.ts](../../src/renderer/settings/controller/library.ts)). Its first run after a new build, an update or a while unused can stall one or two frames for 100–270 ms; later runs are smooth (2026-12-08). Measured on macOS, the page and main were idle meanwhile: the GPU process was waiting for Metal to compile the render pipelines the morph needs, which the system keeps in its own cache and drops on its own schedule. Removing the morph's blur did not avoid it, and it could not be made to happen at will, so it is not fixed yet.
+
+Instead, each morph measures its frames, and one with a frame of 100 ms or longer (`SHARE_STUTTER_FRAME_MS`, [share-stutter.ts](../../src/shared/share-stutter.ts)) writes one line to the app's log, starting `share: the opening stuttered`: the longest frames and when they came, the page's own work in its slow frames (from the browser's long animation frames), main's longest event-loop delay since Share… was asked to open, which opening since the page loaded, how long the app has been up, and whether versions were being prepared. Long frames with little page work and little main delay point at the GPU, as measured; much page work or main delay points at the app. Decide on a fix (a warm-up morph, or a transform-only animation) from those lines.
+
 ## What is deliberately not done
 
 ### List virtualization

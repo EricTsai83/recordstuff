@@ -19,6 +19,7 @@ import {
   view,
 } from "./core";
 import { playingItem } from "./player";
+import { pageWorkOf, shareStutterOf, type LongFrame } from "../../../shared/share-stutter";
 import { PROBLEM_TOAST_MS, setRestoring, showToast, toastNode, watchVideo } from "./toast";
 
 export let libraryError: string | undefined;
@@ -242,6 +243,42 @@ export function morphDuration(rect: { left: number; top: number; width: number; 
   const growth = Math.abs(panel - rect.width) / 2;
   return Math.round(Math.min(400, Math.max(240, 200 + 0.32 * (travel + growth))));
 }
+/** Share… openings since the page loaded, for a stutter's report. */
+let shareOpenings = 0;
+/**
+ * Watches the page's frames from now until the returned function is called, then reports a morph that stuttered to
+ * main for the log (share-stutter.ts): each frame's length, and of the browser's long animation frames, the page's own
+ * work in them, which tells the page's slowness from a wait on the GPU.
+ */
+function watchMorph(opening: boolean): () => void {
+  const nth = opening ? ++shareOpenings : shareOpenings;
+  const start = performance.now();
+  const frames: Array<[number, number]> = [];
+  let last = start;
+  let watching = true;
+  const tick = (now: number): void => {
+    if (!watching) return;
+    frames.push([now - start, now - last]);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  let pageWorkMs = 0;
+  const count = (entries: PerformanceEntryList): void => { pageWorkMs += pageWorkOf(entries as unknown as LongFrame[], start); };
+  let observer: PerformanceObserver | undefined;
+  try {
+    observer = new PerformanceObserver((list) => count(list.getEntries()));
+    observer.observe({ type: "long-animation-frame" });
+  } catch { observer = undefined; }
+  return () => {
+    watching = false;
+    const durationMs = performance.now() - start;
+    // The frames still queued for the observer are counted before it stops.
+    if (observer) { count(observer.takeRecords()); observer.disconnect(); }
+    const report = shareStutterOf(frames, pageWorkMs, { opening, durationMs, nth, sincePageMs: performance.now() });
+    if (report) void window.settings.reportShareStutter?.(report).catch(() => undefined);
+  };
+}
 /**
  * Runs `update` as Share…'s morph (2026-11-01): card `id`'s picture grows into the panel when `opening`, the panel
  * shrinks back into it when not. Only those two are captured; the page draws live under them. Without view transitions,
@@ -257,6 +294,7 @@ function morph(id: string, opening: boolean, update: () => void): Promise<void> 
   // Measured before anything changes, so reading the picture's place costs no restyle of its own.
   const duration = morphDuration(picture()!.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
   const root = document.documentElement;
+  const watched = watchMorph(opening);
   root.dataset.shareMorph = "";
   if (opening) picture()!.style.viewTransitionName = MORPH;
   const transition = begin(() => {
@@ -277,6 +315,7 @@ function morph(id: string, opening: boolean, update: () => void): Promise<void> 
     const shown = picture();
     if (shown) shown.style.viewTransitionName = "";
     delete root.dataset.shareMorph;
+    watched();
   });
 }
 /** How long Share… waits for main's answer before it opens anyway, its states following in main's next push. */

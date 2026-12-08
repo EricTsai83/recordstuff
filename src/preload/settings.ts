@@ -36,6 +36,7 @@ const bridge: SettingsBridge = {
   watchLevels: (watching) => ipcRenderer.invoke("settings:watch-levels", watching),
   watchStudio: (open) => ipcRenderer.invoke("settings:watch-studio", open),
   watchMicrophoneLevel: (watching) => ipcRenderer.invoke("settings:watch-microphone-level", watching),
+  reportShareStutter: (report) => ipcRenderer.invoke("settings:share-stutter", report),
   onMicrophoneLevel: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, level: MicrophoneLevel): void => callback(level);
     ipcRenderer.on("settings:microphone-level", listener);
