@@ -6,9 +6,9 @@
  * The window changes size at once, with nothing covering it, the same way on every platform (the maintainer's choice of
  * 2026-12-08, after recordings of nine transitions): Windows' own full screen, and on macOS the window moved over the
  * whole display and lifted above the menu bar and the Dock. The page lays out as the picture alone and says it has drawn
- * (`drawn`). Recorded at 60 frames a second on macOS, the windowed frame was followed directly by the full-screen one, and
- * back: the window's new size reached the screen with the page's frame at that size. Players such as mpv and IINA go full
- * screen this way when not in macOS's own full screen.
+ * (`drawn`). Recorded at 60 frames a second on macOS, the built app shows one frame on the way in with the window grown
+ * before its page has redrawn, and one to three on the way out (17–50 ms), which the maintainer did not see by eye and
+ * accepted (2026-12-08). Players such as mpv and IINA go full screen this way when not in macOS's own full screen.
  *
  * macOS's own full screen takes a Space and animates for 0.5–0.7 s, the picture lagging the frame (2026-10-05); its
  * simple full screen animates the frame for about 370 ms, blocking main, which a black curtain hid until 2026-12-08 at the
@@ -65,10 +65,17 @@ export function backingWindowOptions(): BrowserWindowConstructorOptions {
   };
 }
 
-/** The full-screen window's level on macOS while it is in front: above the menu bar (24), the backing (25) and the Dock. */
+/**
+ * The full-screen window's level on macOS while it is in front: one above the backing's, so above the menu bar and the
+ * Dock too.
+ */
 export const FULL_SCREEN_LEVEL = "pop-up-menu";
-/** The backing's level: above the menu bar, below the full-screen window. */
-export const BACKING_LEVEL = "status";
+export const FULL_SCREEN_RELATIVE_LEVEL = 1;
+/**
+ * The backing's level: above the menu bar, whose items sit at the `status` level and showed at the top corners when the
+ * backing was there too (desktop round, 2026-12-08), and below the full-screen window.
+ */
+export const BACKING_LEVEL = "pop-up-menu";
 
 type Phase = "windowed" | "entering" | "full" | "leaving";
 
@@ -114,7 +121,7 @@ export class WindowFullScreen {
         this.fullScreenable = window.isFullScreenable();
         window.setFullScreenable(false);
         window.setWindowButtonVisibility(false);
-        window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL);
+        window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL);
         window.setBounds(this.options.display(window), false);
       } else window.setFullScreen(true);
     }
@@ -158,7 +165,7 @@ export class WindowFullScreen {
   /** The window is in front again: above the menu bar, with the backing beneath it once the page has drawn (macOS). */
   focused(window: BrowserWindow): void {
     if (!this.lifted(window)) return;
-    window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL);
+    window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL);
     if (this.phase === "full") this.showBacking(window);
   }
 

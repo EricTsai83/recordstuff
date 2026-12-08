@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BrowserWindow } from "electron";
-import { FULL_SCREEN_LEVEL, FULL_SCREEN_TIMING, WindowFullScreen, type Backing } from "./window-full-screen";
+import { FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL, FULL_SCREEN_TIMING, WindowFullScreen, type Backing } from "./window-full-screen";
+
+/** The window above the backing, which is above the menu bar's items (desktop round, 2026-12-08). */
+const LIFTED = `${FULL_SCREEN_LEVEL}+${FULL_SCREEN_RELATIVE_LEVEL}`;
 
 class FakeBacking implements Backing {
   shown = false;
@@ -28,7 +31,7 @@ function fakeWindow(full = false) {
     setWindowButtonVisibility: (value: boolean) => { state.buttons = value; },
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
-    setAlwaysOnTop: (value: boolean, level?: string) => { state.level = value ? level : undefined; },
+    setAlwaysOnTop: (value: boolean, level?: string, relative?: number) => { state.level = value ? `${level}+${relative ?? 0}` : undefined; },
     focus: () => { state.focused++; },
     isFocused: () => state.isFocused,
     getBounds: () => state.bounds,
@@ -51,7 +54,7 @@ it("moves the window over the whole display at once on macOS, with no simple ful
   const full = make("darwin"), window = fakeWindow();
   expect(full.enter(window)).toBe(true);
   // At once: no curtain, no animation; above the menu bar and the Dock, the system's own full screen (⌃⌘F) off meanwhile.
-  expect(window.state).toMatchObject({ simple: false, full: false, bounds: DISPLAY, level: FULL_SCREEN_LEVEL, buttons: false, fullScreenable: false });
+  expect(window.state).toMatchObject({ simple: false, full: false, bounds: DISPLAY, level: LIFTED, buttons: false, fullScreenable: false });
   expect(full.isActive(window)).toBe(true);
   // The backing lies beneath only once the page has drawn full screen.
   expect(backing).toBeUndefined();
@@ -85,13 +88,13 @@ it("steps down for another app in front (⌘Tab) and back up with the focus, the
   full.blurred(window);
   expect(window.state.level).toBeUndefined();
   full.focused(window);
-  expect(window.state.level).toBe(FULL_SCREEN_LEVEL);
+  expect(window.state.level).toBe(LIFTED);
   expect(backing).toBeUndefined();
   full.drawn(window);
   full.blurred(window);
   expect([window.state.level, backing?.shown]).toEqual([undefined, false]);
   full.focused(window);
-  expect([window.state.level, backing?.shown]).toEqual([FULL_SCREEN_LEVEL, true]);
+  expect([window.state.level, backing?.shown]).toEqual([LIFTED, true]);
   // Windowed again, the focus changes nothing.
   full.leave(window);
   full.drawn(window);
