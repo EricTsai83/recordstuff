@@ -24,11 +24,8 @@ it("groups cards by day, drags a file out through main, and plays, trashes and c
     groups: [{ id: "outputFolder", label: "Output folder", tab: "recording", kind: "actions", enabled: true, choices: [{ id: "reveal", label: "Show in Finder", enabled: true, checked: false }] }],
     library: { folder: "~/Movies/RecordStuff", summary: "3 recordings · 400 MB", items: [item("a", "Today", "Standup"), item("b", "Today", "Design review"), item("c", "Yesterday", "Demo")] } };
   let current = base;
-  let endedByMain = false;
   const choose = vi.fn(async (group: string, choice: unknown) => {
     if (group === "recordingFile:a" && choice === "trash") current = { ...base, library: { ...base.library!, items: base.library!.items.slice(1) } };
-    // Full screen answers once the viewer has left it, with where the video was; ended by main, with nothing.
-    if (typeof choice === "object") return endedByMain ? { view: current, applied: false } : { view: current, applied: true, playback: { time: 42, playing: false, volume: 0.5, muted: true } };
     // A drag's reply carries the view main now counts as the page's: what changed meanwhile arrives only with it.
     if (choice === "drag") return { view: { ...current, revision: 2.5, library: { ...current.library!, summary: "3 recordings · 401 MB" } }, applied: true };
     return { view: current, applied: true };
@@ -36,8 +33,10 @@ it("groups cards by day, drags a file out through main, and plays, trashes and c
   const close = vi.spyOn(window, "close").mockImplementation(() => {});
   let push!: (view: SettingsView) => void;
   let hidden!: () => void;
+  let ended!: () => void;
+  const fullScreen = vi.fn(async () => true);
   window.settings = { read: async () => base, capture: async () => base, choose, ready: async () => {}, onChanged: cb => { push = cb; return () => {}; },
-    onHidden: cb => { hidden = cb; return () => {}; } };
+    onHidden: cb => { hidden = cb; return () => {}; }, fullScreen, onFullScreenEnded: cb => { ended = cb; return () => {}; } };
   await import("../settings");
   await vi.waitFor(() => expect(document.querySelectorAll(".clip")).toHaveLength(3));
   expect([...document.querySelectorAll(".library-day")].map(day => [day.querySelector("h2")!.textContent, day.querySelectorAll(".clip").length])).toEqual([["Today", 2], ["Yesterday", 1]]);
@@ -122,55 +121,41 @@ it("groups cards by day, drags a file out through main, and plays, trashes and c
   expect(close).not.toHaveBeenCalled();
   expect(document.querySelector(".player[data-open]")).toBeNull();
   click(first.querySelector("button")!); player = document.querySelector(".player")!;
-  // Full screen is a window of its own (2026-10-05): the player asks main, waits, and goes on from where it ended.
   const playerVideo = player.querySelector("video")!;
   // The page's own controls (2026-10-05): none of Chromium's, whose full-screen button would grow this window.
   expect([playerVideo.controls, Boolean(player.querySelector(".pc-seek")), document.getElementById("player-fullscreen")!.getAttribute("aria-label")]).toEqual([false, true, "Full screen"]);
+  // Full screen is this window (issue #88): the same video, playing on; the button, a double-click and the page's own
+  // fullscreen each go in, and the button or F back out.
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause");
+  const isFull = (): boolean => Boolean(document.querySelector(".player[data-full-screen]"));
   click(document.getElementById("player-fullscreen")!);
-  await vi.waitFor(() => expect(choose).toHaveBeenLastCalledWith("recordingFile:a", { action: "fullscreen", state: { time: 0, playing: false, volume: 1, muted: false } }));
-  await vi.waitFor(() => expect([playerVideo.currentTime, playerVideo.volume, playerVideo.muted]).toEqual([42, 0.5, true]));
-  expect([Boolean(document.querySelector(".player[data-open]")), pause.mock.calls.length > 0]).toEqual([true, true]);
-  // A double-click asks the same, as does the page's own fullscreen, which is handed over at once.
-  const calls = (): number => choose.mock.calls.filter(([, choice]) => typeof choice === "object").length;
-  await vi.waitFor(() => expect(calls()).toBe(1));
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  expect(fullScreen).toHaveBeenCalledWith("enter");
+  click(document.getElementById("player-fullscreen")!);
+  await vi.waitFor(() => expect(isFull()).toBe(false));
+  expect(fullScreen).toHaveBeenCalledWith("leave");
   playerVideo.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(calls()).toBe(2));
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  click(document.getElementById("player-fullscreen")!);
+  await vi.waitFor(() => expect(isFull()).toBe(false));
   const exitFullscreen = vi.fn(async () => {});
   Object.defineProperty(document, "exitFullscreen", { value: exitFullscreen, configurable: true });
   Object.defineProperty(document, "fullscreenElement", { value: playerVideo, configurable: true });
   document.dispatchEvent(new Event("fullscreenchange", { bubbles: true }));
   Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
-  await vi.waitFor(() => expect([exitFullscreen.mock.calls.length, calls()]).toEqual([1, 3]));
+  await vi.waitFor(() => expect([exitFullscreen.mock.calls.length, isFull()]).toEqual([1, true]));
+  expect([Boolean(document.querySelector(".player[data-open]")), pause.mock.calls.length, choose.mock.calls.some(([, choice]) => typeof choice === "object")]).toEqual([true, 0, false]);
+  // Hidden (⌘H) while it plays full screen: the player stops, and main's end lays it out windowed.
+  hidden();
+  expect(pause).toHaveBeenCalled();
+  ended();
+  await vi.waitFor(() => expect(isFull()).toBe(false));
   pause.mockRestore();
-  // Ended by main (RecordStuff hidden): no state comes back, and the player stays paused rather than sounding unseen (review pass 2, F1).
-  endedByMain = true;
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async () => {});
-  await new Promise(resolve => setTimeout(resolve, 0));
-  play.mockClear();
-  Object.defineProperty(playerVideo, "paused", { value: false, configurable: true });
+  // In again, and out with F: the player stays open.
   click(document.getElementById("player-fullscreen")!);
-  await vi.waitFor(() => expect(calls()).toBe(4));
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(play).not.toHaveBeenCalled();
-  delete (playerVideo as Partial<{ paused: boolean }>).paused;
-  endedByMain = false;
-  // Hidden (⌘H) while it plays: the player stops; and a full screen the viewer left playing, answered after the
-  // hide (it was still fading out), does not start it again unseen (review 2026-10-05).
-  const pauses = vi.spyOn(HTMLMediaElement.prototype, "pause");
-  hidden();
-  expect(pauses).toHaveBeenCalled();
-  let answer!: (result: unknown) => void;
-  choose.mockImplementationOnce(() => new Promise(resolve => { answer = resolve as (result: unknown) => void; }));
-  click(document.getElementById("player-fullscreen")!);
-  await vi.waitFor(() => expect(calls()).toBe(5));
-  hidden();
-  play.mockClear();
-  answer({ view: current, applied: true, playback: { time: 3, playing: true, volume: 1, muted: false } });
-  await vi.waitFor(() => expect(playerVideo.currentTime).toBe(3));
-  expect(play).not.toHaveBeenCalled();
-  pauses.mockRestore();
-  play.mockRestore();
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  playerVideo.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "f", cancelable: true }));
+  await vi.waitFor(() => expect(isFull()).toBe(false));
   // A quick press after the fullscreen ended belongs to that exit: the player stays.
   const now = vi.spyOn(performance, "now").mockReturnValue(performance.now());
   const quick = new KeyboardEvent("keydown", { bubbles: true, key: "Escape", cancelable: true  });

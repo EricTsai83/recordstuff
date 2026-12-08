@@ -33,6 +33,8 @@ it("settings preload uses exactly the settings channels main handles and sends",
   await bridge.watchMicrophoneLevel(true);
   bridge.onMicrophoneLevel(() => {})();
   await bridge.reportShareStutter({});
+  await bridge.fullScreen("enter");
+  bridge.onFullScreenEnded(() => {})();
   expect([...electron.used].sort()).toEqual(Object.values(SETTINGS_CHANNELS).sort());
 });
 

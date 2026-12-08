@@ -1,8 +1,6 @@
-/** The embedded player: which recording plays, its error, and the hand-off to and back from full screen. */
+/** The embedded player: which recording plays, its error, and its full screen in this window (issue #88). */
 import type { LibraryItemView } from "../../../shared/settings-panel";
-import type { FullScreenChoice, PlaybackState } from "../../../shared/video-player";
-import { playbackOf } from "../../player/player-state";
-import { announce, clearFeedback, draw, focus, render, text } from "./core";
+import { announce, clearFeedback, draw, focus, text } from "./core";
 import { forgetMenu } from "./library";
 
 export let playingItem: LibraryItemView | undefined;
@@ -18,7 +16,6 @@ const fitRatio = (width: number, height: number): number | undefined =>
   width > 0 && height > 0 ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, width / height)) : undefined;
 export let playerVideo: HTMLVideoElement | null = null;
 export let fullScreenPending = false;
-let hideCount = 0;
 let escapeClosed = -Infinity;
 export const settlingEscape = (): boolean => {
   const elapsed = performance.now() - escapeClosed;
@@ -43,6 +40,8 @@ export function openPlayer(item: LibraryItemView, start?: number): void {
 }
 export function closePlayer(restore = true): void {
   const id = playingItem?.id;
+  // Closed while full screen (its recording gone from the list): the window comes back first.
+  if (playerFullScreen === "on") void leaveFullScreen();
   playerVideo?.pause();
   playerVideo?.removeAttribute("src");
   playerVideo?.load();
@@ -67,40 +66,79 @@ export function playerFailed(): void {
 export function markEscapeClosed(): void {
   escapeClosed = performance.now();
 }
-/** The window was hidden: playback pauses, and a full-screen hand-off still pending comes back paused. */
+/** The window was hidden: playback pauses. */
 export function playerHidden(): void {
-  hideCount++;
   playerVideo?.pause();
 }
-export async function playFullScreen(): Promise<void> {
-  const item = playingItem,
-    video = playerVideo;
-  if (!item || !video || fullScreenPending) return;
-  const state = playbackOf(video);
-  fullScreenPending = true;
-  video.pause();
+/**
+ * A recording played full screen (issue #88, the maintainer's choice of 2026-12-08): this window becomes full screen
+ * behind a black curtain, the player's dialog lays out as the picture alone, and the curtain fades away, the same
+ * video playing on throughout: nothing loads again, the picture never stops. Leaving runs the same way back.
+ * `entering` lays out windowed until main has covered the display; `leaving` stays full screen until it has again.
+ */
+export type PlayerFullScreen = "off" | "entering" | "on" | "leaving";
+export let playerFullScreen: PlayerFullScreen = "off";
+/** Read again after an await, where another step may have moved it. */
+const currentFullScreen = (): PlayerFullScreen => playerFullScreen;
+/** Laid out full screen: the picture alone, the controls large. */
+export const fullScreenLayout = (): boolean => playerFullScreen === "on" || playerFullScreen === "leaving";
+function setPlayerFullScreen(next: PlayerFullScreen): void {
+  playerFullScreen = next;
+  fullScreenPending = next !== "off";
+  if (fullScreenLayout()) document.documentElement.dataset.fullScreen = "player";
+  else delete document.documentElement.dataset.fullScreen;
   draw();
-  let end: PlaybackState = { ...state, playing: false };
-  const hides = hideCount;
-  try {
-    const result = await window.settings.choose(`recordingFile:${item.id}`, {
-      action: "fullscreen",
-      state,
-    } satisfies FullScreenChoice);
-    render(result.view);
-    end = result.playback ?? end;
-  } catch {
-    /* No viewer opened: retain the paused handoff state. */
-  } finally {
-    fullScreenPending = false;
-    draw();
+}
+/**
+ * Once the viewport has its new size and the page has drawn at it: main then uncovers the display. A window already
+ * at that size (one full screen before) has no resize to wait for; main uncovers anyway after its own limit.
+ */
+async function drawnAtNewSize(before: { width: number; height: number }): Promise<void> {
+  if (window.innerWidth === before.width && window.innerHeight === before.height)
+    await new Promise<void>((resolve) => {
+      const done = (): void => { clearTimeout(timer); window.removeEventListener("resize", done); resolve(); };
+      const timer = setTimeout(done, 300);
+      window.addEventListener("resize", done);
+    });
+  for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+const viewport = (): { width: number; height: number } => ({ width: window.innerWidth, height: window.innerHeight });
+/** Full screen, or back out of it: the button, F, a double-click and the page's own full-screen request. */
+export function playFullScreen(): Promise<void> {
+  return playerFullScreen === "on" ? leaveFullScreen() : enterFullScreen();
+}
+async function enterFullScreen(): Promise<void> {
+  const step = window.settings.fullScreen;
+  if (!playingItem || !playerVideo || playerFullScreen !== "off" || !step) return;
+  const item = playingItem, before = viewport();
+  setPlayerFullScreen("entering");
+  const entered = await step("enter").catch(() => false);
+  if (currentFullScreen() !== "entering") return;
+  if (!entered || playingItem?.id !== item.id) {
+    if (entered) void step("leave").catch(() => false);
+    setPlayerFullScreen("off");
+    return;
   }
-  if (playingItem?.id !== item.id || playerVideo !== video) return;
-  if (hideCount !== hides) end = { ...end, playing: false };
+  setPlayerFullScreen("on");
+  playerVideo?.focus({ preventScroll: true });
+  await drawnAtNewSize(before);
+  void step("drawn").catch(() => false);
+}
+export async function leaveFullScreen(): Promise<void> {
+  const step = window.settings.fullScreen;
+  if (playerFullScreen !== "on" || !step) return;
+  const before = viewport();
+  setPlayerFullScreen("leaving");
+  const left = await step("leave").catch(() => false);
+  if (currentFullScreen() !== "leaving") return;
   markEscapeClosed();
-  video.volume = end.volume;
-  video.muted = end.muted;
-  video.currentTime = end.time;
-  if (end.playing) void video.play().catch(() => {});
-  video.focus({ preventScroll: true });
+  setPlayerFullScreen("off");
+  playerVideo?.focus({ preventScroll: true });
+  if (!left) return;
+  await drawnAtNewSize(before);
+  void step("drawn").catch(() => false);
+}
+/** Main ended full screen itself (the window hidden or closed, or the system took it out): the page lays out windowed. */
+export function fullScreenEnded(): void {
+  if (playerFullScreen !== "off") setPlayerFullScreen("off");
 }

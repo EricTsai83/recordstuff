@@ -426,7 +426,17 @@ export const SETTINGS_CHANNELS = {
   watchStudio: "settings:watch-studio",
   /** A Share… morph that stuttered (share-stutter.ts), for the log: the page measured it, only main can write it down. */
   shareStutter: "settings:share-stutter",
+  /**
+   * A recording played full screen in this window, the video playing on (issue #88): the page asks to `enter` or
+   * `leave`, and says once it has `drawn` at the new size, when main uncovers the display (window-full-screen.ts).
+   */
+  fullScreen: "settings:full-screen",
+  /** Main ended full screen itself (the window hidden or left full screen by the system): the page lays out windowed. */
+  fullScreenEnded: "settings:full-screen-ended",
 } as const;
+/** The page's steps in and out of full screen (SETTINGS_CHANNELS.fullScreen). */
+export type FullScreenStep = "enter" | "drawn" | "leave";
+export const FULL_SCREEN_STEPS: readonly FullScreenStep[] = ["enter", "drawn", "leave"];
 /** A recording's new name, as typed in its card (group `recordingFile:<id>`); main checks it before renaming. */
 export interface RenameChoice { action: "rename"; name: string }
 export function isRenameChoice(value: unknown): value is RenameChoice {
@@ -534,6 +544,13 @@ export interface SettingsBridge {
   watchStudio?(open: boolean): Promise<void>;
   /** A Share… morph stuttered (share-stutter.ts): main writes it to the log. */
   reportShareStutter?(report: ShareStutter): Promise<void>;
+  /**
+   * Full screen for the playing recording (issue #88): `enter` resolves true once the window is full screen under the
+   * curtain, `leave` once it is windowed again under it, false when refused; `drawn` follows each at the new size.
+   */
+  fullScreen?(step: FullScreenStep): Promise<boolean>;
+  /** Main ended full screen itself; the page lays out windowed. */
+  onFullScreenEnded?(callback: () => void): () => void;
 }
 /** A recording's inputs' loudest samples since the last levels, linear (1 is full scale). */
 export interface StudioLevels { system: number; microphone?: number }

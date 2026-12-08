@@ -2,7 +2,7 @@
  * The Recordings tab's dialogs: New category and Rename category, a recording's Rename, and the embedded player.
  */
 import { useRef } from "react";
-import { X, Maximize } from "lucide-react";
+import { X, Maximize, Minimize } from "lucide-react";
 import type { FailureHelp, LibraryItemView } from "../../../../shared/settings-panel";
 import { phrases, translate } from "../../../../shared/i18n";
 import { Button } from "../../../components/ui/button";
@@ -172,11 +172,16 @@ export function PlayerDialog() {
   const cached = useRef<LibraryItemView | undefined>(undefined);
   if (model.playingItem) cached.current = model.playingItem;
   const item = cached.current;
+  // Full screen (issue #88): the same dialog as the picture alone, its controls large, a way back where full screen was.
+  const full = model.fullScreenLayout();
+  const fullScreenLabel = model.text(full ? "Exit full screen" : "Full screen");
   return (
     <Dialog
       open={Boolean(model.playingItem)}
       onOpenChange={(open, details) => {
         if (!open) {
+          // Full screen, Escape leaves it (core.ts); nothing else closes the player from there.
+          if (model.fullScreenPending) return;
           if (details.reason === "escape-key") model.markEscapeClosed();
           model.closePlayer();
         }
@@ -188,19 +193,21 @@ export function PlayerDialog() {
         // 16:9), at least wide enough for its controls, black in both themes, below the title bar on macOS (ui.css
         // `.player`). The backdrop only darkens; ui.css blurs the page under it (#root), which costs nothing per frame.
         overlayClassName="bg-media-backdrop supports-backdrop-filter:backdrop-blur-none"
-        className="player rounded-xl shadow-player ring-0 max-w-none gap-0 overflow-hidden bg-media p-0 text-media-foreground sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)]"
+        // Full screen it covers the window edge to edge, square; nothing in it moves by transition, so the page has drawn at
+        // its new size the moment it says so.
+        className="player rounded-xl shadow-player ring-0 max-w-none gap-0 overflow-hidden bg-media p-0 text-media-foreground sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)] transition-none data-full-screen:top-1/2 data-full-screen:rounded-none data-full-screen:shadow-none"
         // Inline, so the dialog's own width utilities do not win over it.
         style={{ "--player-ratio": model.playerRatio, width: "var(--player-w)", height: "var(--player-h)" } as React.CSSProperties}
         data-id={item?.id}
+        data-full-screen={full ? "" : undefined}
         showCloseButton={false}
         initialFocus={() => model.playerVideo}
         finalFocus={false}
         onKeyDown={(event) => {
-          if (
-            event.key === "Escape" &&
-            (event.repeat || model.fullScreenPending)
-          )
-            event.preventDefault();
+          if (event.key !== "Escape" || !(event.repeat || model.fullScreenPending)) return;
+          // Full screen, Escape leaves it and the player stays (issue #88); on its way in or out, it waits.
+          event.preventDefault();
+          if (!event.repeat) void model.leaveFullScreen();
         }}
       >
         <DialogTitle id="player-title" className="sr-only">
@@ -226,25 +233,23 @@ export function PlayerDialog() {
             onError={model.playerFailed}
             onMetadata={model.playerMetadata}
             onDoubleClick={() => void model.playFullScreen()}
-            onPlay={() => {
-              if (model.fullScreenPending) model.playerVideo?.pause();
-            }}
+            large={full}
             fullScreen={() => void model.playFullScreen()}
             error={model.playerError}
             trailing={
-              <ControlTooltip label={model.text("Full screen")}>
+              <ControlTooltip label={fullScreenLabel}>
                 <Button
                   variant="media"
-                  size="icon-media"
+                  size={full ? "icon-xl" : "icon-media"}
                   id="player-fullscreen"
-                  aria-label={model.text("Full screen")}
+                  aria-label={fullScreenLabel}
                   onClick={() => void model.playFullScreen()}
                 >
-                  <Maximize />
+                  {full ? <Minimize /> : <Maximize />}
                 </Button>
               </ControlTooltip>
             }
-            close={
+            close={full ? undefined : (
               <ControlTooltip label={model.text("Close")}>
                 <Button
                   variant="media"
@@ -256,7 +261,7 @@ export function PlayerDialog() {
                   <X />
                 </Button>
               </ControlTooltip>
-            }
+            )}
           />
         )}
         <p

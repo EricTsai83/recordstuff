@@ -48,6 +48,7 @@ import {
 } from "./library";
 import {
   closePlayer,
+  fullScreenEnded,
   markEscapeClosed,
   playFullScreen,
   playerHidden,
@@ -729,6 +730,8 @@ export function start(): () => void {
     editorVideo?.pause();
   });
   if (hidden) cleanups.push(hidden);
+  const ended = window.settings.onFullScreenEnded?.(fullScreenEnded);
+  if (ended) cleanups.push(ended);
   let disposed = false;
   void window.settings
     .read()

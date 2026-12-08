@@ -1,12 +1,12 @@
 /**
  * The former `pnpm acceptance:player` cases that a page can answer (plan 066 ledger P01–P19), on the production main
  * (hosts/app-host.ts): a checked-in decodable clip (tests/ui/media) in the output folder, listed by the real library,
- * served by the media scheme, played muted by the production player and by the production full-screen window and
- * page (`VideoFullScreen`), with the title and the time handed both ways. Input is Playwright's.
+ * served by the media scheme, played muted by the production player, full screen in the Settings window itself
+ * (window-full-screen.ts, issue #88). Input is Playwright's.
  *
- * Full screen here is a hidden window production asked to show over the display: its bounds, the full-screen request
- * and its page are evidence, the screen it would cover is not. Covering the display, Escape at the OS level and focus
- * returning to Settings stay in the desktop `pnpm acceptance:player`.
+ * Full screen here is the Settings window production asked to make full screen behind a curtain window it asked to
+ * show: the requests and the page are evidence, the screen they would cover is not. Covering the display, the curtain's
+ * fade and Escape at the OS level stay in the desktop round.
  */
 import { test, expect, type Launched } from "./fixtures";
 import type { Page } from "@playwright/test";
@@ -68,20 +68,6 @@ async function openCard(index: number): Promise<void> {
 }
 const item = async (index: number): Promise<{ id: string; title: string; day: string; time: string; duration: string }> =>
   read(page, `window.settings.read().then(v => v.library.items[${index}])`);
-/**
- * On macOS the full-screen page waits loaded and hidden while Settings is open (video-fullscreen.ts), so a click finds
- * it, as a user's a second after opening the window would; its window's id, or undefined where none waits.
- */
-const standby = async (): Promise<number | undefined> => {
-  if (process.platform !== "darwin") return undefined;
-  let id: number | undefined;
-  await eventually(async () => {
-    id = await app.evaluate(h => { const window = h.videoWindow(); return window && !window.isVisible() && !window.webContents.isLoading() ? window.id : undefined; });
-    return id !== undefined;
-  }, 5000);
-  return id;
-};
-
 test("track clicks keep the seek position through media updates before release", async () => {
   await openCard(0);
   const video = page.locator(".player .pc > video");
@@ -109,7 +95,7 @@ test("track clicks keep the seek position through media updates before release",
   await page.locator("#player-close").click();
 });
 
-test("the seek bar accepts clicks near the top and bottom edges of its pointer area in both players", async () => {
+test("the seek bar accepts clicks near the top and bottom edges of its pointer area, windowed and full screen", async () => {
   await openCard(0);
   const checkEdges = async (target: Page): Promise<void> => {
     const video = target.locator(".pc > video");
@@ -131,12 +117,11 @@ test("the seek bar accepts clicks near the top and bottom edges of its pointer a
     }
   };
   await checkEdges(page);
-  await standby();
-  const waiting = app.page("video.html");
   await page.locator("#player-fullscreen").click();
-  const full = await waiting;
-  await checkEdges(full);
-  await full.locator("#exit").click();
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(1);
+  await checkEdges(page);
+  await page.locator("#player-fullscreen").click();
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(0);
   await page.locator("#player-close").click();
 });
 
@@ -325,73 +310,81 @@ test("P20 a key seek, a volume key and a click on the picture each give feedback
   await page.locator("#player-close").click();
 });
 
-test("P11–P15 full screen: the full-screen page gets the name, the controls and the time; rests and wakes; F and Escape hand the time back", async () => {
+/** Whether the Settings window is full screen as production asked: macOS's simple full screen, Windows' own. */
+const windowFull = async (): Promise<boolean> => app.evaluate(h => {
+  const state = h.settingsState() as { simpleFullScreen: boolean; fullScreen: boolean } | undefined;
+  return Boolean(process.platform === "darwin" ? state?.simpleFullScreen : state?.fullScreen);
+});
+
+test("P11–P15 full screen: the same video, playing on, fills the window behind a curtain; rests and wakes; F, the button and Escape come back (issue #88)", async () => {
   const first = await item(0);
   const card = await centre(page, ".clip-open", false);
   await page.mouse.click(card.x, card.y);
   await eventually(async () => !(await playback(page, ".player .pc > video")).paused, 5000);
   await read(page, `document.querySelector(".player .pc > video").currentTime = 2`);
   await until(page, `!document.querySelector(".player .pc > video").seeking`);
-  // Where the player was when full screen was asked for: the full-screen page must start there.
-  const handed = (await playback(page, ".player .pc > video")).time;
-  const waitingId = await standby();
-  const fullWaiting = app.page("video.html");
+  // The video as it plays: full screen must be this element, never paused, its source never loaded again.
+  await read(page, `(() => { const v = document.querySelector(".player .pc > video"); window.fullScreenVideo = v; window.fullScreenEvents = [];
+    for (const kind of ["pause", "emptied", "loadstart"]) v.addEventListener(kind, () => window.fullScreenEvents.push(kind)); return true; })()`);
+  const source = (await playback(page, ".player .pc > video")).src;
+  const callsBefore = (await app.calls()).length;
   await page.locator("#player-fullscreen").click();
-  const full = await fullWaiting;
-  const shown = await eventually(() => app.evaluate(h => h.videoShown()), 6000);
-  const fullPlayback = await playback(full, "#video");
-  const fullState = await read<{ title: boolean; labels: string[]; native: boolean }>(full, `(() => ({ title: document.body.textContent.includes(${JSON.stringify(first.title)}),
-    labels: [...document.querySelectorAll("button")].map(b => b.getAttribute("aria-label")).sort(), native: document.getElementById("video").controls }))()`);
-  const geometry = await app.evaluate((h, _a, electron) => {
-    const settings = h.settingsWindow(), video = h.videoWindow();
-    // What production asked for when it made or last placed the window: a hidden window is fitted to the work area by
-    // the OS (Windows' taskbar), so its own bounds are not the request. A page that waited was placed as it was asked for.
-    const own = h.boundary.calls.filter((call: { kind: string; detail?: unknown }) => (call.detail as { id?: number } | undefined)?.id === video.id);
-    const created = own.filter((call: { kind: string }) => call.kind === "window:create").at(-1)!.detail as { bounds: unknown; fullscreen: boolean };
-    const placed = own.filter((call: { kind: string }) => call.kind === "window:create" || call.kind === "window:setBounds").at(-1)!.detail as { bounds: unknown };
-    return { id: video.id, requested: placed.bounds, fullscreenOption: created.fullscreen, display: electron.screen.getDisplayMatching(settings.getBounds()).bounds,
-      state: h.boundary.windowState(video) as { simpleFullScreen: boolean; fullScreen: boolean; visible: boolean } };
-  });
-  const handedOver = fullPlayback.time >= handed - 0.3 && fullPlayback.time <= handed + 1.5;
-  expect.soft(shown && fullState.title && !fullState.native
-    && fullState.labels.join() === [label("Pause"), label("Mute"), label("Exit full screen")].sort().join() && !fullPlayback.paused && handedOver
-    && JSON.stringify(geometry.requested) === JSON.stringify(geometry.display)
-    && (process.platform === "darwin" ? geometry.state.simpleFullScreen : geometry.fullscreenOption === true && geometry.state.fullScreen) && geometry.state.visible,
-  `P11 the full-screen window is asked to cover the display, its page has the recording's name, the same controls and the time handed over, still playing ${JSON.stringify({ ...fullState, handed, ...fullPlayback, ...geometry })}`).toBe(true);
-  expect.soft(geometry.id, "P11 on macOS the page that waited loaded is the one that plays: no window is made after the click").toBe(waitingId ?? geometry.id);
-  const viewport = await read<{ width: number; height: number }>(full, "({ width: innerWidth, height: innerHeight })");
-  await full.mouse.move(viewport.width / 2, viewport.height - 40);
-  await full.waitForTimeout(250);
-  await keep(full, "fullscreen-playing.png");
-  await full.mouse.move(viewport.width / 2, viewport.height / 2);
-  await full.waitForTimeout(VIDEO_TIMING.idleMs + 600);
-  await eventually(async () => !(await resting(full)).controls, 1500);
-  const fullRest = await resting(full);
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(1);
+  const entered = await eventually(windowFull, 3000);
+  const fullState = await read<{ same: boolean; title: boolean; labels: string[]; box: { width: number; height: number }; viewport: { width: number; height: number } }>(page, `(() => {
+    const p = document.querySelector(".player"), r = p.getBoundingClientRect();
+    return { same: p.querySelector(".pc > video") === window.fullScreenVideo, title: p.textContent.includes(${JSON.stringify(first.title)}),
+      labels: [...p.querySelectorAll("button, input")].map(el => el.getAttribute("aria-label")).sort(),
+      box: { width: Math.round(r.width), height: Math.round(r.height) }, viewport: { width: innerWidth, height: innerHeight } }; })()`);
+  const fullPlayback = await playback(page, ".player .pc > video");
+  // The curtain came and went: a window of its own shown inactive over the display, then hidden once the page had drawn.
+  const curtain = await eventually(async () => {
+    const calls = (await app.calls()).slice(callsBefore);
+    const shown = calls.findIndex(call => call.kind === "window:showInactive" && String(call.detail).endsWith(":blank"));
+    return shown >= 0 && calls.slice(shown).some(call => call.kind === "window:hide" && call.detail === calls[shown]!.detail);
+  }, 3000);
+  expect.soft(entered && curtain && fullState.same && fullState.title && !fullPlayback.paused && fullPlayback.src === source && fullPlayback.time >= 2
+    && fullState.labels.join() === [label("Playback position"), label("Pause"), label("Mute"), label("Volume"), label("Exit full screen")].sort().join()
+    && fullState.box.width === fullState.viewport.width && fullState.box.height === fullState.viewport.height,
+  `P11 full screen covers the display with a curtain, makes the Settings window full screen and its player the whole window, the same video playing on with its name and controls ${JSON.stringify({ entered, curtain, ...fullState, ...fullPlayback })}`).toBe(true);
+  const videoWindow = await app.evaluate(h => Boolean(h.videoShown()));
+  expect.soft(videoWindow, "P11 no separate full-screen window is shown for the player").toBe(false);
+  const viewport = fullState.viewport;
+  await page.mouse.move(viewport.width / 2, viewport.height - 40);
+  await page.waitForTimeout(250);
+  await keep(page, "fullscreen-playing.png");
+  await page.mouse.move(viewport.width / 2, viewport.height / 2);
+  await page.waitForTimeout(VIDEO_TIMING.idleMs + 600);
+  await eventually(async () => !(await resting(page)).controls, 1500);
+  const fullRest = await resting(page);
   expect.soft(fullRest, "P12 in full screen the controls and the pointer step aside at rest too").toEqual({ controls: false, cursor: "none" });
-  await full.mouse.move(viewport.width / 2 + 10, viewport.height / 2 + 4);
-  await eventually(async () => { const state = await resting(full); return state.controls && state.cursor !== "none"; }, 2000);
-  const fullWake = await resting(full);
+  await page.mouse.move(viewport.width / 2 + 10, viewport.height / 2 + 4);
+  await eventually(async () => { const state = await resting(page); return state.controls && state.cursor !== "none"; }, 2000);
+  const fullWake = await resting(page);
   expect.soft(fullWake.controls && fullWake.cursor !== "none", `P13 …and come back on a move ${JSON.stringify(fullWake)}`).toBe(true);
-  const before = (await playback(full, "#video")).time;
-  // F leaves: the window fades and closes on the keydown, so the keyup may find no page.
-  await full.keyboard.press("f").catch((error: unknown) => { if (!full.isClosed()) throw error; });
-  const left = await eventually(() => full.isClosed(), 3000);
-  const resumed = await eventually(async () => { const p = await playback(page, ".player .pc > video"); return !p.paused && p.time >= before - 0.3 && p.time <= before + 1.5; }, 3000);
-  expect.soft(left && resumed, `P14 F leaves full screen, and the player carries on from where it was, playing ${JSON.stringify({ before, after: await playback(page, ".player .pc > video") })}`).toBe(true);
-  // A double-click on the picture plays full screen; Escape on its page leaves.
+  const before = (await playback(page, ".player .pc > video")).time;
+  await page.keyboard.press("f");
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(0);
+  const left = await eventually(async () => !(await windowFull()), 3000);
+  const resumed = await eventually(async () => { const p = await playback(page, ".player .pc > video"); return !p.paused && p.time >= before; }, 3000);
+  const windowed = await read<boolean>(page, `document.querySelector(".player").hasAttribute("data-open") && Boolean(document.getElementById("player-close"))`);
+  expect.soft(left && resumed && windowed, `P14 F leaves full screen, the window and the player as they were, the video playing on ${JSON.stringify({ left, before, after: await playback(page, ".player .pc > video") })}`).toBe(true);
+  // A double-click on the picture plays full screen; Escape leaves it; the button too.
   await page.waitForTimeout(1100);
   const again = await centre(page, ".player .pc > video", false);
-  await standby();
-  const secondWaiting = app.page("video.html");
   await page.mouse.dblclick(again.x, again.y);
-  const second = await secondWaiting;
-  const reopened = await eventually(() => app.evaluate(h => h.videoShown()), 6000);
-  await second.keyboard.press("Escape").catch((error: unknown) => { if (!second.isClosed()) throw error; });
-  const escaped = await eventually(() => second.isClosed(), 3000);
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(1);
+  const reopened = await eventually(windowFull, 3000);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".player[data-full-screen]")).toHaveCount(0);
+  const escaped = await eventually(async () => !(await windowFull()), 3000);
   const stillOpen = await read<boolean>(page, `document.querySelector(".player")?.hasAttribute("data-open")`);
   expect.soft({ reopened, escaped, stillOpen }, "P15 a double-click on the picture plays full screen, and Escape leaves it with the player still open").toEqual({ reopened: true, escaped: true, stillOpen: true });
-  const calls = (await app.calls()).map(call => call.kind);
-  expect.soft(calls.filter(kind => kind === "window:setSimpleFullScreen" || kind === "window:create").length > 0, "P11 production's full-screen requests are recorded adapter calls, not screen changes").toBe(true);
+  // The double-click's own clicks pause and play the picture, as a click on it does; nothing else stopped or reloaded it.
+  const events = await read<string[]>(page, "window.fullScreenEvents");
+  expect.soft(events.filter(kind => kind !== "pause"), "P11 the video is never emptied or loaded again in or out of full screen").toEqual([]);
+  const same = await read<boolean>(page, `document.querySelector(".player .pc > video") === window.fullScreenVideo`);
+  expect.soft(same, "P11 the player keeps the same video element throughout").toBe(true);
 });
 
 test("a grid card previews on hover: one muted preview, its bar shows a frame where the pointer is and moves only on a press, a click plays on from there, leaving unloads it", { tag: "@library" }, async () => {
