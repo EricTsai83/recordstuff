@@ -276,3 +276,45 @@ it("protects an output folder saved with another case than the folder on disk (a
   expect(await fs.readFile(path.join(actual, "notes.txt"), "utf8")).toBe("user notes");
   await expect(readSettings()).rejects.toThrow();
 });
+
+it("a folder that becomes a link while the helper waits for the App stops the cleanup before anything is cleared", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  const elsewhere = path.join(directory, "elsewhere"); await fs.mkdir(elsewhere); await fs.writeFile(path.join(elsewhere, "work.txt"), "someone else's");
+  const holder = path.join(directory, "holder"); await fs.mkdir(path.join(holder, "logs"), { recursive: true });
+  await fs.writeFile(path.join(holder, "logs", "recordstuff.log"), "log");
+  const input = { ...plan, logs: path.join(holder, "logs") };
+  const run = worker(input); await vi.waitFor(() => expect(run.messages).toContain("ready"));
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed"));
+  await fs.rename(holder, path.join(directory, "moved"));
+  await fs.mkdir(path.join(elsewhere, "logs")); await fs.writeFile(path.join(elsewhere, "logs", "keep.txt"), "kept");
+  await fs.symlink(elsewhere, holder, process.platform === "win32" ? "junction" : "dir");
+  owner.kill();
+  expect(await run.exited).toBe(1);
+  expect(await fs.readFile(path.join(elsewhere, "logs", "keep.txt"), "utf8")).toBe("kept");
+  expect(await readSettings()).toBe("settings");
+  expect(JSON.parse(await fs.readFile(marker(), "utf8"))).toMatchObject({ status: "failed" });
+});
+
+/** A stand-in helper that answers `ready`, then writes a committed marker with `pid` and reports an error after the commit. */
+const failingAfterCommit = (pid: string) => `
+  const fs = require("node:fs"), path = require("node:path");
+  process.stdout.write("ready\\n");
+  process.stdin.on("data", data => {
+    if (!String(data).includes("commit")) return;
+    fs.writeFileSync(path.join(${JSON.stringify(plan.userData)}, ${JSON.stringify(CLEANUP_MARKER)}), JSON.stringify({ version: 1, pid: ${pid}, status: "committed" }));
+    process.stdout.write("error disk went away\\n");
+    setInterval(() => {}, 1000);
+  });`;
+
+it("a failure after commit ends the helper and removes its marker, so the user can try again", async () => {
+  await expect(prepareDataCleanup(requestOf(plan), { executable: process.execPath, args: ["-e", failingAfterCommit("process.pid")], userData: plan.userData }))
+    .rejects.toThrow(/disk went away/);
+  await expect(fs.access(marker())).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readSettings()).toBe("settings");
+});
+
+it("a failure after commit keeps a marker that another process wrote", async () => {
+  await expect(prepareDataCleanup(requestOf(plan), { executable: process.execPath, args: ["-e", failingAfterCommit("1")], userData: plan.userData }))
+    .rejects.toThrow(/disk went away/);
+  expect(JSON.parse(await fs.readFile(marker(), "utf8"))).toMatchObject({ pid: 1 });
+});

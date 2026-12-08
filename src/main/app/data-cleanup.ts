@@ -125,6 +125,14 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
     try { fs.rmdirSync(target); }
     catch (error) { const code = (error as NodeJS.ErrnoException).code; if (code !== "ENOTEMPTY" && code !== "ENOENT") throw error; }
   };
+  // A link anywhere in a folder's path would let whoever made it choose what is cleared (2026-12-08, council): every
+  // folder of the path that exists must be a plain one (a Windows junction counts as a link).
+  const linkFree = (value: string): boolean => {
+    for (let current = path.resolve(value); ; current = path.dirname(current)) {
+      if (lstat(current)?.isSymbolicLink()) return false;
+      if (path.dirname(current) === current) return true;
+    }
+  };
   const unlinkMarker = (): void => { try { fs.unlinkSync(marker); } catch (error) { if (!missing(error)) throw error; } };
   const deadline = Date.now() + deadlineMs;
   try {
@@ -147,14 +155,6 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
         rest.unshift(path.basename(head));
       }
     };
-    // A link anywhere in a folder's path would let whoever made it choose what is cleared (2026-12-08, council): every
-    // folder of the path that exists must be a plain one (a Windows junction counts as a link).
-    const linkFree = (value: string): boolean => {
-      for (let current = path.resolve(value); ; current = path.dirname(current)) {
-        if (lstat(current)?.isSymbolicLink()) return false;
-        if (path.dirname(current) === current) return true;
-      }
-    };
     const home = canonical(os.homedir()), temp = canonical(os.tmpdir());
     const dataRoots = [...new Set([roots.userData, roots.logs, roots.sessionData].map(value => path.resolve(value)))];
     for (const root of dataRoots) {
@@ -165,16 +165,22 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       const stat = lstat(root);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error("App data root is not a plain directory");
     }
-    const output = path.resolve(request.outputDir), actualOutput = canonical(output);
+    // What to keep only: a drive the native call cannot name (some Windows virtual drives) keeps its links resolved
+    // instead of refusing the cleanup; it cannot hold app data, whose own names were resolved.
+    const keptName = (value: string): string => {
+      try { return canonical(value); }
+      catch { try { return fs.realpathSync(value); } catch { return path.resolve(value); } }
+    };
+    const output = path.resolve(request.outputDir), actualOutput = keptName(output);
     // If a recording folder contains a data root, its arbitrary files cannot be
     // distinguished safely from app data. Refuse instead of deleting user files.
     const deletionRoots = [...new Set(dataRoots.map(canonical))];
     if (deletionRoots.some(root => inside(actualOutput, root))) throw new Error("The output folder overlaps app data; move recordings outside app data first");
     const originalPaths = [output, ...request.media.map(value => path.resolve(value))];
-    const protectedPaths = [...originalPaths, ...originalPaths.map(canonical)];
+    const protectedPaths = [...originalPaths, ...originalPaths.map(keptName)];
     // A cache folder is cleared whole, so it must be RecordStuff's alone: a plain folder reached without a link, never a
     // broad one, and never holding or inside the output folder or protected media. Any doubt refuses the whole cleanup.
-    const cacheRoots: string[] = [];
+    const cacheRoots: string[] = [], scheduledCaches: string[] = [];
     for (const cache of caches) {
       const stat = lstat(cache);
       if (!stat) continue;
@@ -183,7 +189,7 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       if (!stat.isDirectory() || stat.isSymbolicLink() || inside(actual, home) || inside(actual, temp)
         || actual === path.parse(actual).root || protectedPaths.some(keep => inside(actual, keep) || inside(keep, actual)))
         throw new Error("Refusing to clear a cache folder that is not RecordStuff's alone");
-      cacheRoots.push(actual);
+      cacheRoots.push(actual); scheduledCaches.push(cache);
     }
     fs.mkdirSync(roots.userData, { recursive: true });
     writeStatus({ version: 1, pid: process.pid, status: "waiting" }, true);
@@ -200,7 +206,7 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       sleep(100);
     }
     // Checked again now: a folder of the path may have become a link while this waited.
-    if (![...dataRoots, ...caches].every(linkFree)) throw new Error("App data folder is reached through a link; no data was cleared");
+    if (![...dataRoots, ...scheduledCaches].every(linkFree)) throw new Error("App data folder is reached through a link; no data was cleared");
     // Never follow directory symlinks. Retain every MP4, including partials not
     // listed in history, and an output folder nested in app data in its entirety.
     const remove = (target: string): void => {
@@ -230,7 +236,13 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
     rmdir(roots.userData);
     return 0;
   } catch (error) {
-    if (owned) { try { writeStatus({ version: 1, pid: process.pid, status: "failed", error: String(error) }); } catch { /* the marker stays */ } }
+    // Never through a folder that has become a link, and only over this helper's own marker.
+    const ours = (): boolean => { try { return JSON.parse(fs.readFileSync(marker, "utf8")).pid === process.pid; } catch { return false; } };
+    let writable = false;
+    try { writable = owned && linkFree(roots.userData) && ours(); } catch { /* unsure: leave it */ }
+    if (writable) {
+      try { writeStatus({ version: 1, pid: process.pid, status: "failed", error: String(error) }); } catch { /* the marker stays */ }
+    }
     try { send(`error ${String(error).replace(/\s+/g, " ")}`); } catch { /* the parent has gone */ }
     return 1;
   }

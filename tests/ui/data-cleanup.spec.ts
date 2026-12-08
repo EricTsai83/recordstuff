@@ -27,7 +27,13 @@ test.beforeEach(async () => {
   await fs.writeFile(path.join(directory, "videos", "kept.mp4"), "recording");
 });
 test.afterEach(async () => {
-  for (const child of started.splice(0)) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  // Ending its input first lets a helper still before commit cancel and remove its own marker, wherever it wrote it.
+  for (const child of started.splice(0)) {
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const exited = new Promise(resolve => child.once("exit", resolve));
+    child.stdin.end();
+    if (await Promise.race([exited.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 5000))]) === false) child.kill("SIGKILL");
+  }
   await fs.rm(directory, { recursive: true, force: true });
 });
 
