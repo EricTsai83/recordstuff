@@ -29,7 +29,7 @@ const NOTHING_ALLOWED = { fullScreenable: false, movable: false, resizable: fals
 
 function fakeWindow(full = false) {
   const state = { simple: false, full, buttons: true, focused: 0, pageFocused: 0, isFocused: true, destroyed: false, fullScreenable: true,
-    movable: true, resizable: true, maximizable: true, minimizable: true,
+    movable: true, resizable: true, maximizable: true, minimizable: true, buttonAt: { x: 16, y: 16 } as { x: number; y: number } | null,
     level: undefined as string | undefined, bounds: { x: 100, y: 80, width: 900, height: 600 } };
   const window = {
     state,
@@ -38,9 +38,12 @@ function fakeWindow(full = false) {
     setFullScreen: (value: boolean) => { state.full = value; },
     isSimpleFullScreen: () => state.simple,
     setSimpleFullScreen: (value: boolean) => { state.simple = value; },
-    setWindowButtonVisibility: (value: boolean) => { state.buttons = value; },
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
+    getWindowButtonPosition: () => state.buttonAt,
+    // AppKit lays the buttons out again when the style changes; only the window's own position puts them back.
+    setWindowButtonVisibility: (value: boolean) => { state.buttons = value; if (value) state.buttonAt = { x: 7, y: 6 }; },
+    setWindowButtonPosition: (at: { x: number; y: number } | null) => { state.buttonAt = at; },
     isMovable: () => state.movable,
     setMovable: (value: boolean) => { state.movable = value; },
     isResizable: () => state.resizable,
@@ -83,7 +86,8 @@ it("moves the window over the whole display at once on macOS, with no simple ful
   expect(log).toHaveBeenCalledWith(expect.stringContaining("video fullscreen: entered: drawn"));
 
   expect(full.leave(window)).toBe(true);
-  expect(window.state).toMatchObject({ bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true, ...ALL_ALLOWED });
+  expect(window.state).toMatchObject({ bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true, ...ALL_ALLOWED,
+    buttonAt: { x: 16, y: 16 } });
   expect(backing?.shown).toBe(false);
   expect(full.isActive(window)).toBe(true);
   full.drawn(window);

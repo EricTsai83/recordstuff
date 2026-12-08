@@ -20,7 +20,7 @@
  * stack a Space over it; the system taking it out of its own full screen (Windows, or macOS's native full screen it was
  * in already) ends this one too.
  */
-import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle } from "electron";
+import type { BrowserWindow, BrowserWindowConstructorOptions, Point, Rectangle } from "electron";
 
 export const FULL_SCREEN_TIMING = {
   /** A page that does not say it has drawn is taken as drawn after this. */
@@ -95,6 +95,8 @@ export class WindowFullScreen {
    * covers the display, as macOS's simple full screen did, and given back as it ends.
    */
   private allowed: { fullScreenable: boolean; movable: boolean; resizable: boolean; maximizable: boolean; minimizable: boolean } | undefined;
+  /** Where the window's buttons sat (its own position, not AppKit's), put back as it leaves. */
+  private buttonPosition: Point | null = null;
   /** Where the window was on macOS, put back as it leaves. */
   private bounds: Rectangle | undefined;
   /** When the step began, for the log. */
@@ -131,6 +133,7 @@ export class WindowFullScreen {
           maximizable: window.isMaximizable(),
           minimizable: window.isMinimizable(),
         };
+        this.buttonPosition = window.getWindowButtonPosition();
         window.setFullScreenable(false);
         window.setMovable(false);
         window.setResizable(false);
@@ -237,9 +240,11 @@ export class WindowFullScreen {
         window.setMaximizable(allowed.maximizable);
         window.setMinimizable(allowed.minimizable);
       }
-      // Last: a change of the window's style flags may lay the buttons out again, and showing them puts them back at the
-      // window's own position (review, 2026-12-08).
+      // Last: the style changes above lay the buttons out again at AppKit's place; showing them does not move them back,
+      // so their own position is set again (review and desktop round, 2026-12-08: after Escape they sat at the corner).
       window.setWindowButtonVisibility(true);
+      if (this.buttonPosition) window.setWindowButtonPosition(this.buttonPosition);
+      this.buttonPosition = null;
     } else if (window.isFullScreen()) window.setFullScreen(false);
   }
 

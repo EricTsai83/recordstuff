@@ -528,7 +528,7 @@ describe("settings window lifecycle", () => {
     expect(s.window().destroy).toHaveBeenCalled();
   });
 
-  it("plays a recording full screen in its own window only for its page, and ends it when hidden or closed (issue #88)", async () => {
+  it("plays a recording full screen in its own window only for its page, and ends it when hidden, minimised or closed (issue #88)", async () => {
     const windowFullScreen = { enter: vi.fn(() => true), leave: vi.fn(() => true), drawn: vi.fn(), end: vi.fn(() => true),
       left: vi.fn(() => true), isActive: vi.fn(() => false), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
     let quitting = false;
@@ -556,6 +556,12 @@ describe("settings window lifecycle", () => {
     // The system took it out of full screen: the page is told.
     window.events.get("leave-full-screen")?.();
     expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    window.webContents.send.mockClear();
+    // Minimised (⌘M, Minimize All): it ends, as with Hide.
+    window.events.get("minimize")?.();
+    expect(windowFullScreen.end).toHaveBeenCalledWith(window);
+    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    windowFullScreen.end.mockClear();
     window.webContents.send.mockClear();
     window.hide = vi.fn();
     await s.panel.hide();

@@ -585,6 +585,9 @@ export class SettingsWindow {
       this.retire(window);
       if (!window.isDestroyed()) window.destroy();
     });
+    // Minimised while a recording plays full screen in it (⌘M still minimises a window that may not be, and Minimize All
+    // reaches it too; desktop round, 2026-12-08): it ends as with Hide, and comes back from the Dock windowed.
+    window.on("minimize", () => this.endFullScreen(window));
     // Taken out of full screen by the system while a recording plays full screen in it: the page lays out windowed.
     window.on("leave-full-screen", () => {
       if (this.options.windowFullScreen?.left(window) && !window.isDestroyed()) window.webContents.send(SETTINGS_CHANNELS.fullScreenEnded);
