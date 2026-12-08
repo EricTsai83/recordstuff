@@ -213,14 +213,14 @@ async function run(): Promise<boolean> {
   const events = await read<string[]>(window, "window.fullScreenEvents");
   record("N-P01 the video was never emptied or loaded again in or out of full screen", events.length === 0, { events });
   record("N-P00 the pages ran without console errors", errors.length === 0, { errors });
-  // Closed while full screen: no backing is left.
+  // Closed while full screen, its backing shown: the backing goes with it, not just hidden (review, 2026-12-08).
   await settle(1100);
   const lastButton = await box(window, "#player-fullscreen");
   click(window, lastButton!.x, lastButton!.y);
-  const fourth = await until(async () => isFull() && (await layout()).full, 3000);
+  const fourth = await until(async () => isFull() && (await layout()).full && backedAsIt(), 3000);
   window.close();
-  const closedClean = await until(() => window.isDestroyed() && !backingShown(), 3000);
-  record("N-P05 closing the window while full screen leaves no backing behind", fourth && closedClean, { fourth, closedClean });
+  const closedClean = await until(() => window.isDestroyed() && BrowserWindow.getAllWindows().length === 0, 3000);
+  record("N-P05 closing the window while full screen leaves no backing window behind", fourth && closedClean, { fourth, closedClean });
   fullScreen.dispose();
   writeResults();
   return results.every(result => result.ok);

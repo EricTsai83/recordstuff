@@ -24,9 +24,12 @@ class FakeBacking implements Backing {
 }
 
 const DISPLAY = { x: 0, y: 0, width: 1920, height: 1080 };
+const ALL_ALLOWED = { fullScreenable: true, movable: true, resizable: true, maximizable: true, minimizable: true };
+const NOTHING_ALLOWED = { fullScreenable: false, movable: false, resizable: false, maximizable: false, minimizable: false };
 
 function fakeWindow(full = false) {
   const state = { simple: false, full, buttons: true, focused: 0, pageFocused: 0, isFocused: true, destroyed: false, fullScreenable: true,
+    movable: true, resizable: true, maximizable: true, minimizable: true,
     level: undefined as string | undefined, bounds: { x: 100, y: 80, width: 900, height: 600 } };
   const window = {
     state,
@@ -38,6 +41,14 @@ function fakeWindow(full = false) {
     setWindowButtonVisibility: (value: boolean) => { state.buttons = value; },
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
+    isMovable: () => state.movable,
+    setMovable: (value: boolean) => { state.movable = value; },
+    isResizable: () => state.resizable,
+    setResizable: (value: boolean) => { state.resizable = value; },
+    isMaximizable: () => state.maximizable,
+    setMaximizable: (value: boolean) => { state.maximizable = value; },
+    isMinimizable: () => state.minimizable,
+    setMinimizable: (value: boolean) => { state.minimizable = value; },
     setAlwaysOnTop: (value: boolean, level?: string, relative?: number) => { state.level = value ? `${level}+${relative ?? 0}` : undefined; },
     focus: () => { state.focused++; },
     isFocused: () => state.isFocused,
@@ -60,8 +71,9 @@ afterEach(() => { vi.useRealTimers(); });
 it("moves the window over the whole display at once on macOS, with no simple full screen, and back where it was (issue #88)", () => {
   const full = make("darwin"), window = fakeWindow();
   expect(full.enter(window)).toBe(true);
-  // At once: no curtain, no animation; above the menu bar and the Dock, the system's own full screen (⌃⌘F) off meanwhile.
-  expect(window.state).toMatchObject({ simple: false, full: false, bounds: DISPLAY, level: LIFTED, buttons: false, fullScreenable: false });
+  // At once: no curtain, no animation; above the menu bar and the Dock. Meanwhile it cannot be moved, resized, zoomed,
+  // minimised or put in the system's own full screen (⌃⌘F), as in macOS's simple full screen (review, 2026-12-08).
+  expect(window.state).toMatchObject({ simple: false, full: false, bounds: DISPLAY, level: LIFTED, buttons: false, ...NOTHING_ALLOWED });
   expect(full.isActive(window)).toBe(true);
   // The backing lies beneath only once the page has drawn full screen.
   expect(backing).toBeUndefined();
@@ -71,12 +83,13 @@ it("moves the window over the whole display at once on macOS, with no simple ful
   expect(log).toHaveBeenCalledWith(expect.stringContaining("video fullscreen: entered: drawn"));
 
   expect(full.leave(window)).toBe(true);
-  expect(window.state).toMatchObject({ bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true, fullScreenable: true });
+  expect(window.state).toMatchObject({ bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true, ...ALL_ALLOWED });
   expect(backing?.shown).toBe(false);
   expect(full.isActive(window)).toBe(true);
   full.drawn(window);
   expect(full.isActive(window)).toBe(false);
-  expect(window.state).toMatchObject({ focused: 1, pageFocused: 2 });
+  // The page takes the keys; the window is not brought forward, it is in front already.
+  expect(window.state).toMatchObject({ focused: 0, pageFocused: 2 });
 });
 
 it("gives the page the keys on the way in, and lays the backing, only while its window is the focused one", () => {
@@ -86,6 +99,28 @@ it("gives the page the keys on the way in, and lays the backing, only while its 
   full.drawn(window);
   expect(window.state).toMatchObject({ pageFocused: 0, focused: 0 });
   expect(backing).toBeUndefined();
+});
+
+it("stays at the normal level when another app came in front before the entry arrived, and rises with the focus (review, 2026-12-08)", () => {
+  const full = make("darwin"), window = fakeWindow();
+  window.state.isFocused = false;
+  full.enter(window);
+  expect(window.state).toMatchObject({ bounds: DISPLAY, level: undefined });
+  full.drawn(window);
+  expect(backing).toBeUndefined();
+  window.state.isFocused = true;
+  full.focused(window);
+  expect([window.state.level, backing?.shown]).toEqual([LIFTED, true]);
+});
+
+it("leaves the app in front where it is when another one came forward on the way out (review, 2026-12-08)", () => {
+  const full = make("darwin"), window = fakeWindow();
+  full.enter(window);
+  full.drawn(window);
+  full.leave(window);
+  window.state.isFocused = false;
+  full.drawn(window);
+  expect(window.state).toMatchObject({ focused: 0, pageFocused: 1 });
 });
 
 it("steps down for another app in front (⌘Tab) and back up with the focus, the backing with it", () => {
@@ -166,14 +201,21 @@ it("ends at once when the window is hidden or closes, and a late drawn changes n
   const full = make("darwin"), window = fakeWindow();
   full.enter(window);
   full.drawn(window);
+  const first = backing;
   expect(full.end(window)).toBe(true);
-  expect(window.state).toMatchObject({ level: undefined, buttons: true, bounds: { x: 100, y: 80, width: 900, height: 600 } });
-  expect(backing?.shown).toBe(false);
+  expect(window.state).toMatchObject({ level: undefined, buttons: true, bounds: { x: 100, y: 80, width: 900, height: 600 }, ...ALL_ALLOWED });
+  // Nothing is left for the backing to lie under: it goes, not just hides (review, 2026-12-08).
+  expect(first?.destroyed).toBe(true);
   expect(full.isActive(window)).toBe(false);
   expect(full.end(window)).toBe(false);
   full.drawn(window);
   full.focused(window);
-  expect([window.state.level, backing?.shown]).toEqual([undefined, false]);
+  expect([window.state.level, backing]).toEqual([undefined, first]);
+  // The next entry makes a new one.
+  full.enter(window);
+  full.drawn(window);
+  expect(backing).not.toBe(first);
+  expect(backing?.shown).toBe(true);
 });
 
 it("ends when the system takes the window out of full screen, but not on its own way out", () => {

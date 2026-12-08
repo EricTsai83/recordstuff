@@ -90,8 +90,11 @@ export class WindowFullScreen {
   private drawnTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window was in macOS's own full screen (the green button) already: only the page changes, the window stays. */
   private alreadyFull = false;
-  /** Whether the window took the system's own full screen before this one: given back as it ends. */
-  private fullScreenable = true;
+  /**
+   * What the window allowed before (the system's own full screen, moving, resizing, zoom, minimising): all off while it
+   * covers the display, as macOS's simple full screen did, and given back as it ends.
+   */
+  private allowed: { fullScreenable: boolean; movable: boolean; resizable: boolean; maximizable: boolean; minimizable: boolean } | undefined;
   /** Where the window was on macOS, put back as it leaves. */
   private bounds: Rectangle | undefined;
   /** When the step began, for the log. */
@@ -121,10 +124,22 @@ export class WindowFullScreen {
     if (!this.alreadyFull) {
       if (this.mac) {
         this.bounds = window.getBounds();
-        this.fullScreenable = window.isFullScreenable();
+        this.allowed = {
+          fullScreenable: window.isFullScreenable(),
+          movable: window.isMovable(),
+          resizable: window.isResizable(),
+          maximizable: window.isMaximizable(),
+          minimizable: window.isMinimizable(),
+        };
         window.setFullScreenable(false);
+        window.setMovable(false);
+        window.setResizable(false);
+        window.setMaximizable(false);
+        window.setMinimizable(false);
         window.setWindowButtonVisibility(false);
-        window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL);
+        // Above the menu bar only while it is the window in front: another app may have come forward before this
+        // request arrived, and its blur came while there was nothing to lower. Focus raises it later.
+        if (window.isFocused()) window.setAlwaysOnTop(true, FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL);
         window.setBounds(this.options.display(window), false);
       } else window.setFullScreen(true);
     }
@@ -152,10 +167,9 @@ export class WindowFullScreen {
     if (!entering) this.window = undefined;
     else if (window.isFocused()) this.showBacking(window);
     this.options.log(`video fullscreen: ${entering ? "entered" : "left"}: drawn ${Math.round(performance.now() - this.began)} ms${this.alreadyFull ? " (the window was full screen already)" : ""}`);
-    // The page takes the keys, on the way in only when the window is still the focused one: macOS's simple full screen
-    // took them away (desktop round, 2026-12-08), and any change of the window's style may do the same.
-    if (!entering) window.focus();
-    if (!entering || window.isFocused()) window.webContents.focus();
+    // The page takes the keys while the window is the focused one (a change of the window's style may take them away,
+    // desktop round, 2026-12-08); a window another app has come in front of keeps its place behind it.
+    if (window.isFocused()) window.webContents.focus();
   }
 
   /** Another app came to the front: the window goes back to the normal level and the backing hides (macOS). */
@@ -180,7 +194,8 @@ export class WindowFullScreen {
     this.stopWaiting();
     this.phase = "windowed";
     this.window = undefined;
-    this.hideBacking();
+    // Hidden, closed or quitting: nothing is left for the backing to lie under, so it goes; the next entry makes another.
+    this.dropBacking();
     if (!active) return false;
     if (!target.isDestroyed()) this.restore(target);
     this.options.log("video fullscreen: ended by main");
@@ -199,8 +214,6 @@ export class WindowFullScreen {
   /** The backing goes with the Settings window. */
   dispose(): void {
     this.end();
-    if (this.backing && !this.backing.isDestroyed()) this.backing.destroy();
-    this.backing = undefined;
   }
 
   /** `window` is the one moved over the display on macOS, in or on its way in. */
@@ -216,7 +229,15 @@ export class WindowFullScreen {
       if (this.bounds) window.setBounds(this.bounds, false);
       this.bounds = undefined;
       window.setWindowButtonVisibility(true);
-      window.setFullScreenable(this.fullScreenable);
+      const allowed = this.allowed;
+      this.allowed = undefined;
+      if (allowed) {
+        window.setFullScreenable(allowed.fullScreenable);
+        window.setMovable(allowed.movable);
+        window.setResizable(allowed.resizable);
+        window.setMaximizable(allowed.maximizable);
+        window.setMinimizable(allowed.minimizable);
+      }
     } else if (window.isFullScreen()) window.setFullScreen(false);
   }
 
@@ -231,6 +252,12 @@ export class WindowFullScreen {
   private hideBacking(): void {
     const backing = this.backing;
     if (backing && !backing.isDestroyed()) backing.hide();
+  }
+
+  private dropBacking(): void {
+    const backing = this.backing;
+    this.backing = undefined;
+    if (backing && !backing.isDestroyed()) backing.destroy();
   }
 
   private awaitDrawn(window: BrowserWindow): void {
