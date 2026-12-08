@@ -557,10 +557,16 @@ describe("settings window lifecycle", () => {
     window.events.get("leave-full-screen")?.();
     expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
     window.webContents.send.mockClear();
-    // Minimised (⌘M, Minimize All): it ends, as with Hide.
-    window.events.get("minimize")?.();
-    expect(windowFullScreen.end).toHaveBeenCalledWith(window);
-    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    // Minimised on macOS (⌘M, Minimize All): it ends, as with Hide; with none running, the page is told nothing.
+    if (process.platform === "darwin") {
+      window.events.get("minimize")!();
+      expect(windowFullScreen.end).toHaveBeenCalledWith(window);
+      expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+      window.webContents.send.mockClear();
+      windowFullScreen.end.mockReturnValueOnce(false);
+      window.events.get("minimize")!();
+      expect(window.webContents.send).not.toHaveBeenCalledWith("settings:full-screen-ended");
+    } else expect(window.events.has("minimize")).toBe(false);
     windowFullScreen.end.mockClear();
     window.webContents.send.mockClear();
     window.hide = vi.fn();
