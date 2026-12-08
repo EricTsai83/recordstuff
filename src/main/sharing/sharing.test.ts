@@ -94,6 +94,16 @@ const preparing = (progress: number) => ({ state: "preparing", progress, since: 
 
 /** Lets the queue move without waiting for a held export. */
 const tick = async (): Promise<void> => { for (let n = 0; n < 50; n++) await new Promise((resolve) => setImmediate(resolve)); };
+/**
+ * Under fake timeouts, moves time on by `step` until `check` passes, bounded by real time rather than by turns: the file
+ * reads before a hand-out asks the worker take longer on a slow Windows runner than any fixed number of turns (main's
+ * Check, 2026-12-08).
+ */
+const passTimeUntil = (check: () => void, step: number): Promise<void> =>
+  vi.waitFor(async () => {
+    await vi.advanceTimersByTimeAsync(step);
+    check();
+  }, { timeout: 5000, interval: 5 });
 const settle = async (): Promise<void> => {
   for (let n = 0; n < 20; n++) await new Promise((resolve) => setImmediate(resolve));
   await sharing.idle();
@@ -217,11 +227,7 @@ describe("what a drag gives (plan 100)", () => {
       let answer: unknown;
       void sharing.handOut(file, "video").then((given) => { answer = given; });
       // The hand-out reads the file before it asks the worker; time passes until it answers.
-      for (let n = 0; n < 50 && answer === undefined; n++) {
-        await new Promise((resolve) => setImmediate(resolve));
-        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
-      }
-      expect(answer).toEqual({ preparing: true });
+      await passTimeUntil(() => expect(answer).toEqual({ preparing: true }), INSPECT_WAIT_MS);
     } finally {
       vi.useRealTimers();
     }
@@ -236,10 +242,7 @@ describe("what a drag gives (plan 100)", () => {
       const answer = async (): Promise<unknown> => {
         let given: unknown;
         void sharing.handOut(file, "video").then((value) => { given = value; });
-        for (let n = 0; n < 50 && given === undefined; n++) {
-          await new Promise((resolve) => setImmediate(resolve));
-          await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS);
-        }
+        await passTimeUntil(() => expect(given).toBeDefined(), INSPECT_WAIT_MS);
         return given;
       };
       expect(await answer()).not.toEqual({ file });
@@ -247,11 +250,7 @@ describe("what a drag gives (plan 100)", () => {
       expect(runner.calls.filter((call) => call.type === "inspect")).toHaveLength(1);
       // The worker answered after the hand-out stopped waiting, the Video queued meanwhile found the file plain, and the
       // worker went again.
-      for (let n = 0; n < 10; n++) {
-        await new Promise((resolve) => setImmediate(resolve));
-        await vi.advanceTimersByTimeAsync(INSPECT_WAIT_MS * 2);
-      }
-      expect(runner.closed).toBeGreaterThan(0);
+      await passTimeUntil(() => expect(runner.closed).toBeGreaterThan(0), INSPECT_WAIT_MS * 2);
       runner.calls.length = 0;
       expect(await answer()).toEqual({ file });
       expect(runner.calls.filter((call) => call.type === "inspect")).toEqual([]);
