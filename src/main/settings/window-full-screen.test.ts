@@ -1,24 +1,23 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BrowserWindow } from "electron";
-import { FULL_SCREEN_TIMING, WindowFullScreen, type Curtain } from "./window-full-screen";
+import { FULL_SCREEN_LEVEL, FULL_SCREEN_TIMING, WindowFullScreen, type Backing } from "./window-full-screen";
 
-class FakeCurtain implements Curtain {
-  opacity = 0;
+class FakeBacking implements Backing {
   shown = false;
   destroyed = false;
   bounds: unknown;
   setBounds(bounds: unknown): void { this.bounds = bounds; }
-  setOpacity(opacity: number): void { this.opacity = opacity; }
-  getOpacity(): number { return this.opacity; }
   showInactive(): void { this.shown = true; }
   hide(): void { this.shown = false; }
   isDestroyed(): boolean { return this.destroyed; }
   destroy(): void { this.destroyed = true; }
 }
 
+const DISPLAY = { x: 0, y: 0, width: 1920, height: 1080 };
+
 function fakeWindow(full = false) {
-  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, pageFocused: 0, isFocused: true, destroyed: false, fullScreenable: true,
-    bounds: { x: 100, y: 80, width: 900, height: 600 } };
+  const state = { simple: false, full, buttons: true, focused: 0, pageFocused: 0, isFocused: true, destroyed: false, fullScreenable: true,
+    level: undefined as string | undefined, bounds: { x: 100, y: 80, width: 900, height: 600 } };
   const window = {
     state,
     isDestroyed: () => state.destroyed,
@@ -29,230 +28,187 @@ function fakeWindow(full = false) {
     setWindowButtonVisibility: (value: boolean) => { state.buttons = value; },
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
+    setAlwaysOnTop: (value: boolean, level?: string) => { state.level = value ? level : undefined; },
     focus: () => { state.focused++; },
     isFocused: () => state.isFocused,
     getBounds: () => state.bounds,
     setBounds: (bounds: typeof state.bounds) => { state.bounds = bounds; },
-    webContents: {
-      setBackgroundThrottling: (value: boolean) => { state.throttled = value; },
-      focus: () => { state.pageFocused++; },
-    },
+    webContents: { focus: () => { state.pageFocused++; } },
   };
   return window as typeof window & BrowserWindow;
 }
 
-let curtain: FakeCurtain;
+let backing: FakeBacking | undefined;
 let log: ReturnType<typeof vi.fn<(message: string) => void>>;
 const make = (platform: NodeJS.Platform) => new WindowFullScreen({
-  platform, makeCurtain: () => (curtain = new FakeCurtain()), display: () => ({ x: 0, y: 0, width: 1920, height: 1080 }), log,
+  platform, makeBacking: () => (backing = new FakeBacking()), display: () => DISPLAY, log,
 });
 
-beforeEach(() => { vi.useFakeTimers(); log = vi.fn<(message: string) => void>(); });
+beforeEach(() => { vi.useFakeTimers(); backing = undefined; log = vi.fn<(message: string) => void>(); });
 afterEach(() => { vi.useRealTimers(); });
 
-/** Runs `promise` while the curtain's fade advances. */
-async function settle<T>(promise: Promise<T>): Promise<T> {
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.coverMs + 50);
-  return promise;
-}
-
-it("covers the display before macOS's simple full screen, and uncovers once the page has drawn (issue #88)", async () => {
+it("moves the window over the whole display at once on macOS, with no simple full screen, and back where it was (issue #88)", () => {
   const full = make("darwin"), window = fakeWindow();
-  const entering = full.enter(window);
-  // The window changes only once the curtain is up.
-  expect(window.state.simple).toBe(false);
-  expect(await settle(entering)).toBe(true);
-  expect(curtain.opacity).toBe(1);
-  expect(curtain.bounds).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
-  // The system's own full screen (⌃⌘F) is off meanwhile, so it cannot stack a Space over this one.
-  expect(window.state).toMatchObject({ simple: true, buttons: false, throttled: false, fullScreenable: false });
+  expect(full.enter(window)).toBe(true);
+  // At once: no curtain, no animation; above the menu bar and the Dock, the system's own full screen (⌃⌘F) off meanwhile.
+  expect(window.state).toMatchObject({ simple: false, full: false, bounds: DISPLAY, level: FULL_SCREEN_LEVEL, buttons: false, fullScreenable: false });
   expect(full.isActive(window)).toBe(true);
-
+  // The backing lies beneath only once the page has drawn full screen.
+  expect(backing).toBeUndefined();
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + 50);
-  expect(curtain).toMatchObject({ opacity: 0, shown: false });
-  expect(window.state.throttled).toBe(true);
-  expect(full.isActive(window)).toBe(true);
-  // The simple full screen takes the page's first responder away; the page gets the keys back (desktop round, 2026-12-08).
+  expect(backing).toMatchObject({ shown: true, bounds: DISPLAY });
   expect(window.state.pageFocused).toBe(1);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("video fullscreen: entered: drawn"));
 
-  expect(await settle(full.leave(window))).toBe(true);
-  expect(window.state).toMatchObject({ simple: false, buttons: true, fullScreenable: true });
-  // Still covered until the page has drawn windowed.
-  expect(curtain.opacity).toBe(1);
+  expect(full.leave(window)).toBe(true);
+  expect(window.state).toMatchObject({ bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true, fullScreenable: true });
+  expect(backing?.shown).toBe(false);
+  expect(full.isActive(window)).toBe(true);
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + 50);
-  expect(curtain.shown).toBe(false);
   expect(full.isActive(window)).toBe(false);
-  expect(window.state.focused).toBe(1);
-  expect(window.state.pageFocused).toBe(2);
+  expect(window.state).toMatchObject({ focused: 1, pageFocused: 2 });
 });
 
-it("gives the page the keys on the way in only while its window is the focused one", async () => {
+it("gives the page the keys on the way in, and lays the backing, only while its window is the focused one", () => {
   const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
+  full.enter(window);
   window.state.isFocused = false;
   full.drawn(window);
   expect(window.state).toMatchObject({ pageFocused: 0, focused: 0 });
+  expect(backing).toBeUndefined();
 });
 
-it("uses the window's own full screen elsewhere, and leaves a window already full screen as it was", async () => {
+it("steps down for another app in front (⌘Tab) and back up with the focus, the backing with it", () => {
+  const full = make("darwin"), window = fakeWindow();
+  full.enter(window);
+  // On the way in, before the page has drawn: only the level follows the focus.
+  full.blurred(window);
+  expect(window.state.level).toBeUndefined();
+  full.focused(window);
+  expect(window.state.level).toBe(FULL_SCREEN_LEVEL);
+  expect(backing).toBeUndefined();
+  full.drawn(window);
+  full.blurred(window);
+  expect([window.state.level, backing?.shown]).toEqual([undefined, false]);
+  full.focused(window);
+  expect([window.state.level, backing?.shown]).toEqual([FULL_SCREEN_LEVEL, true]);
+  // Windowed again, the focus changes nothing.
+  full.leave(window);
+  full.drawn(window);
+  full.focused(window);
+  expect([window.state.level, backing?.shown]).toEqual([undefined, false]);
+});
+
+it("uses the window's own full screen elsewhere, the same way and with no backing", () => {
   const full = make("win32"), window = fakeWindow();
-  await settle(full.enter(window));
-  expect(window.state.full).toBe(true);
+  expect(full.enter(window)).toBe(true);
+  expect(window.state).toMatchObject({ full: true, level: undefined, bounds: { x: 100, y: 80, width: 900, height: 600 } });
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
-  await settle(full.leave(window));
+  full.blurred(window);
+  full.focused(window);
+  expect(backing).toBeUndefined();
+  expect(window.state.level).toBeUndefined();
+  full.leave(window);
   expect(window.state.full).toBe(false);
-
-  const already = fakeWindow(true), mac = make("darwin");
-  await settle(mac.enter(already));
-  expect(already.state).toMatchObject({ simple: false, full: true, buttons: true });
-  mac.drawn(already);
-  await vi.advanceTimersByTimeAsync(200);
-  await settle(mac.leave(already));
-  expect(already.state.full).toBe(true);
 });
 
-it("uncovers anyway when the page never says it has drawn", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.drawnTimeoutMs + FULL_SCREEN_TIMING.uncoverMs + 50);
-  expect(curtain.shown).toBe(false);
-  expect(log).toHaveBeenCalledWith(expect.stringContaining("did not say it had drawn"));
-});
-
-it("refuses a second entry and a leave that was never entered", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  expect(await full.leave(window)).toBe(false);
-  const first = full.enter(window);
-  expect(await full.enter(window)).toBe(false);
-  expect(await settle(first)).toBe(true);
-});
-
-it("leaves while still entering, when the player closed meanwhile", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
-  expect(await settle(full.leave(window))).toBe(true);
-  expect(window.state.simple).toBe(false);
+it("leaves a window already in macOS's own full screen as it was: only its page changes", () => {
+  const full = make("darwin"), window = fakeWindow(true);
+  full.enter(window);
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
-  expect(full.isActive(window)).toBe(false);
+  full.blurred(window);
+  full.focused(window);
+  expect(window.state).toMatchObject({ full: true, bounds: { x: 100, y: 80, width: 900, height: 600 }, level: undefined, buttons: true });
+  expect(backing).toBeUndefined();
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("(the window was full screen already)"));
+  full.leave(window);
+  expect(window.state.full).toBe(true);
 });
 
-it("ends at once, with no fade, when the window is hidden or closes", async () => {
+it("takes the page as drawn when it never says so", () => {
   const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
+  full.enter(window);
+  vi.advanceTimersByTime(FULL_SCREEN_TIMING.drawnTimeoutMs);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("did not say it had drawn"));
+  expect(backing?.shown).toBe(true);
+  // Full screen now, so it can be left.
+  expect(full.leave(window)).toBe(true);
+});
+
+it("refuses a second entry and a leave that was never entered", () => {
+  const full = make("darwin"), window = fakeWindow();
+  expect(full.leave(window)).toBe(false);
+  expect(full.enter(window)).toBe(true);
+  expect(full.enter(window)).toBe(false);
+});
+
+it("leaves while still entering, when the player closed meanwhile", () => {
+  const full = make("darwin"), window = fakeWindow();
+  full.enter(window);
+  expect(full.leave(window)).toBe(true);
+  expect(window.state.bounds).toEqual({ x: 100, y: 80, width: 900, height: 600 });
+  full.drawn(window);
+  expect(full.isActive(window)).toBe(false);
+  expect(backing).toBeUndefined();
+});
+
+it("ends at once when the window is hidden or closes, and a late drawn changes nothing", () => {
+  const full = make("darwin"), window = fakeWindow();
+  full.enter(window);
+  full.drawn(window);
   expect(full.end(window)).toBe(true);
-  expect(window.state).toMatchObject({ simple: false, buttons: true, throttled: true });
-  expect(curtain).toMatchObject({ shown: false, opacity: 0 });
+  expect(window.state).toMatchObject({ level: undefined, buttons: true, bounds: { x: 100, y: 80, width: 900, height: 600 } });
+  expect(backing?.shown).toBe(false);
   expect(full.isActive(window)).toBe(false);
   expect(full.end(window)).toBe(false);
-  // A late `drawn` from the page changes nothing.
   full.drawn(window);
-  expect(curtain.shown).toBe(false);
+  full.focused(window);
+  expect([window.state.level, backing?.shown]).toEqual([undefined, false]);
 });
 
-it("ends when the system takes the window out of full screen, but not on its own way out", async () => {
+it("ends when the system takes the window out of full screen, but not on its own way out", () => {
   const full = make("win32"), window = fakeWindow();
-  await settle(full.enter(window));
+  full.enter(window);
   // Before the page has drawn, too (review, 2026-12-08).
   window.state.full = false;
   expect(full.left(window)).toBe(true);
   expect(full.isActive(window)).toBe(false);
-  await settle(full.enter(window));
+  full.enter(window);
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
-  const leaving = full.leave(window);
+  full.leave(window);
   expect(full.left(window)).toBe(false);
-  await settle(leaving);
   expect(full.isActive(window)).toBe(true);
 });
 
-it("ends when macOS's own full screen, which the window was in already, is left (review, 2026-12-08)", async () => {
+it("ends when macOS's own full screen, which the window was in already, is left (review, 2026-12-08)", () => {
   const full = make("darwin"), window = fakeWindow(true);
-  await settle(full.enter(window));
+  full.enter(window);
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
   window.state.full = false;
   expect(full.left(window)).toBe(true);
   expect(window.state).toMatchObject({ simple: false, full: false });
 });
 
-it("counts only the drawn it waits for: a late one, for a step since overtaken, never uncovers (review, 2026-12-08)", async () => {
+it("counts only the drawn it waits for: a late one, for a step since overtaken, changes nothing (review, 2026-12-08)", () => {
   const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
-  // Left before the entry's drawn came: the entry's drawn, arriving now, is the leave's to wait out.
-  const leaving = full.leave(window);
+  full.enter(window);
+  // Left before the entry's drawn came: the entry's drawn, arriving now, is taken as the leave's.
+  full.leave(window);
   full.drawn(window);
-  expect(curtain.opacity).toBe(1);
-  await settle(leaving);
-  // A drawn while the next entry still covers is not one main waits for either.
-  full.drawn(window);
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + 50);
   expect(full.isActive(window)).toBe(false);
-  const entering = full.enter(window);
+  // A second one, late, changes nothing; a new entry waits for its own.
   full.drawn(window);
-  expect(await settle(entering)).toBe(true);
-  expect([window.state.simple, curtain.opacity]).toEqual([true, 1]);
+  full.enter(window);
+  expect(backing).toBeUndefined();
+  full.drawn(window);
+  expect(backing?.shown).toBe(true);
 });
 
-it("a quick reversal stops the fade away before the window changes, and an end during a fade away hides the curtain", async () => {
+it("the backing goes with the Settings window", () => {
   const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
+  full.enter(window);
   full.drawn(window);
-  await vi.advanceTimersByTimeAsync(32);
-  expect(curtain.opacity).toBeGreaterThan(0);
-  const leaving = full.leave(window);
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs + FULL_SCREEN_TIMING.coverMs);
-  expect(await leaving).toBe(true);
-  expect([curtain.shown, curtain.opacity]).toEqual([true, 1]);
-  full.drawn(window);
-  await vi.advanceTimersByTimeAsync(32);
-  expect(curtain.shown).toBe(true);
-  expect(full.end(window)).toBe(false);
-  expect(curtain.shown).toBe(false);
-  await vi.advanceTimersByTimeAsync(FULL_SCREEN_TIMING.uncoverMs);
-  expect(curtain.shown).toBe(false);
-});
-
-it("answers an entry cut short while the curtain fades in, refusing it", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  const entering = full.enter(window);
-  expect(full.end(window)).toBe(true);
-  expect(await entering).toBe(false);
-  expect(window.state.simple).toBe(false);
-  expect(curtain.shown).toBe(false);
-});
-
-it("puts the window back where it was on macOS, whatever frame the simple full screen restores (review, 2026-12-08)", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  window.state.bounds = { x: 300, y: 200, width: 1000, height: 700 };
-  window.setSimpleFullScreen = (value: boolean) => { window.state.simple = value; window.state.bounds = value ? { x: 0, y: 0, width: 1920, height: 1080 } : { x: 0, y: 0, width: 640, height: 480 }; };
-  await settle(full.enter(window));
-  full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
-  await settle(full.leave(window));
-  expect(window.state.bounds).toEqual({ x: 300, y: 200, width: 1000, height: 700 });
-});
-
-it("an end during the fade away after leaving throttles the window's page again (review, 2026-12-08)", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
-  full.drawn(window);
-  await vi.advanceTimersByTimeAsync(200);
-  await settle(full.leave(window));
-  full.drawn(window);
-  await vi.advanceTimersByTimeAsync(32);
-  expect(window.state.throttled).toBe(false);
-  expect(full.end(window)).toBe(false);
-  expect([window.state.throttled, curtain.shown]).toEqual([true, false]);
-});
-
-it("the curtain goes with the Settings window", async () => {
-  const full = make("darwin"), window = fakeWindow();
-  await settle(full.enter(window));
   full.dispose();
-  expect(curtain.destroyed).toBe(true);
-  expect(window.state.simple).toBe(false);
+  expect(backing?.destroyed).toBe(true);
+  expect(window.state.level).toBeUndefined();
 });

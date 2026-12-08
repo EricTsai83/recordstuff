@@ -547,8 +547,8 @@ export interface SettingsBridge {
   /** A Share… morph stuttered (share-stutter.ts): main writes it to the log. */
   reportShareStutter?(report: ShareStutter): Promise<void>;
   /**
-   * Full screen for the playing recording (issue #88): `enter` resolves true once the window is full screen under the
-   * curtain, `leave` once it is windowed again under it, false when refused; `drawn` follows each at the new size.
+   * Full screen for the playing recording (issue #88): `enter` resolves true once the window is full screen, `leave`
+   * once it is windowed again, false when refused; `drawn` follows each at the new size.
    */
   fullScreen?(step: FullScreenStep): Promise<boolean>;
   /** Main ended full screen itself; the page lays out windowed. */

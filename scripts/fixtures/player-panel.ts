@@ -1,17 +1,17 @@
 /**
  * Electron main for `pnpm acceptance:player` (2026-10-05; reduced by plan 066 to what needs the desktop). Plays a
  * checked-in decodable clip (tests/ui/media) from its card in the app's own Settings window and full screen in that
- * window itself, behind the app's own curtain (`WindowFullScreen`, issue #88), shown on the display, with real input
- * events sent to the page:
+ * window itself, made full screen at once by the app's own controller (`WindowFullScreen`, issue #88), shown on the
+ * display, with real input events sent to the page:
  *
- * - N-P01: full screen: the Settings window takes the display's bounds (macOS: the simple full screen), the player
- *   fills it, the same video plays on, and the curtain has gone.
+ * - N-P01: full screen: the Settings window takes the display's bounds (macOS: lifted over the menu bar and the Dock,
+ *   its black backing beneath), the player fills it and the same video plays on.
  * - N-P02: F leaves it: the window is back at the size and place it was moved to, focused, the player open, the video
  *   still playing.
  * - N-P03: a double-click on the picture plays full screen again, and Escape leaves it with the player open and
  *   the Settings window focused.
  * - N-P04: ⌘W (Ctrl+W) leaves full screen without closing the window.
- * - N-P05: closing the window while full screen leaves no curtain and, on macOS, gives the menu bar and Dock back.
+ * - N-P05: closing the window while full screen leaves no backing behind.
  *
  * The player's controls, keys, drag, rest and wake, the time handed both ways and the 16:9 stage run in the
  * background suite (tests/ui/player.spec.ts). Never a production entry; nothing here ships with the app. Compiled
@@ -29,7 +29,7 @@ import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, RecordingsLibrary } from "../../
 import { settingsWindowOptions } from "../../src/main/settings/settings-window";
 import { DEFAULT_SETTINGS_SIZE } from "../../src/main/settings/settings-window-state";
 import { WindowFullScreen } from "../../src/main/settings/window-full-screen";
-import { makeCurtainWindow } from "../../src/main/settings/curtain-window";
+import { makeBackingWindow } from "../../src/main/settings/backing-window";
 import type { Language } from "../../src/shared/i18n";
 
 const [outDir, root, clips] = (() => {
@@ -119,7 +119,7 @@ async function run(): Promise<boolean> {
     updates: { enabled: false, state: { kind: "idle" } }, display: { kind: "primary" }, displays: [], library: library.state });
   const view = () => settingsView({ type: "idle" }, context());
   // As SettingsWindow wires it: the page's three steps, from its own main frame only, to the app's own controller.
-  const fullScreen = new WindowFullScreen({ platform: process.platform, makeCurtain: () => makeCurtainWindow(process.platform),
+  const fullScreen = new WindowFullScreen({ platform: process.platform, makeBacking: makeBackingWindow,
     display: target => screen.getDisplayMatching(target.getBounds()).bounds, log: message => console.log(message) });
   let window!: BrowserWindow;
   ipcMain.handle("settings:read", () => view());
@@ -140,6 +140,8 @@ async function run(): Promise<boolean> {
   if (process.platform === "darwin") app.focus({ steal: true });
   window.show(); window.focus();
   window.on("close", () => { fullScreen.end(window); });
+  window.on("blur", () => fullScreen.blurred(window));
+  window.on("focus", () => fullScreen.focused(window));
   await settle(600);
   const shot = async (target: BrowserWindow, file: string): Promise<void> => fs.writeFileSync(path.join(outDir, file), (await target.webContents.capturePage()).toPNG());
   // Moved and resized first, as a user's window would be: leaving must put it back there, not where it was made
@@ -148,9 +150,11 @@ async function run(): Promise<boolean> {
   window.setBounds({ x: work.x + 48, y: work.y + 64, width: Math.min(900, work.width - 96), height: Math.min(620, work.height - 128) });
   await settle(400);
   const display = screen.getDisplayMatching(window.getBounds()).bounds, windowed = window.getBounds();
-  const isFull = (): boolean => process.platform === "darwin" ? window.isSimpleFullScreen() : window.isFullScreen();
-  /** The curtain: every other window, shown. None once it has faded away. */
-  const curtainShown = (): boolean => BrowserWindow.getAllWindows().some(other => other !== window && !other.isDestroyed() && other.isVisible());
+  const isFull = (): boolean => process.platform === "darwin"
+    ? window.isAlwaysOnTop() && JSON.stringify(window.getBounds()) === JSON.stringify(display) : window.isFullScreen();
+  /** The backing: every other window, shown. On macOS only while full screen, beneath the window; never elsewhere. */
+  const backingShown = (): boolean => BrowserWindow.getAllWindows().some(other => other !== window && !other.isDestroyed() && other.isVisible());
+  const backedAsIt = (): boolean => backingShown() === (process.platform === "darwin");
   const layout = (): Promise<{ full: boolean; open: boolean; same: boolean; playing: boolean; box: string; viewport: string }> => read(window, `(() => {
     const p = document.querySelector(".player"), v = p?.querySelector(".pc > video"), r = p?.getBoundingClientRect();
     return { full: Boolean(p?.hasAttribute("data-full-screen")), open: Boolean(p?.hasAttribute("data-open")), same: v === window.fullScreenVideo,
@@ -167,17 +171,17 @@ async function run(): Promise<boolean> {
   const fullButton = await box(window, "#player-fullscreen");
   const pressedAt = Date.now();
   click(window, fullButton!.x, fullButton!.y);
-  const entered = await until(async () => isFull() && (await layout()).full && !curtainShown(), 3000);
+  const entered = await until(async () => isFull() && (await layout()).full && backedAsIt(), 3000);
   const enteredMs = Date.now() - pressedAt;
   const inFull = await layout();
-  record("N-P01 full screen: the Settings window covers the display, the player fills it, the same video plays on, and the curtain has gone",
+  record("N-P01 full screen: the Settings window covers the display at once (macOS: its backing beneath), the player fills it and the same video plays on",
     entered && JSON.stringify(window.getBounds()) === JSON.stringify(display) && inFull.same && inFull.playing && inFull.box === inFull.viewport,
-    { enteredMs, bounds: window.getBounds(), display, ...inFull, focused: window.isFocused() });
+    { enteredMs, bounds: window.getBounds(), display, backing: backingShown(), ...inFull, focused: window.isFocused() });
   move(window, display.width / 2, display.height - 40);
   await settle(250);
   await shot(window, "fullscreen-playing.png");
   press(window, "f");
-  const left = await until(async () => !isFull() && !(await layout()).full && !curtainShown(), 3000);
+  const left = await until(async () => !isFull() && !(await layout()).full && !backingShown(), 3000);
   const refocused = await until(() => window.isFocused(), 3000);
   const afterF = await layout();
   record("N-P02 F leaves full screen: the window is back at its size and place, focused, the player open, the same video still playing",
@@ -188,9 +192,9 @@ async function run(): Promise<boolean> {
   click(window, again!.x, again!.y, 1);
   window.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 2, x: Math.round(again!.x), y: Math.round(again!.y) });
   window.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 2, x: Math.round(again!.x), y: Math.round(again!.y) });
-  const reopened = await until(async () => isFull() && (await layout()).full && !curtainShown(), 3000);
+  const reopened = await until(async () => isFull() && (await layout()).full && backedAsIt(), 3000);
   press(window, "Escape");
-  const escaped = await until(async () => !isFull() && !(await layout()).full && !curtainShown(), 3000);
+  const escaped = await until(async () => !isFull() && !(await layout()).full && !backingShown(), 3000);
   const backFocused = await until(() => window.isFocused(), 3000);
   const afterEscape = await layout();
   record("N-P03 a double-click on the picture plays full screen again, and Escape leaves it with the player open and Settings focused",
@@ -198,25 +202,25 @@ async function run(): Promise<boolean> {
   await settle(1100);
   const fullAgain = await box(window, "#player-fullscreen");
   click(window, fullAgain!.x, fullAgain!.y);
-  const third = await until(async () => isFull() && (await layout()).full && !curtainShown(), 3000);
+  const third = await until(async () => isFull() && (await layout()).full && backedAsIt(), 3000);
   const modifier = process.platform === "darwin" ? "meta" : "control";
   window.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: [modifier] });
   window.webContents.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: [modifier] });
-  const closeChordLeft = await until(async () => !isFull() && !(await layout()).full && !curtainShown(), 3000);
+  const closeChordLeft = await until(async () => !isFull() && !(await layout()).full && !backingShown(), 3000);
   const afterChord = await layout();
   record("N-P04 ⌘W (Ctrl+W) leaves full screen without closing the window",
     third && closeChordLeft && !window.isDestroyed() && afterChord.open, { third, closeChordLeft, destroyed: window.isDestroyed(), ...afterChord });
   const events = await read<string[]>(window, "window.fullScreenEvents");
   record("N-P01 the video was never emptied or loaded again in or out of full screen", events.length === 0, { events });
   record("N-P00 the pages ran without console errors", errors.length === 0, { errors });
-  // Closed while full screen: no curtain is left, and on macOS the menu bar and the Dock come back.
+  // Closed while full screen: no backing is left.
   await settle(1100);
   const lastButton = await box(window, "#player-fullscreen");
   click(window, lastButton!.x, lastButton!.y);
   const fourth = await until(async () => isFull() && (await layout()).full, 3000);
   window.close();
-  const closedClean = await until(() => window.isDestroyed() && !curtainShown(), 3000);
-  record("N-P05 closing the window while full screen leaves no curtain behind", fourth && closedClean, { fourth, closedClean });
+  const closedClean = await until(() => window.isDestroyed() && !backingShown(), 3000);
+  record("N-P05 closing the window while full screen leaves no backing behind", fourth && closedClean, { fourth, closedClean });
   fullScreen.dispose();
   writeResults();
   return results.every(result => result.ok);

@@ -39,8 +39,8 @@ export function openPlayer(item: LibraryItemView, start?: number): void {
   void playerVideo?.play().catch(() => {});
 }
 export function closePlayer(restore = true): void {
-  // Full screen, or on its way in or out: the window comes back under the curtain first, and the player closes there,
-  // so the list is never seen laid out at the screen's size (review, 2026-12-08).
+  // Full screen, or on its way in or out: the window comes back first, and the player closes there, so the list is never
+  // seen laid out at the screen's size (review, 2026-12-08).
   if (playerFullScreen !== "off") {
     pendingExit = { close: true, restore };
     if (playerFullScreen === "on") void leaveFullScreen();
@@ -76,17 +76,18 @@ export function playerHidden(): void {
   playerVideo?.pause();
 }
 /**
- * A recording played full screen (issue #88, the maintainer's choice of 2026-12-08): this window becomes full screen
- * behind a black curtain, the player's dialog lays out as the picture alone, and the curtain fades away, the same
- * video playing on throughout: nothing loads again, the picture never stops. Leaving runs the same way back.
- * `entering` lays out windowed until main has covered the display; `leaving` stays full screen until it has again.
+ * A recording played full screen (issue #88, the maintainer's choice of 2026-12-08): the player's dialog lays out as the
+ * picture alone and this window becomes full screen at once, the same video playing on throughout: nothing loads again,
+ * the picture never stops. Leaving runs the other way: the window first, then the layout. Either way the page lays out
+ * for the size the window is about to take before it takes it, so its first frame at that size is already the right
+ * one (recorded at 60 frames a second, 2026-12-08).
  */
 export type PlayerFullScreen = "off" | "entering" | "on" | "leaving";
 export let playerFullScreen: PlayerFullScreen = "off";
 /** Read again after an await, where another step may have moved it. */
 const currentFullScreen = (): PlayerFullScreen => playerFullScreen;
 /** Laid out full screen: the picture alone, the controls large. */
-export const fullScreenLayout = (): boolean => playerFullScreen === "on" || playerFullScreen === "leaving";
+export const fullScreenLayout = (): boolean => playerFullScreen !== "off";
 function setPlayerFullScreen(next: PlayerFullScreen): void {
   playerFullScreen = next;
   fullScreenPending = next !== "off";
@@ -128,7 +129,7 @@ async function drawnAtNewSize(from: Size, to?: Size): Promise<void> {
 let windowedSize: Size | undefined;
 /** Each step in or out; a step's `drawn` is sent only while no later step has begun (review, 2026-12-08). */
 let transition = 0;
-/** Escape or a close while on the way in: carried out under the same curtain, the full-screen layout never shown. */
+/** Escape or a close while on the way in: carried out once main has answered, straight back out. */
 let pendingExit: { close: boolean; restore: boolean } | undefined;
 /**
  * A `drawn` main still waits for: a step started meanwhile would overtake it and leave the display black until main's
@@ -154,6 +155,8 @@ function settleWindowed(): void {
 }
 /** Full screen, or back out of it: the button, F, a double-click and the page's own full-screen request. */
 export function playFullScreen(): Promise<void> {
+  // Laid out full screen already on the way in: a press then goes back out, once main has answered.
+  if (playerFullScreen === "entering") { exitFullScreen(); return Promise.resolve(); }
   return playerFullScreen === "on" ? leaveFullScreen() : enterFullScreen();
 }
 /** Escape, ⌘W (Ctrl+W) or View → Toggle Full Screen while full screen: out of it, at once or once it is in; the player stays. */
@@ -166,7 +169,7 @@ async function enterFullScreen(): Promise<void> {
   const step = window.settings.fullScreen;
   if (!playingItem || !playerVideo || playerFullScreen !== "off" || !step) return;
   if (owed) {
-    // Pressed again as the last step's curtain lifts: once its `drawn` is sent, in we go, once.
+    // Pressed again before the last step's `drawn` is sent: once it is, in we go, once.
     if (entryQueued) return;
     entryQueued = true;
     await owed;
@@ -188,7 +191,7 @@ async function enterFullScreen(): Promise<void> {
     await sayDrawn(mine, before);
     return;
   }
-  // Escape or a close came on the way in: back under the same curtain, to the size it left.
+  // Escape or a close came on the way in: straight back, to the size it left.
   const back = ++transition, full = viewport();
   const left = await step("leave").catch(() => false);
   if (back !== transition) return;

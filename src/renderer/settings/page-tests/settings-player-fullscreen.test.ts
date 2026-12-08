@@ -43,8 +43,8 @@ it("plays the same video full screen and back, never pausing or loading it again
 
   document.getElementById("player-fullscreen")!.click();
   await vi.waitFor(() => expect(last().step).toBe("enter"));
-  // Until main has covered the display and made the window full screen, the page stays as it was.
-  expect(player().hasAttribute("data-full-screen")).toBe(false);
+  // The page lays out full screen before main makes the window so, so its first frame at the new size is the right one.
+  expect(player().hasAttribute("data-full-screen")).toBe(true);
   last().answer(true);
   await vi.waitFor(() => expect(player().hasAttribute("data-full-screen")).toBe(true));
   expect(document.documentElement.dataset.fullScreen).toBe("player");
@@ -76,8 +76,7 @@ it("stays windowed when main refuses, and lays out windowed when main ends full 
   document.getElementById("player-fullscreen")!.click();
   await vi.waitFor(() => expect(last().step).toBe("enter"));
   last().answer(false);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(player().hasAttribute("data-full-screen")).toBe(false);
+  await vi.waitFor(() => expect(player().hasAttribute("data-full-screen")).toBe(false));
   expect(steps.map(entry => entry.step)).toEqual(["enter"]);
 
   document.getElementById("player-fullscreen")!.click();
@@ -124,7 +123,7 @@ it("goes in once for a held F, and ⌘W leaves full screen without closing the w
   close.mockRestore();
 });
 
-it("F pressed again as the curtain lifts waits for the last step's drawn, then goes in once (review, 2026-12-08)", async () => {
+it("F pressed again before the last step's drawn waits for it, then goes in once (review, 2026-12-08)", async () => {
   await settled();
   steps.length = 0;
   document.getElementById("player-fullscreen")!.click();
@@ -156,7 +155,7 @@ it("F pressed again as the curtain lifts waits for the last step's drawn, then g
   await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
 });
 
-it("Escape on the way in goes back under the same curtain, never laying out full screen", async () => {
+it("Escape on the way in goes straight back once main answers, laid out windowed once the window is", async () => {
   await settled();
   steps.length = 0;
   document.getElementById("player-fullscreen")!.click();
@@ -171,13 +170,14 @@ it("Escape on the way in goes back under the same curtain, never laying out full
   resized(1024, 700);
   await vi.waitFor(() => expect(last().step).toBe("drawn"));
   watch.disconnect();
-  expect(layouts).not.toContain(true);
+  // Full screen until the window was back, then windowed, once.
+  expect(layouts).toEqual([false]);
   expect(player().hasAttribute("data-open")).toBe(true);
   // The entry's own drawn was never sent: only the leave's.
   expect(steps.map(entry => entry.step)).toEqual(["enter", "leave", "drawn"]);
 });
 
-it("a player closed while full screen closes once the window is back, under the curtain (review, 2026-12-08)", async () => {
+it("a player closed while full screen closes once the window is back (review, 2026-12-08)", async () => {
   await settled();
   steps.length = 0;
   const { closePlayer } = await import("../settings-controller");
@@ -187,7 +187,7 @@ it("a player closed while full screen closes once the window is back, under the 
   await vi.waitFor(() => expect(isFull()).toBe(true));
   closePlayer();
   await vi.waitFor(() => expect(last().step).toBe("leave"));
-  // Still open, still full screen, until main has the window back under the curtain.
+  // Still open, still full screen, until main has the window back.
   expect([player().hasAttribute("data-open"), isFull()]).toEqual([true, true]);
   last().answer(true);
   await vi.waitFor(() => expect(document.querySelector(".player[data-open]")).toBeNull());
@@ -209,7 +209,7 @@ it("leaving waits for the window's own size, not a stale frame passing through (
   menuExit();
   await vi.waitFor(() => expect(last().step).toBe("leave"));
   await answerAll();
-  // macOS's own restored frame, before main puts the window back where it was.
+  // A size passing through before the window is back where it was.
   resized(800, 600);
   await new Promise(resolve => setTimeout(resolve, 120));
   expect(steps).toEqual([]);

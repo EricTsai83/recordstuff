@@ -45,8 +45,8 @@ function systemMenus(language: Language, record: MenuItemConstructorOptions[], h
       { label: t("Actual Size"), accelerator: "Command+0", registerAccelerator: false, click: () => zoom("reset") },
       { label: t("Zoom In"), accelerator: "Command+Plus", registerAccelerator: false, click: () => zoom("in") },
       { label: t("Zoom Out"), accelerator: "Command+-", registerAccelerator: false, click: () => zoom("out") },
-      // With a recording full screen in the window, the item leaves it through the curtain: the system's own would drop
-      // the simple full screen in sight, and tell no one (review, 2026-12-08).
+      // With a recording full screen in the window, the item leaves it as Escape does: the system's own would stack its
+      // full screen on the window and tell no one (review, 2026-12-08).
       separator, toggleFullScreen
         ? { label: t("Toggle Full Screen"), accelerator: "Control+Command+F", click: (_item, window) => toggleFullScreen(window) }
         : { role: "togglefullscreen", label: t("Toggle Full Screen") },
