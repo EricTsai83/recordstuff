@@ -50,6 +50,9 @@ export function backingWindowOptions(): BrowserWindowConstructorOptions {
   return {
     show: false,
     frame: false,
+    // A frameless window on macOS has rounded corners of its own unless told otherwise; the backing is there to fill
+    // the corners, so it must be square.
+    roundedCorners: false,
     backgroundColor: "#000000",
     hasShadow: false,
     resizable: false,

@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BrowserWindow } from "electron";
-import { FULL_SCREEN_LEVEL, FULL_SCREEN_RELATIVE_LEVEL, FULL_SCREEN_TIMING, WindowFullScreen, type Backing } from "./window-full-screen";
+import {
+  backingWindowOptions,
+  FULL_SCREEN_LEVEL,
+  FULL_SCREEN_RELATIVE_LEVEL,
+  FULL_SCREEN_TIMING,
+  WindowFullScreen,
+  type Backing,
+} from "./window-full-screen";
 
 /** The window above the backing, which is above the menu bar's items (desktop round, 2026-12-08). */
 const LIFTED = `${FULL_SCREEN_LEVEL}+${FULL_SCREEN_RELATIVE_LEVEL}`;
@@ -214,4 +221,14 @@ it("the backing goes with the Settings window", () => {
   full.dispose();
   expect(backing?.destroyed).toBe(true);
   expect(window.state.level).toBeUndefined();
+});
+
+it("makes the backing a square, unfocusable black window, so it fills the corners the full-screen window rounds off", () => {
+  expect(backingWindowOptions()).toMatchObject({
+    frame: false,
+    roundedCorners: false,
+    backgroundColor: "#000000",
+    focusable: false,
+    enableLargerThanScreen: true,
+  });
 });
