@@ -17,7 +17,7 @@ class FakeCurtain implements Curtain {
 }
 
 function fakeWindow(full = false) {
-  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, destroyed: false, fullScreenable: true,
+  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, pageFocused: 0, isFocused: true, destroyed: false, fullScreenable: true,
     bounds: { x: 100, y: 80, width: 900, height: 600 } };
   const window = {
     state,
@@ -30,9 +30,13 @@ function fakeWindow(full = false) {
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
     focus: () => { state.focused++; },
+    isFocused: () => state.isFocused,
     getBounds: () => state.bounds,
     setBounds: (bounds: typeof state.bounds) => { state.bounds = bounds; },
-    webContents: { setBackgroundThrottling: (value: boolean) => { state.throttled = value; } },
+    webContents: {
+      setBackgroundThrottling: (value: boolean) => { state.throttled = value; },
+      focus: () => { state.pageFocused++; },
+    },
   };
   return window as typeof window & BrowserWindow;
 }
@@ -69,6 +73,8 @@ it("covers the display before macOS's simple full screen, and uncovers once the 
   expect(curtain).toMatchObject({ opacity: 0, shown: false });
   expect(window.state.throttled).toBe(true);
   expect(full.isActive(window)).toBe(true);
+  // The simple full screen takes the page's first responder away; the page gets the keys back (desktop round, 2026-12-08).
+  expect(window.state.pageFocused).toBe(1);
 
   expect(await settle(full.leave(window))).toBe(true);
   expect(window.state).toMatchObject({ simple: false, buttons: true, fullScreenable: true });
@@ -79,6 +85,15 @@ it("covers the display before macOS's simple full screen, and uncovers once the 
   expect(curtain.shown).toBe(false);
   expect(full.isActive(window)).toBe(false);
   expect(window.state.focused).toBe(1);
+  expect(window.state.pageFocused).toBe(2);
+});
+
+it("gives the page the keys on the way in only while its window is the focused one", async () => {
+  const full = make("darwin"), window = fakeWindow();
+  await settle(full.enter(window));
+  window.state.isFocused = false;
+  full.drawn(window);
+  expect(window.state).toMatchObject({ pageFocused: 0, focused: 0 });
 });
 
 it("uses the window's own full screen elsewhere, and leaves a window already full screen as it was", async () => {

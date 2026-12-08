@@ -157,7 +157,11 @@ export class WindowFullScreen {
       if (this.phase === "windowed" && this.window === window) this.window = undefined;
       this.options.log(`video fullscreen: ${entering ? "entered" : "left"}: drawn ${covered} ms, uncovered ${Math.round(performance.now() - this.began)} ms${this.alreadyFull ? " (the window was full screen already)" : ""}`);
     });
+    // macOS's simple full screen changes the window's style both ways, and its page stops being the first responder: the
+    // window stays key, the menu's shortcuts work, but no key reaches the page (Escape, F, Space) until a click. The page
+    // takes the keys again here, on the way in only when the window is still the focused one (desktop round, 2026-12-08).
     if (!entering) window.focus();
+    if (!entering || window.isFocused()) window.webContents.focus();
   }
 
   /**
