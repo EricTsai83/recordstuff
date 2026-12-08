@@ -162,6 +162,8 @@ export interface SettingsWindowOptions {
   /** Whether Share… versions are being made or wait to be (sharing.ts `working`), for a stutter's log line. */
   sharePreparing?: () => boolean;
   log?: (message: string) => void;
+  /** A development run's renderer server (electron-vite), never a packaged App's (startup-guard.ts `packaged`). */
+  devUrl?: string | undefined;
 }
 
 /**
@@ -556,7 +558,7 @@ export class SettingsWindow {
     });
     // The panel needs a language before it can read anything, so that it can
     // report a failed read in the user's language.
-    const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
+    const devUrl = this.options.devUrl;
     const loading = devUrl
       ? window.loadURL(`${new URL("settings.html", devUrl).href}?lang=${view.language}`)
       : window.loadFile(path.join(__dirname, "../renderer/settings.html"), { query: { lang: view.language } });
