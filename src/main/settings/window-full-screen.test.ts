@@ -17,7 +17,8 @@ class FakeCurtain implements Curtain {
 }
 
 function fakeWindow(full = false) {
-  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, destroyed: false, fullScreenable: true };
+  const state = { simple: false, full, buttons: true, throttled: true, focused: 0, destroyed: false, fullScreenable: true,
+    bounds: { x: 100, y: 80, width: 900, height: 600 } };
   const window = {
     state,
     isDestroyed: () => state.destroyed,
@@ -29,6 +30,8 @@ function fakeWindow(full = false) {
     isFullScreenable: () => state.fullScreenable,
     setFullScreenable: (value: boolean) => { state.fullScreenable = value; },
     focus: () => { state.focused++; },
+    getBounds: () => state.bounds,
+    setBounds: (bounds: typeof state.bounds) => { state.bounds = bounds; },
     webContents: { setBackgroundThrottling: (value: boolean) => { state.throttled = value; } },
   };
   return window as typeof window & BrowserWindow;
@@ -205,6 +208,30 @@ it("answers an entry cut short while the curtain fades in, refusing it", async (
   expect(await entering).toBe(false);
   expect(window.state.simple).toBe(false);
   expect(curtain.shown).toBe(false);
+});
+
+it("puts the window back where it was on macOS, whatever frame the simple full screen restores (review, 2026-12-08)", async () => {
+  const full = make("darwin"), window = fakeWindow();
+  window.state.bounds = { x: 300, y: 200, width: 1000, height: 700 };
+  window.setSimpleFullScreen = (value: boolean) => { window.state.simple = value; window.state.bounds = value ? { x: 0, y: 0, width: 1920, height: 1080 } : { x: 0, y: 0, width: 640, height: 480 }; };
+  await settle(full.enter(window));
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(200);
+  await settle(full.leave(window));
+  expect(window.state.bounds).toEqual({ x: 300, y: 200, width: 1000, height: 700 });
+});
+
+it("an end during the fade away after leaving throttles the window's page again (review, 2026-12-08)", async () => {
+  const full = make("darwin"), window = fakeWindow();
+  await settle(full.enter(window));
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(200);
+  await settle(full.leave(window));
+  full.drawn(window);
+  await vi.advanceTimersByTimeAsync(32);
+  expect(window.state.throttled).toBe(false);
+  expect(full.end(window)).toBe(false);
+  expect([window.state.throttled, curtain.shown]).toEqual([true, false]);
 });
 
 it("the curtain goes with the Settings window", async () => {

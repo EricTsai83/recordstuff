@@ -433,6 +433,8 @@ export const SETTINGS_CHANNELS = {
   fullScreen: "settings:full-screen",
   /** Main ended full screen itself (the window hidden or left full screen by the system): the page lays out windowed. */
   fullScreenEnded: "settings:full-screen-ended",
+  /** View → Toggle Full Screen (⌃⌘F) while a recording is full screen: the page leaves it as Escape would. */
+  fullScreenExit: "settings:full-screen-exit",
 } as const;
 /** The page's steps in and out of full screen (SETTINGS_CHANNELS.fullScreen). */
 export type FullScreenStep = "enter" | "drawn" | "leave";
@@ -551,6 +553,8 @@ export interface SettingsBridge {
   fullScreen?(step: FullScreenStep): Promise<boolean>;
   /** Main ended full screen itself; the page lays out windowed. */
   onFullScreenEnded?(callback: () => void): () => void;
+  /** The app menu asks the page to leave full screen (View → Toggle Full Screen), as Escape would. */
+  onFullScreenExit?(callback: () => void): () => void;
 }
 /** A recording's inputs' loudest samples since the last levels, linear (1 is full scale). */
 export interface StudioLevels { system: number; microphone?: number }

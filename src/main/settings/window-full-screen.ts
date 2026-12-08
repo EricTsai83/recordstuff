@@ -85,6 +85,11 @@ export class WindowFullScreen {
   private alreadyFull = false;
   /** Whether the window took the system's own full screen before this one: given back as it ends. */
   private fullScreenable = true;
+  /**
+   * Where the window was, put back as it leaves: macOS's simple full screen can restore an older frame (Electron 44 sets
+   * its flag before deciding whether to save the current one) or a zoomed window's unzoomed one (review, 2026-12-08).
+   */
+  private bounds: Rectangle | undefined;
   /** When the step began, for the log. */
   private began = 0;
 
@@ -111,6 +116,7 @@ export class WindowFullScreen {
     if (this.window !== window || this.phase !== "entering" || window.isDestroyed()) return false;
     if (!this.alreadyFull) {
       if (this.options.platform === "darwin") {
+        this.bounds = window.getBounds();
         this.fullScreenable = window.isFullScreenable();
         window.setFullScreenable(false);
         window.setWindowButtonVisibility(false);
@@ -145,9 +151,10 @@ export class WindowFullScreen {
     const entering = this.phase === "entering";
     this.phase = entering ? "full" : "windowed";
     const covered = Math.round(performance.now() - this.began);
-    if (!entering) this.window = undefined;
+    // The window stays this one's until the curtain has gone: an end meanwhile still has it to throttle again.
     this.uncover(() => {
       if (!window.isDestroyed() && this.phase !== "entering" && this.phase !== "leaving") window.webContents.setBackgroundThrottling(true);
+      if (this.phase === "windowed" && this.window === window) this.window = undefined;
       this.options.log(`video fullscreen: ${entering ? "entered" : "left"}: drawn ${covered} ms, uncovered ${Math.round(performance.now() - this.began)} ms${this.alreadyFull ? " (the window was full screen already)" : ""}`);
     });
     if (!entering) window.focus();
@@ -166,11 +173,9 @@ export class WindowFullScreen {
     this.window = undefined;
     this.stopFade();
     this.hideCurtain();
+    if (target && !target.isDestroyed()) target.webContents.setBackgroundThrottling(true);
     if (!active) return false;
-    if (!target.isDestroyed()) {
-      this.restore(target);
-      target.webContents.setBackgroundThrottling(true);
-    }
+    if (!target.isDestroyed()) this.restore(target);
     this.options.log("video fullscreen: ended by main");
     return true;
   }
@@ -196,6 +201,8 @@ export class WindowFullScreen {
     if (this.alreadyFull) return;
     if (this.options.platform === "darwin") {
       if (window.isSimpleFullScreen()) window.setSimpleFullScreen(false);
+      if (this.bounds) window.setBounds(this.bounds);
+      this.bounds = undefined;
       window.setWindowButtonVisibility(true);
       window.setFullScreenable(this.fullScreenable);
     } else if (window.isFullScreen()) window.setFullScreen(false);

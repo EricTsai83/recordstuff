@@ -11,6 +11,7 @@ const view: SettingsView = { language: "en", title: "RecordStuff", hint: "", fai
 const steps: Array<{ step: FullScreenStep; answer: (value: boolean) => void }> = [];
 const fullScreen = vi.fn((step: FullScreenStep) => new Promise<boolean>(answer => { steps.push({ step, answer }); }));
 let ended: () => void = () => {};
+let menuExit: () => void = () => {};
 const pause = vi.fn();
 
 beforeAll(async () => {
@@ -19,7 +20,7 @@ beforeAll(async () => {
   HTMLMediaElement.prototype.play = async function (this: HTMLMediaElement) { this.dispatchEvent(new Event("play", { bubbles: true })); };
   HTMLMediaElement.prototype.pause = pause;
   window.settings = { read: async () => view, capture: async () => view, choose: vi.fn(), ready: async () => {}, onChanged: () => () => {},
-    onHidden: () => () => {}, fullScreen, onFullScreenEnded: (callback) => { ended = callback; return () => {}; } };
+    onHidden: () => () => {}, fullScreen, onFullScreenEnded: (callback) => { ended = callback; return () => {}; }, onFullScreenExit: (callback) => { menuExit = callback; return () => {}; } };
   await import("../settings");
   await vi.waitFor(() => expect(document.querySelectorAll(".clip")).toHaveLength(1));
 });
@@ -117,7 +118,42 @@ it("goes in once for a held F, and ⌘W leaves full screen without closing the w
   await vi.waitFor(() => expect(isFull()).toBe(false));
   expect(close).not.toHaveBeenCalled();
   expect(player().hasAttribute("data-open")).toBe(true);
+  // The held chord's repeats, after it has left, close nothing either.
+  for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, repeat: true, bubbles: true, cancelable: true }));
+  expect(close).not.toHaveBeenCalled();
   close.mockRestore();
+});
+
+it("F pressed again as the curtain lifts waits for the last step's drawn, then goes in once (review, 2026-12-08)", async () => {
+  await settled();
+  steps.length = 0;
+  document.getElementById("player-fullscreen")!.click();
+  await vi.waitFor(() => expect(last().step).toBe("enter"));
+  await answerAll();
+  resized(1920, 1080);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
+  steps.length = 0;
+  // View → Toggle Full Screen leaves as Escape would.
+  menuExit();
+  await vi.waitFor(() => expect(last().step).toBe("leave"));
+  await answerAll();
+  await vi.waitFor(() => expect(isFull()).toBe(false));
+  // The leave's drawn is still owed: two quick presses now.
+  document.getElementById("player-fullscreen")!.click();
+  document.getElementById("player-fullscreen")!.click();
+  resized(1024, 768);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn", "enter"]));
+  // Out again, for the cases after this one.
+  await answerAll();
+  await vi.waitFor(() => expect(isFull()).toBe(true));
+  resized(1920, 1080);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
+  steps.length = 0;
+  menuExit();
+  await vi.waitFor(() => expect(last().step).toBe("leave"));
+  await answerAll();
+  resized(1024, 768);
+  await vi.waitFor(() => expect(steps.map(entry => entry.step)).toEqual(["drawn"]));
 });
 
 it("Escape on the way in goes back under the same curtain, never laying out full screen", async () => {

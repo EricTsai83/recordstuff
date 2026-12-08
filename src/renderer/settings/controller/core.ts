@@ -711,6 +711,11 @@ export function start(): () => void {
       dismissToast();
       return;
     }
+    // A held ⌘W's repeats close nothing: the first may have left full screen, and the window must stay (review, 2026-12-08).
+    if (isCloseChord(event, platform()) && event.repeat) {
+      event.preventDefault();
+      return;
+    }
     // ⌘W (Ctrl+W) closes the window, as the red button does; Escape never does (2026-10-26, the maintainer's request:
     // macOS closes a window with ⌘W, and Escape only what is open in it), so one Escape too many leaves it in place.
     if (isCloseChord(event, platform())) window.close();
@@ -740,6 +745,8 @@ export function start(): () => void {
   if (hidden) cleanups.push(hidden);
   const ended = window.settings.onFullScreenEnded?.(fullScreenEnded);
   if (ended) cleanups.push(ended);
+  const exit = window.settings.onFullScreenExit?.(exitFullScreen);
+  if (exit) cleanups.push(exit);
   let disposed = false;
   void window.settings
     .read()

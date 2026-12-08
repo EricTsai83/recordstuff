@@ -566,6 +566,21 @@ describe("settings window lifecycle", () => {
     s.panel.destroy();
     expect(windowFullScreen.dispose).toHaveBeenCalled();
   });
+  it("asks its page to leave a recording's full screen on View → Toggle Full Screen, and toggles any other window's own (review, 2026-12-08)", () => {
+    let active = true;
+    const windowFullScreen = { enter: vi.fn(), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+      isActive: vi.fn(() => active), dispose: vi.fn() };
+    const s = setup({ windowFullScreen });
+    s.panel.show();
+    const window = s.window();
+    window.isFullScreenable = () => true;
+    s.panel.toggleFullScreen(window);
+    expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-exit");
+    expect(window.setFullScreen).not.toHaveBeenCalled();
+    active = false;
+    s.panel.toggleFullScreen(window);
+    expect(window.setFullScreen).toHaveBeenCalledWith(true);
+  });
   it("does not save a size or place it had while a recording played full screen in it (issue #88)", () => {
     vi.useFakeTimers();
     try {

@@ -293,6 +293,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // Hiding leaves only the menu bar's icon, as closing does; Quit alone ends RecordStuff.
     hide: hideSettings,
     zoom: request => settingsWindow.zoom(request),
+    toggleFullScreen: window => settingsWindow.toggleFullScreen(window),
   });
   const library = new RecordingsLibrary({
     dir: () => settings.outputDir,

@@ -9,7 +9,7 @@
  * tray uses. Closing the window does not quit the menu-bar app.
  */
 import { DEFAULT_SETTINGS_SIZE, MIN_SETTINGS_SIZE, fitSettingsSize, restoredPosition, type SettingsWindowState, type WindowPosition, type WindowSize } from "./settings-window-state";
-import { BrowserWindow, app, ipcMain, screen, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContents } from "electron";
+import { BrowserWindow, app, ipcMain, screen, type BaseWindow, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContents } from "electron";
 import path from "node:path";
 import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { isShareStutter, shareStutterLine } from "../../shared/share-stutter";
@@ -303,6 +303,8 @@ export class SettingsWindow {
       }
       // Nothing new opens while a quit runs or the window is hidden.
       if (this.quitStarted() || this.hiddenByUser || !window.isVisible()) return false;
+      // Escape is quiet a second after a full screen ends; a new one answers it at once (review, 2026-12-08).
+      this.escapeQuietUntil = 0;
       return fullScreen.enter(window);
     });
     ipcMain.handle(SETTINGS_CHANNELS.choose, (event, group: unknown, choice: unknown) => {
@@ -713,6 +715,19 @@ export class SettingsWindow {
     this.options.levels?.(undefined);
     this.options.studio?.(false);
     this.options.closed?.();
+  }
+
+  /**
+   * View → Toggle Full Screen (⌃⌘F) for the window in front: with a recording full screen in this window its page leaves
+   * it through the curtain; any other window takes the system's full screen or leaves it, as the menu role did.
+   */
+  toggleFullScreen(target: BaseWindow | undefined): void {
+    const window = this.window;
+    if (window && target === window && !window.isDestroyed() && this.playingFullScreen(window)) {
+      window.webContents.send(SETTINGS_CHANNELS.fullScreenExit);
+      return;
+    }
+    if (target && !target.isDestroyed() && target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
   }
 
   /** A recording plays full screen in `window` itself, or is on its way in or out (issue #88). */

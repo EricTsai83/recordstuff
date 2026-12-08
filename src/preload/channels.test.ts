@@ -35,6 +35,7 @@ it("settings preload uses exactly the settings channels main handles and sends",
   await bridge.reportShareStutter({});
   await bridge.fullScreen("enter");
   bridge.onFullScreenEnded(() => {})();
+  bridge.onFullScreenExit(() => {})();
   expect([...electron.used].sort()).toEqual(Object.values(SETTINGS_CHANNELS).sort());
 });
 

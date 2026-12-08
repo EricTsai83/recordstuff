@@ -6,7 +6,8 @@
  *
  * - N-P01: full screen: the Settings window takes the display's bounds (macOS: the simple full screen), the player
  *   fills it, the same video plays on, and the curtain has gone.
- * - N-P02: F leaves it: the window is back at its size and place, focused, the player open, the video still playing.
+ * - N-P02: F leaves it: the window is back at the size and place it was moved to, focused, the player open, the video
+ *   still playing.
  * - N-P03: a double-click on the picture plays full screen again, and Escape leaves it with the player open and
  *   the Settings window focused.
  * - N-P04: ⌘W (Ctrl+W) leaves full screen without closing the window.
@@ -141,6 +142,11 @@ async function run(): Promise<boolean> {
   window.on("close", () => { fullScreen.end(window); });
   await settle(600);
   const shot = async (target: BrowserWindow, file: string): Promise<void> => fs.writeFileSync(path.join(outDir, file), (await target.webContents.capturePage()).toPNG());
+  // Moved and resized first, as a user's window would be: leaving must put it back there, not where it was made
+  // (macOS's simple full screen can restore an older frame; review, 2026-12-08).
+  const work = screen.getDisplayMatching(window.getBounds()).workArea;
+  window.setBounds({ x: work.x + 48, y: work.y + 64, width: Math.min(900, work.width - 96), height: Math.min(620, work.height - 128) });
+  await settle(400);
   const display = screen.getDisplayMatching(window.getBounds()).bounds, windowed = window.getBounds();
   const isFull = (): boolean => process.platform === "darwin" ? window.isSimpleFullScreen() : window.isFullScreen();
   /** The curtain: every other window, shown. None once it has faded away. */

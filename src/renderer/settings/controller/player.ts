@@ -94,27 +94,44 @@ function setPlayerFullScreen(next: PlayerFullScreen): void {
   else delete document.documentElement.dataset.fullScreen;
   draw();
 }
+type Size = { width: number; height: number };
+const viewport = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
 /**
- * Once the viewport has its new size and the page has drawn at it: main then uncovers the display. A window already
- * at that size (one full screen before) has no resize to wait for; main uncovers anyway after its own limit.
+ * Once the viewport has its new size and the page has drawn at it: main then uncovers the display. `from` is the size
+ * to leave behind; `to`, when known, the size to reach (back to the window it was), so a passing resize does not count.
+ * A window already at its new size (one full screen before) has no resize to wait for; it waits 300 ms at most.
  */
-async function drawnAtNewSize(before: { width: number; height: number }): Promise<void> {
-  if (window.innerWidth === before.width && window.innerHeight === before.height)
+async function drawnAtNewSize(from: Size, to?: Size): Promise<void> {
+  const arrived = (): boolean => {
+    const now = viewport();
+    return to ? now.width === to.width && now.height === to.height : now.width !== from.width || now.height !== from.height;
+  };
+  if (!arrived())
     await new Promise<void>((resolve) => {
-      const done = (): void => { clearTimeout(timer); window.removeEventListener("resize", done); resolve(); };
+      const done = (): void => { clearTimeout(timer); window.removeEventListener("resize", check); resolve(); };
+      const check = (): void => { if (arrived()) done(); };
       const timer = setTimeout(done, 300);
-      window.addEventListener("resize", done);
+      window.addEventListener("resize", check);
     });
   for (let i = 0; i < 2; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
-const viewport = (): { width: number; height: number } => ({ width: window.innerWidth, height: window.innerHeight });
 /** Each step in or out; a step's `drawn` is sent only while no later step has begun (review, 2026-12-08). */
 let transition = 0;
 /** Escape or a close while on the way in: carried out under the same curtain, the full-screen layout never shown. */
 let pendingExit: { close: boolean; restore: boolean } | undefined;
-async function sayDrawn(step: number, before: { width: number; height: number }): Promise<void> {
-  await drawnAtNewSize(before);
-  if (step === transition) void window.settings.fullScreen?.("drawn").catch(() => false);
+/**
+ * A `drawn` main still waits for: a step started meanwhile would overtake it and leave the display black until main's
+ * own limit, so a press for full screen then waits for it (review, 2026-12-08).
+ */
+let owed: Promise<void> | undefined;
+async function sayDrawn(step: number, from: Size, to?: Size): Promise<void> {
+  const sent = (async () => {
+    await drawnAtNewSize(from, to);
+    if (step === transition) void window.settings.fullScreen?.("drawn").catch(() => false);
+  })();
+  owed = sent;
+  await sent;
+  if (owed === sent) owed = undefined;
 }
 /** Windowed again: the player closes if a close waited for it, else its video keeps the keys. */
 function settleWindowed(): void {
@@ -128,16 +145,27 @@ function settleWindowed(): void {
 export function playFullScreen(): Promise<void> {
   return playerFullScreen === "on" ? leaveFullScreen() : enterFullScreen();
 }
-/** Escape, or ⌘W (Ctrl+W), while full screen: out of it, at once or once it is in; the player stays. */
+/** Escape, ⌘W (Ctrl+W) or View → Toggle Full Screen while full screen: out of it, at once or once it is in; the player stays. */
 export function exitFullScreen(): void {
   if (playerFullScreen === "on") void leaveFullScreen();
   else if (playerFullScreen === "entering") pendingExit ??= { close: false, restore: false };
 }
+let entryQueued = false;
 async function enterFullScreen(): Promise<void> {
   const step = window.settings.fullScreen;
   if (!playingItem || !playerVideo || playerFullScreen !== "off" || !step) return;
+  if (owed) {
+    // Pressed again as the last step's curtain lifts: once its `drawn` is sent, in we go, once.
+    if (entryQueued) return;
+    entryQueued = true;
+    await owed;
+    entryQueued = false;
+    return enterFullScreen();
+  }
   const item = playingItem, before = viewport(), mine = ++transition;
   pendingExit = undefined;
+  // Escape answers at once in a new full screen, not a second after the last one ended.
+  escapeClosed = -Infinity;
   setPlayerFullScreen("entering");
   const entered = await step("enter").catch(() => false);
   if (mine !== transition || currentFullScreen() !== "entering") return;
@@ -148,13 +176,13 @@ async function enterFullScreen(): Promise<void> {
     await sayDrawn(mine, before);
     return;
   }
-  // Escape or a close came on the way in: back under the same curtain.
+  // Escape or a close came on the way in: back under the same curtain, to the size it left.
   const back = ++transition, full = viewport();
   const left = await step("leave").catch(() => false);
   if (back !== transition) return;
   markEscapeClosed();
   settleWindowed();
-  if (left) await sayDrawn(back, full);
+  if (left) await sayDrawn(back, full, before);
 }
 export async function leaveFullScreen(): Promise<void> {
   const step = window.settings.fullScreen;
