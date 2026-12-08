@@ -38,7 +38,7 @@ export interface Backing {
 
 export interface WindowFullScreenOptions {
   platform: NodeJS.Platform;
-  /** The black window beneath the full-screen one on macOS; made when first needed, kept between entries, and destroyed whenever main ends one (hide, minimise, close, quit). */
+  /** The black window beneath the full-screen one on macOS; made when first needed, kept between entries, and destroyed whenever a full screen ends rather than being left (hide, minimise, close, quit, or the system leaving it). */
   makeBacking: () => Backing;
   /** The bounds of the display `window` is on. */
   display: (window: BrowserWindow) => Rectangle;
@@ -189,7 +189,7 @@ export class WindowFullScreen {
     if (this.phase === "full") this.showBacking(window);
   }
 
-  /** Ends it at once: the window is hidden, closes or a quit begins. Its page is told by the caller. True when there was one. */
+  /** Ends it at once: the window is hidden, minimised (macOS), closes or a quit begins. Its page is told by the caller. True when there was one. */
   end(window?: BrowserWindow): boolean {
     const target = this.window;
     if (window && target && window !== target) return false;
