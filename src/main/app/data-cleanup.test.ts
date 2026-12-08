@@ -133,13 +133,13 @@ it.each(["home", "ancestor", "output", "relative", "symlink"])("refuses unsafe %
 
 it("preparation reports errors and retains settings instead of silently admitting quit", async () => {
   const input = { ...plan, outputDir: directory };
-  await expect(prepareDataCleanup(requestOf(input), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(input))] })).rejects.toThrow(/overlaps/);
+  await expect(prepareDataCleanup(requestOf(input), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(input))], userData: input.userData })).rejects.toThrow(/overlaps/);
   expect(await readSettings()).toBe("settings");
 });
 
 it("preparation returns once the helper committed, and the helper clears after the App exits", async () => {
   const owner = parent(); plan.parentPid = owner.pid!;
-  await prepareDataCleanup(requestOf(plan), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(plan))] });
+  await prepareDataCleanup(requestOf(plan), { executable: process.execPath, args: ["-e", cleanupWorkerSource(rootsOf(plan))], userData: plan.userData });
   expect(JSON.parse(await fs.readFile(marker(), "utf8"))).toMatchObject({ status: "committed" });
   expect(await readSettings()).toBe("settings");
   owner.kill();
@@ -261,4 +261,18 @@ it("works out the App's folders, the versions prepared for sharing included, fro
   expect(appDataRoots(getPath, "darwin", {})).toEqual({ userData: "/paths/userData", logs: "/paths/logs", sessionData: "/paths/sessionData",
     versions: path.join("/paths/home", "Library", "Caches", "RecordStuff", "Versions") });
   expect(appDataRoots(getPath, "win32", { LOCALAPPDATA: "/local" }).versions).toBe(path.join("/local", "RecordStuff", "Cache", "Versions"));
+});
+
+it("protects an output folder saved with another case than the folder on disk (a case-insensitive volume)", async () => {
+  const owner = parent(); plan.parentPid = owner.pid!;
+  const actual = path.join(plan.userData, "exports"); await fs.mkdir(actual);
+  await fs.writeFile(path.join(actual, "notes.txt"), "user notes");
+  const saved = path.join(plan.userData, "Exports");
+  if (!await fs.access(saved).then(() => true, () => false)) { owner.kill(); return; } // A case-sensitive volume has no such alias.
+  plan.outputDir = saved;
+  const run = worker(); await vi.waitFor(() => expect(run.messages).toContain("ready"));
+  run.send("commit"); await vi.waitFor(() => expect(run.messages).toContain("committed")); owner.kill();
+  expect(await run.exited).toBe(0);
+  expect(await fs.readFile(path.join(actual, "notes.txt"), "utf8")).toBe("user notes");
+  await expect(readSettings()).rejects.toThrow();
 });

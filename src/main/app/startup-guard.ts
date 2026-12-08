@@ -47,6 +47,6 @@ function cleanUpAppData(): number {
     app.setAppLogsPath(scratch);
     return cleanupWorker(roots);
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    try { fs.rmSync(scratch, { recursive: true, force: true }); } catch { /* a temporary folder left behind, the cleanup done */ }
   }
 }

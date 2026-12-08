@@ -50,6 +50,7 @@ const exists = (file: string) => fs.access(file).then(() => true, () => false);
 test("the App in cleanup mode keeps everything when its parent goes away before commit", { tag: "@general" }, async () => {
   const run = cleanup(process.pid);
   await expect.poll(() => run.lines, { timeout: 15_000 }).toContain("ready");
+  expect(await exists(path.join(roots.userData, ".data-cleanup.json"))).toBe(true);
   run.child.stdin.end();
   expect(await run.exited).toBe(0);
   expect(await fs.readFile(path.join(roots.userData, "settings.json"), "utf8")).toBe("settings");
@@ -61,6 +62,8 @@ test("the App in cleanup mode clears its folders after commit and its parent's e
   const run = cleanup(owner.pid!);
   try {
     await expect.poll(() => run.lines, { timeout: 15_000 }).toContain("ready");
+    // Its marker is in this test's folder, so it is clearing those: anything else ends here, before commit, which cancels.
+    expect(await exists(path.join(roots.userData, ".data-cleanup.json"))).toBe(true);
     run.child.stdin.write("commit\n");
     await expect.poll(() => run.lines).toContain("committed");
     expect(await fs.readFile(path.join(roots.userData, "settings.json"), "utf8")).toBe("settings");

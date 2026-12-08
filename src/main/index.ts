@@ -1815,8 +1815,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       await prepareDataCleanup({
         outputDir: settings.outputDir, parentPid: process.pid,
         media: recordingResults.all.flatMap(result => [result.partialPath, result.recordingPath].filter((file): file is string => Boolean(file))),
-      }, packaged ? { executable: process.execPath, args: [] } : {
-        executable: process.execPath, args: [app.getAppPath()],
+      }, packaged ? { executable: process.execPath, args: [], userData: app.getPath("userData") } : {
+        executable: process.execPath, args: [app.getAppPath()], userData: app.getPath("userData"),
         env: { [DATA_CLEANUP_ROOTS_ENV]: JSON.stringify({ userData: own.userData, logs: own.logs, sessionData: own.sessionData, caches: [own.versions] }) },
       });
       recordingResults.close();

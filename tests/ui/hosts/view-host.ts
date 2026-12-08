@@ -605,7 +605,7 @@ void app.whenReady().then(async () => {
         beforeExit: () => prepareDataCleanup({ outputDir: output, media: [], parentPid: process.pid }, {
           // Resolved: cleanup refuses a folder reached through a link, and macOS's temporary folder is under /var, one.
           executable: process.execPath, args: ["-e", cleanupWorkerSource({ userData: fs.realpathSync(profile), sessionData: fs.realpathSync(app.getPath("sessionData")), logs: fs.realpathSync(logs) })],
-          env: { ELECTRON_RUN_AS_NODE: "1" },
+          env: { ELECTRON_RUN_AS_NODE: "1" }, userData: fs.realpathSync(profile),
         }),
       });
       quit.quit();

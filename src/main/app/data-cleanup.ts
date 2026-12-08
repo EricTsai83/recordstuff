@@ -42,7 +42,13 @@ export interface CleanupRequest {
  * How to start the cleanup: the App's own executable, with no argument when packaged, which refuses any
  * (launch-arguments.ts). A test host runs the worker's source on development Electron as Node instead, through `env`.
  */
-export interface CleanupLaunch { executable: string; args: string[]; env?: Record<string, string> }
+export interface CleanupLaunch {
+  executable: string;
+  args: string[];
+  env?: Record<string, string>;
+  /** Where the helper writes its marker (the App's userData), to remove one it left when it had to be ended. */
+  userData: string;
+}
 
 /**
  * Local data cleanup, run by the App's own executable started with DATA_CLEANUP_ENV after the App has quit
@@ -129,17 +135,26 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       || !Number.isSafeInteger(request.parentPid) || Number(request.parentPid) <= 0)
       throw new Error("Invalid app data cleanup request");
     const parentPid = Number(request.parentPid);
-    /** The path with every link resolved, the missing part kept as it is. */
+    /**
+     * The path as the system names it: links resolved, and the names' case and Windows short names as on disk (the
+     * native call), since deletion compares it with the names it reads; the missing part kept as it is.
+     */
     const canonical = (value: string): string => {
       const rest: string[] = [];
       for (let head = path.resolve(value); ; head = path.dirname(head)) {
-        try { return path.join(fs.realpathSync(head), ...rest); }
+        try { return path.join(fs.realpathSync.native(head), ...rest); }
         catch (error) { if (!missing(error) || path.dirname(head) === head) throw error; }
         rest.unshift(path.basename(head));
       }
     };
-    // A link anywhere in a folder's path would let whoever made it choose what is cleared (2026-12-08, council).
-    const linkFree = (value: string): boolean => canonical(value) === path.resolve(value);
+    // A link anywhere in a folder's path would let whoever made it choose what is cleared (2026-12-08, council): every
+    // folder of the path that exists must be a plain one (a Windows junction counts as a link).
+    const linkFree = (value: string): boolean => {
+      for (let current = path.resolve(value); ; current = path.dirname(current)) {
+        if (lstat(current)?.isSymbolicLink()) return false;
+        if (path.dirname(current) === current) return true;
+      }
+    };
     const home = canonical(os.homedir()), temp = canonical(os.tmpdir());
     const dataRoots = [...new Set([roots.userData, roots.logs, roots.sessionData].map(value => path.resolve(value)))];
     for (const root of dataRoots) {
@@ -157,8 +172,8 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
     if (deletionRoots.some(root => inside(actualOutput, root))) throw new Error("The output folder overlaps app data; move recordings outside app data first");
     const originalPaths = [output, ...request.media.map(value => path.resolve(value))];
     const protectedPaths = [...originalPaths, ...originalPaths.map(canonical)];
-    // A cache folder is cleared whole, so it must be RecordStuff's alone: a plain folder, never a broad one, and never
-    // holding or inside the output folder or protected media. Any doubt keeps it, and the rest is still cleared.
+    // A cache folder is cleared whole, so it must be RecordStuff's alone: a plain folder reached without a link, never a
+    // broad one, and never holding or inside the output folder or protected media. Any doubt refuses the whole cleanup.
     const cacheRoots: string[] = [];
     for (const cache of caches) {
       const stat = lstat(cache);
@@ -184,6 +199,8 @@ export function cleanupWorker(roots: CleanupRoots, deadlineMs = 60_000): number 
       if (Date.now() >= deadline) throw new Error("App did not exit; no data was cleared");
       sleep(100);
     }
+    // Checked again now: a folder of the path may have become a link while this waited.
+    if (![...dataRoots, ...caches].every(linkFree)) throw new Error("App data folder is reached through a link; no data was cleared");
     // Never follow directory symlinks. Retain every MP4, including partials not
     // listed in history, and an output folder nested in app data in its entirety.
     const remove = (target: string): void => {
@@ -234,7 +251,7 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
   child.on("error", () => undefined);
   child.stdin.on("error", () => undefined);
   const lines = createInterface({ input: child.stdout });
-  const exited = new Promise<void>(resolve => { child.once("exit", () => resolve()); child.once("error", () => resolve()); });
+  const exited = new Promise<boolean>(resolve => { child.once("exit", () => resolve(true)); });
   let committing = false;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -262,9 +279,15 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
     if (!committing) { if (child.stdin.writable) child.stdin.write("cancel\n"); }
     else {
       // It may already have committed and stopped reading, and would clear on a later quit: end it, and admit the
-      // failure only once it is gone. A committed marker it leaves is reported as interrupted at the next launch.
+      // failure only once it is gone, then remove the marker it left so the user can try again. One still running
+      // after that keeps its marker, which the next launch reports.
       child.kill("SIGKILL");
-      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5000))]);
+      const gone = await Promise.race([exited, new Promise<boolean>(resolve => setTimeout(() => resolve(false), 5000))]);
+      if (gone) {
+        const marker = path.join(launch.userData, CLEANUP_MARKER);
+        const left = await readCleanupStatus(marker).catch(() => undefined);
+        if (left?.pid === child.pid) await fs.unlink(marker).catch(() => undefined);
+      }
     }
     throw error;
   } finally {
