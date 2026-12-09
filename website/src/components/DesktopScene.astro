@@ -1,8 +1,8 @@
 ---
 /**
  * Inline SVG of a low-poly Mac desktop at a campsite that tells the product
- * story on a 27-second loop, following the app's default click (2026-10-04: a
- * click on the icon opens its menu): three seconds of stillness so the viewer
+ * story on a 26-second timeline, following the app's default click (2026-10-04: a
+ * click on the icon opens its menu): two seconds of stillness so the viewer
  * notices the screen first; the camera pushes in on the top-right corner as
  * the pointer arrives and clicks the ring; the menu the app shows while idle
  * drops down (tray-model.ts: Start recording with its shortcut, Open
@@ -151,7 +151,7 @@ const savedFile = "2026-09-20 21-14-33.mp4";
     --ds-bar-bg: rgba(12, 12, 20, 0.72);
     --ds-bar-fg: #f4f4f5;
     --ds-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
-    --story: 27s; /* 3 s idle, a menu to start from, slow camera moves, a 3 s countdown, a 3 s beat to read the callout, a menu to stop from, a ~0.5 s beat before the notification, rest on the saved frame */
+    --story: 26s; /* 2 s idle, a menu to start from, slow camera moves, a 3 s countdown, a 3 s beat to read the callout, a menu to stop from, a ~0.5 s beat before the notification, rest on the saved frame */
   }
   .ds :global(.st) {
     fill: #e6ebf2;
@@ -331,112 +331,112 @@ const savedFile = "2026-09-20 21-14-33.mp4";
   }
 
   @keyframes ds-pointer {
-    0%, 11.11% { transform: translate(1040px, 520px) scale(1); }
-    16.56%, 18.81% { transform: translate(1372px, 30px) scale(1); }
-    19.26% { transform: translate(1372px, 30px) scale(0.85); }
-    19.70% { transform: translate(1372px, 30px) scale(1); }
-    22.22%, 23.07% { transform: translate(1396px, 69px) scale(1); }
-    23.52% { transform: translate(1396px, 69px) scale(0.85); }
-    23.96%, 24.44% { transform: translate(1396px, 69px) scale(1); }
-    30.74%, 55.56% { transform: translate(1180px, 330px) scale(1); }
-    60%, 61.04% { transform: translate(1324px, 30px) scale(1); }
-    61.48% { transform: translate(1324px, 30px) scale(0.85); }
-    61.93% { transform: translate(1324px, 30px) scale(1); }
-    64.07%, 65.11% { transform: translate(1378px, 69px) scale(1); }
-    65.56% { transform: translate(1378px, 69px) scale(0.85); }
-    66%, 66.67% { transform: translate(1378px, 69px) scale(1); }
-    73.70%, 100% { transform: translate(1040px, 520px) scale(1); }
+    0%, 7.691% { transform: translate(1040px, 520px) scale(1); }
+    13.351%, 15.687% { transform: translate(1372px, 30px) scale(1); }
+    16.155% { transform: translate(1372px, 30px) scale(0.85); }
+    16.612% { transform: translate(1372px, 30px) scale(1); }
+    19.228%, 20.111% { transform: translate(1396px, 69px) scale(1); }
+    20.578% { transform: translate(1396px, 69px) scale(0.85); }
+    21.035%, 21.534% { transform: translate(1396px, 69px) scale(1); }
+    28.076%, 53.851% { transform: translate(1180px, 330px) scale(1); }
+    58.462%, 59.542% { transform: translate(1324px, 30px) scale(1); }
+    59.998% { transform: translate(1324px, 30px) scale(0.85); }
+    60.466% { transform: translate(1324px, 30px) scale(1); }
+    62.688%, 63.768% { transform: translate(1378px, 69px) scale(1); }
+    64.235% { transform: translate(1378px, 69px) scale(0.85); }
+    64.692%, 65.388% { transform: translate(1378px, 69px) scale(1); }
+    72.688%, 100% { transform: translate(1040px, 520px) scale(1); }
   }
   /*
-    Timeline (seconds of 27): 0–3 idle; 3–4.5 pointer in, camera pushes in 3.5–4.9; 5.2 click on the ring and
-    the idle menu drops down; 5.3–6.0 pointer to Start recording, which highlights; 6.35 choose it, the menu
-    closes; 6.5–6.8 hourglass while capture is prepared; 6.8–9.8 stopwatch and the corner digits 3, 2, 1 (the
-    last fading out 0.3 s before capture) while the pointer moves away; 9.8 REC; pull back 10.2–11.7; 11.9–12.3
-    the callout "Click again, then choose Stop" is drawn; a 3 s beat to read it; 15–16.2 camera pushes in and
-    the pointer returns; 16.6 click on the dot and the recording menu drops down; 17.3 pointer on Stop; 17.7
-    choose it, hourglass while saving to 18.1, then a ~0.5 s beat before the notification pops in by 18.95,
-    matching the app's delay; pull back 18.3–19.7 while the pointer leaves; 25.7 notification fades; rest to 27.
+    Timeline (seconds of 26): 0–2 idle; 2–3.5 pointer in, camera pushes in 2.5–3.9; 4.2 click on the ring and
+    the idle menu drops down; 4.3–5.0 pointer to Start recording, which highlights; 5.35 choose it, the menu
+    closes; 5.5–5.8 hourglass while capture is prepared; 5.8–8.8 stopwatch and the corner digits 3, 2, 1 (the
+    last fading out 0.3 s before capture) while the pointer moves away; 8.8 REC; pull back 9.2–10.7; 10.9–11.3
+    the callout "Click again, then choose Stop" is drawn; a 3 s beat to read it; 14–15.2 camera pushes in and
+    the pointer returns; 15.6 click on the dot and the recording menu drops down; 16.3 pointer on Stop; 16.7
+    choose it, hourglass while saving to 17.1, then a ~0.5 s beat before the notification pops in by 17.95,
+    matching the app's delay; pull back 17.3–18.7 while the pointer leaves; 24.7 notification fades; rest to 26.
   */
   @keyframes ds-camera {
-    0%, 12.96% { transform: scale(1); }
-    18.30%, 37.78% { transform: scale(2.1); }
-    43.33%, 55.56% { transform: scale(1); }
-    60%, 67.78% { transform: scale(2.1); }
-    72.96%, 100% { transform: scale(1); }
+    0%, 9.612% { transform: scale(1); }
+    15.158%, 35.387% { transform: scale(2.1); }
+    41.15%, 53.851% { transform: scale(1); }
+    58.462%, 66.541% { transform: scale(2.1); }
+    71.92%, 100% { transform: scale(1); }
   }
   @keyframes ds-menu-idle {
-    0%, 19.26% { opacity: 0; }
-    19.30%, 23.96% { opacity: 1; }
-    24%, 100% { opacity: 0; }
+    0%, 16.155% { opacity: 0; }
+    16.196%, 21.035% { opacity: 1; }
+    21.077%, 100% { opacity: 0; }
   }
   @keyframes ds-menu-idle-hl {
-    0%, 21.67% { opacity: 0; }
-    21.85%, 23.96% { opacity: 1; }
-    24%, 100% { opacity: 0; }
+    0%, 18.657% { opacity: 0; }
+    18.844%, 21.035% { opacity: 1; }
+    21.077%, 100% { opacity: 0; }
   }
   @keyframes ds-menu-rec {
-    0%, 61.48% { opacity: 0; }
-    61.52%, 66% { opacity: 1; }
-    66.04%, 100% { opacity: 0; }
+    0%, 59.998% { opacity: 0; }
+    60.04%, 64.692% { opacity: 1; }
+    64.734%, 100% { opacity: 0; }
   }
   @keyframes ds-menu-rec-hl {
-    0%, 63.52% { opacity: 0; }
-    63.70%, 66% { opacity: 1; }
-    66.04%, 100% { opacity: 0; }
+    0%, 62.117% { opacity: 0; }
+    62.304%, 64.692% { opacity: 1; }
+    64.734%, 100% { opacity: 0; }
   }
   @keyframes ds-dot {
-    0%, 36.22% { opacity: 0; }
-    36.30%, 66% { opacity: 1; }
-    66.04%, 100% { opacity: 0; }
+    0%, 33.767% { opacity: 0; }
+    33.85%, 64.692% { opacity: 1; }
+    64.734%, 100% { opacity: 0; }
   }
   @keyframes ds-ring {
-    0%, 23.96% { opacity: 1; }
-    24%, 67.04% { opacity: 0; }
-    67.07%, 100% { opacity: 1; }
+    0%, 21.035% { opacity: 1; }
+    21.077%, 65.772% { opacity: 0; }
+    65.803%, 100% { opacity: 1; }
   }
   @keyframes ds-busy {
-    0%, 23.96% { opacity: 0; }
-    24%, 25.19% { opacity: 1; }
-    25.22%, 66% { opacity: 0; }
-    66.04%, 67.04% { opacity: 1; }
-    67.07%, 100% { opacity: 0; }
+    0%, 21.035% { opacity: 0; }
+    21.077%, 22.313% { opacity: 1; }
+    22.344%, 64.692% { opacity: 0; }
+    64.734%, 65.772% { opacity: 1; }
+    65.803%, 100% { opacity: 0; }
   }
   @keyframes ds-watch {
-    0%, 25.19% { opacity: 0; }
-    25.22%, 36.22% { opacity: 1; }
-    36.30%, 100% { opacity: 0; }
+    0%, 22.313% { opacity: 0; }
+    22.344%, 33.767% { opacity: 1; }
+    33.85%, 100% { opacity: 0; }
   }
   /* 120 ms fade in, 150 ms crossfades, 120 ms fade out ending 0.3 s before REC. */
   @keyframes ds-digit-3 {
-    0%, 25.11% { opacity: 0; }
-    25.56%, 28.56% { opacity: 1; }
-    29.07%, 100% { opacity: 0; }
+    0%, 22.23% { opacity: 0; }
+    22.697%, 25.812% { opacity: 1; }
+    26.342%, 100% { opacity: 0; }
   }
   @keyframes ds-digit-2 {
-    0%, 28.56% { opacity: 0; }
-    29.07%, 32.22% { opacity: 1; }
-    32.78%, 100% { opacity: 0; }
+    0%, 25.812% { opacity: 0; }
+    26.342%, 29.613% { opacity: 1; }
+    30.195%, 100% { opacity: 0; }
   }
   @keyframes ds-digit-1 {
-    0%, 32.22% { opacity: 0; }
-    32.78%, 34.67% { opacity: 1; }
-    35.11%, 100% { opacity: 0; }
+    0%, 29.613% { opacity: 0; }
+    30.195%, 32.157% { opacity: 1; }
+    32.614%, 100% { opacity: 0; }
   }
   /* The status item grows by the width of "REC"; macOS pushes it left of the items that follow. */
   @keyframes ds-rs-shift {
-    0%, 36.22% { transform: translateX(0); }
-    36.30%, 66% { transform: translateX(-48px); }
-    66.04%, 100% { transform: translateX(0); }
+    0%, 33.767% { transform: translateX(0); }
+    33.85%, 64.692% { transform: translateX(-48px); }
+    64.734%, 100% { transform: translateX(0); }
   }
   @keyframes ds-callout {
-    0%, 44.07% { opacity: 0; }
-    45.56%, 55.19% { opacity: 1; }
-    56.30%, 100% { opacity: 0; }
+    0%, 41.919% { opacity: 0; }
+    43.466%, 53.467% { opacity: 1; }
+    54.619%, 100% { opacity: 0; }
   }
   @keyframes ds-toast {
-    0%, 68.89% { opacity: 0; transform: translate(1176px, 40px); }
-    70.19%, 93.70% { opacity: 1; transform: translate(1176px, 66px); }
-    95.19%, 100% { opacity: 0; transform: translate(1176px, 40px); }
+    0%, 67.693% { opacity: 0; transform: translate(1176px, 40px); }
+    69.043%, 93.458% { opacity: 1; transform: translate(1176px, 66px); }
+    95.005%, 100% { opacity: 0; transform: translate(1176px, 40px); }
   }
   /* Sparks over the fire: each flares, drifts up on its own path and is gone a little past half its cycle. */
   .ds :global(.ds-spark) {

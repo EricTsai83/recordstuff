@@ -61,7 +61,7 @@ export function startWorkflow(root: HTMLElement): void {
     iconPath.setAttribute('d', toggleIconPath(morph));
   };
   let clock: Animation | undefined;
-  let duration = 27000;
+  let duration = 26000;
   const refreshArtwork = (): void => {
     artwork = scene.getAnimations({ subtree: true });
     artwork.forEach(animation => animation.pause());
