@@ -528,9 +528,9 @@ describe("settings window lifecycle", () => {
     expect(s.window().destroy).toHaveBeenCalled();
   });
 
-  it("plays a recording full screen in its own window only for its page, and ends it when hidden or closed (issue #88)", async () => {
-    const windowFullScreen = { enter: vi.fn(async () => true), leave: vi.fn(async () => true), drawn: vi.fn(), end: vi.fn(() => true),
-      left: vi.fn(() => true), isActive: vi.fn(() => false), dispose: vi.fn() };
+  it("plays a recording full screen in its own window only for its page, and ends it when hidden, minimised or closed (issue #88)", async () => {
+    const windowFullScreen = { enter: vi.fn(() => true), leave: vi.fn(() => true), drawn: vi.fn(), end: vi.fn(() => true),
+      left: vi.fn(() => true), isActive: vi.fn(() => false), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
     let quitting = false;
     const s = setup({ windowFullScreen, quitRequested: () => quitting });
     s.panel.show();
@@ -548,9 +548,26 @@ describe("settings window lifecycle", () => {
     quitting = true;
     expect(await step(s.event(), "enter")).toBe(false);
     quitting = false;
+    // Another app in front and back: the full screen follows the focus (⌘Tab).
+    window.events.get("blur")?.();
+    expect(windowFullScreen.blurred).toHaveBeenCalledWith(window);
+    window.events.get("focus")?.();
+    expect(windowFullScreen.focused).toHaveBeenCalledWith(window);
     // The system took it out of full screen: the page is told.
     window.events.get("leave-full-screen")?.();
     expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+    window.webContents.send.mockClear();
+    // Minimised on macOS (⌘M, Minimize All): it ends, as with Hide; with none running, the page is told nothing.
+    if (process.platform === "darwin") {
+      window.events.get("minimize")!();
+      expect(windowFullScreen.end).toHaveBeenCalledWith(window);
+      expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-ended");
+      window.webContents.send.mockClear();
+      windowFullScreen.end.mockReturnValueOnce(false);
+      window.events.get("minimize")!();
+      expect(window.webContents.send).not.toHaveBeenCalledWith("settings:full-screen-ended");
+    } else expect(window.events.has("minimize")).toBe(false);
+    windowFullScreen.end.mockClear();
     window.webContents.send.mockClear();
     window.hide = vi.fn();
     await s.panel.hide();
@@ -568,8 +585,8 @@ describe("settings window lifecycle", () => {
   });
   it("asks its page to leave a recording's full screen on View → Toggle Full Screen, and toggles any other window's own (review, 2026-12-08)", () => {
     let active = true;
-    const windowFullScreen = { enter: vi.fn(), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
-      isActive: vi.fn(() => active), dispose: vi.fn() };
+    const windowFullScreen = { enter: vi.fn(() => false), leave: vi.fn(() => false), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+      isActive: vi.fn(() => active), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
     const s = setup({ windowFullScreen });
     s.panel.show();
     const window = s.window();
@@ -591,37 +608,37 @@ describe("settings window lifecycle", () => {
     expect(viewer.setFullScreen).not.toHaveBeenCalled();
   });
   it("lets Escape through from the first frame of a new full screen, and keeps the quiet when one is refused (review, 2026-12-08)", async () => {
-    let finish!: (entered: boolean) => void;
+    let accept = true, seen: boolean | undefined;
     let active = false;
-    const windowFullScreen = { enter: vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; })), leave: vi.fn(async () => true), drawn: vi.fn(),
-      end: vi.fn(() => false), left: vi.fn(() => false), isActive: vi.fn(() => active), dispose: vi.fn() };
+    const s0 = { escapeDropped: (): boolean => false };
+    const windowFullScreen = { enter: vi.fn(() => { seen = s0.escapeDropped(); return accept; }), leave: vi.fn(() => true), drawn: vi.fn(),
+      end: vi.fn(() => false), left: vi.fn(() => false), isActive: vi.fn(() => active), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
     const s = setup({ windowFullScreen });
     s.panel.show();
     const window = s.window();
     const input = (window.webContents.on.mock.calls as Array<[string, (event: { preventDefault: () => void }, input: { type: string; key: string; isAutoRepeat: boolean }) => void]>)
       .find(([name]) => name === "before-input-event")![1];
     const escapeDropped = (): boolean => { const event = { preventDefault: vi.fn() }; input(event, { type: "keyDown", key: "Escape", isAutoRepeat: false }); return event.preventDefault.mock.calls.length > 0; };
+    s0.escapeDropped = escapeDropped;
     const step = (value: string) => mock.handlers.get("settings:full-screen")!(s.event(), value);
     await step("leave");
     expect(escapeDropped()).toBe(true);
-    const entering = step("enter");
-    // Accepted, the curtain still fading in: Escape already reaches the page.
+    // Accepted: Escape already reaches the page from the entry's first frame.
+    expect(await step("enter")).toBe(true);
+    expect(seen).toBe(false);
     expect(escapeDropped()).toBe(false);
-    finish(true);
-    expect(await entering).toBe(true);
     await step("leave");
     active = true;
-    const refused = step("enter");
-    finish(false);
-    expect(await refused).toBe(false);
+    accept = false;
+    expect(await step("enter")).toBe(false);
     expect(escapeDropped()).toBe(true);
   });
   it("saves a size still waiting before a recording goes full screen in the window (review, 2026-12-08)", async () => {
     vi.useFakeTimers();
     try {
       const save = vi.fn();
-      const windowFullScreen = { enter: vi.fn(async () => true), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
-        isActive: vi.fn(() => false), dispose: vi.fn() };
+      const windowFullScreen = { enter: vi.fn(() => true), leave: vi.fn(() => false), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => false), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
       const s = setup({ windowFullScreen, geometry: { size: { width: 900, height: 600 }, save } });
       s.panel.show();
       const window = s.window();
@@ -635,8 +652,8 @@ describe("settings window lifecycle", () => {
     vi.useFakeTimers();
     try {
       const save = vi.fn(), savePosition = vi.fn();
-      const windowFullScreen = { enter: vi.fn(), leave: vi.fn(), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
-        isActive: vi.fn(() => true), dispose: vi.fn() };
+      const windowFullScreen = { enter: vi.fn(() => false), leave: vi.fn(() => false), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => true), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
       const s = setup({ windowFullScreen, geometry: { size: { width: 900, height: 600 }, save, savePosition } });
       s.panel.show();
       const window = s.window();
@@ -1428,10 +1445,12 @@ describe("the one Settings window description, shared with the Settings fixture"
     // Zoom and full screen are the system's own (2026-10-08).
     expect(mac).not.toHaveProperty("maximizable");
     expect(mac).not.toHaveProperty("fullscreenable");
-    expect(mac).toMatchObject({ titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHT_POSITION, show: false,
+    // A recording played full screen moves it over the menu bar's strip too (issue #88).
+    expect(mac).toMatchObject({ titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHT_POSITION, show: false, enableLargerThanScreen: true,
       webPreferences: { preload: "/out/preload/settings.js", sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
     const windows = settingsWindowOptions({ ...base, platform: "win32" });
     expect(windows).not.toHaveProperty("titleBarStyle");
+    expect(windows).not.toHaveProperty("enableLargerThanScreen");
     expect(windows).not.toHaveProperty("trafficLightPosition");
     // The controls' zone covers them with air to spare (three 16 pt buttons 7 pt apart, as macOS 26 draws them).
     expect(TRAFFIC_LIGHT_POSITION.x + 3 * 16 + 2 * 7).toBeLessThan(TRAFFIC_LIGHT_ZONE.width);

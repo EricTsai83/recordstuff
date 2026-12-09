@@ -76,7 +76,9 @@ export function settingsWindowOptions(options: {
     // click on the page's drag regions as System Settings says, Window → Zoom and View → Toggle Full Screen.
     // macOS: the sidebar runs to the top edge with the window controls inset in it; the page draws
     // its own drag region and keeps the title for the window list and accessibility. Elsewhere the native frame stays.
-    ...(options.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } } : {}),
+    // A recording played full screen moves the window over the whole display, the menu bar's strip too, which macOS
+    // otherwise keeps a window out of (window-full-screen.ts, issue #88).
+    ...(options.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }, enableLargerThanScreen: true } : {}),
     webPreferences: {
       preload: options.preloadPath,
       sandbox: true,
@@ -140,7 +142,7 @@ export interface SettingsWindowOptions {
   /** Plays a listed recording full screen in a window of its own (video-fullscreen.ts). */
   fullScreen?: Pick<VideoFullScreen, "play" | "close"> & Partial<Pick<VideoFullScreen, "prepare">>;
   /** Plays a recording full screen in this window itself, the video going on (issue #88, window-full-screen.ts). */
-  windowFullScreen?: Pick<WindowFullScreen, "enter" | "leave" | "drawn" | "end" | "left" | "isActive" | "dispose">;
+  windowFullScreen?: Pick<WindowFullScreen, "enter" | "leave" | "drawn" | "end" | "left" | "isActive" | "blurred" | "focused" | "dispose">;
   /**
    * A quit has begun. `context().quitting` says so only 300 ms later, for the tray's sake; what this window opens
    * itself, rather than through `act`, which refuses at once, asks this.
@@ -305,11 +307,11 @@ export class SettingsWindow {
       if (this.quitStarted() || this.hiddenByUser || !window.isVisible()) return false;
       // The size it was just given is saved now: the full screen's own resizes drop a save still waiting (review, 2026-12-08).
       this.flushSize();
-      // Escape is quiet a second after a full screen ends; a new one answers it at once, from its curtain's first frame,
-      // and a refused one leaves the quiet as it was (review, 2026-12-08).
+      // Escape is quiet a second after a full screen ends; a new one answers it at once, from its first frame, and a
+      // refused one leaves the quiet as it was (review, 2026-12-08).
       const quiet = this.escapeQuietUntil;
       if (!fullScreen.isActive(window)) this.escapeQuietUntil = 0;
-      const entered = await fullScreen.enter(window);
+      const entered = fullScreen.enter(window);
       if (!entered && this.escapeQuietUntil === 0) this.escapeQuietUntil = quiet;
       return entered;
     });
@@ -531,6 +533,8 @@ export class SettingsWindow {
       if (this.window === window && !this.painted) revealTimer = setTimeout(reveal, REVEAL_FALLBACK_MS);
     });
     window.on("blur", () => {
+      // A recording full screen in it steps down for the app now in front (⌘Tab), and back up with the focus.
+      this.options.windowFullScreen?.blurred(window);
       this.release(this.leaseOf(window));
       // The meter reads the microphone only for a window in front (plan 079, D1).
       if (this.window === window && this.watched.microphoneLevel) this.options.microphoneLevel?.(undefined);
@@ -553,6 +557,7 @@ export class SettingsWindow {
     window.webContents.setZoomFactor(this.zoomFactor());
     window.webContents.on("did-finish-load", () => { if (!window.isDestroyed()) window.webContents.setZoomFactor(this.zoomFactor()); });
     window.on("focus", () => {
+      this.options.windowFullScreen?.focused(window);
       if (this.window !== window) return;
       if (this.openedOnFocus) {
         this.openedOnFocus = false;
@@ -580,6 +585,11 @@ export class SettingsWindow {
       this.retire(window);
       if (!window.isDestroyed()) window.destroy();
     });
+    // Minimised on macOS while a recording plays full screen in it (⌘M still minimises a window that may not be, and
+    // Minimize All reaches it too; desktop round, 2026-12-08): it ends as with Hide, and comes back from the Dock windowed.
+    // Not on Windows, where leaving the system's full screen as the window minimises would show it again (review,
+    // 2026-12-08): there it stays full screen and comes back so.
+    if (process.platform === "darwin") window.on("minimize", () => this.endFullScreen(window));
     // Taken out of full screen by the system while a recording plays full screen in it: the page lays out windowed.
     window.on("leave-full-screen", () => {
       if (this.options.windowFullScreen?.left(window) && !window.isDestroyed()) window.webContents.send(SETTINGS_CHANNELS.fullScreenEnded);
@@ -725,7 +735,7 @@ export class SettingsWindow {
 
   /**
    * View → Toggle Full Screen (⌃⌘F) for the window in front: with a recording full screen in this window its page leaves
-   * it through the curtain; any other window takes the system's full screen or leaves it, as the menu role did.
+   * it as Escape does; any other window takes the system's full screen or leaves it, as the menu role did.
    */
   toggleFullScreen(target: BaseWindow | undefined): void {
     const window = this.window;

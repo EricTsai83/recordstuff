@@ -2634,8 +2634,9 @@
     width: --spacing(3.5);
     height: --spacing(3.5);
   }
-  /* A dialog's popup is positioned by no trigger; a popover's, an explanation's included, carries the side it sits on. */
-  :root[data-platform="darwin"]:has([role="dialog"][data-open]:not([data-side])):not(:has([role="menu"][data-open], [role="listbox"][data-open], [role="dialog"][data-side][data-open])) .modal-drag-handle {
+  /* A dialog's popup is positioned by no trigger; a popover's, an explanation's included, carries the side it sits on. A
+     player full screen has nothing to drag: its window covers the display. */
+  :root[data-platform="darwin"]:not([data-full-screen]):has([role="dialog"][data-open]:not([data-side])):not(:has([role="menu"][data-open], [role="listbox"][data-open], [role="dialog"][data-side][data-open])) .modal-drag-handle {
     display: inline-flex;
     &[data-near] {
       pointer-events: auto;

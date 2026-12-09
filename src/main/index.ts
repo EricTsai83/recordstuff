@@ -93,7 +93,7 @@ import { AppMenu } from "./menus/app-menu";
 import { VideoFullScreen } from "./library/video-fullscreen";
 import { SettingsWindow } from "./settings/settings-window";
 import { WindowFullScreen } from "./settings/window-full-screen";
-import { makeCurtainWindow } from "./settings/curtain-window";
+import { makeBackingWindow } from "./settings/backing-window";
 import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, MoveFailure, RecordingsLibrary } from "./library/recordings-library";
 import { videoThumbnail } from "./library/video-thumbnail";
 import type { AppAction, AppContext } from "./app/ui-model";
@@ -1215,10 +1215,10 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       platform: process.platform,
       log,
     }),
-    // The recordings player's full screen (issue #88): this window itself, behind a black curtain.
+    // The recordings player's full screen (issue #88): this window itself, made full screen at once.
     windowFullScreen: new WindowFullScreen({
       platform: process.platform,
-      makeCurtain: () => makeCurtainWindow(process.platform),
+      makeBacking: makeBackingWindow,
       display: (window) => screen.getDisplayMatching(window.getBounds()).bounds,
       log,
     }),

@@ -4,9 +4,10 @@
  * served by the media scheme, played muted by the production player, full screen in the Settings window itself
  * (window-full-screen.ts, issue #88). Input is Playwright's.
  *
- * Full screen here is the Settings window production asked to make full screen behind a curtain window it asked to
- * show: the requests and the page are evidence, the screen they would cover is not. Covering the display, the curtain's
- * fade and Escape at the OS level stay in the desktop round.
+ * Full screen here is the Settings window production asked to make full screen at once (moved over the display and
+ * lifted on macOS, with a black backing window beneath once the page has drawn; Windows' own full screen elsewhere): the
+ * requests and the page are evidence, the screen they would cover is not. Covering the display, the corners and Escape
+ * at the OS level stay in the desktop round.
  */
 import { test, expect, type Launched } from "./fixtures";
 import type { Page } from "@playwright/test";
@@ -310,13 +311,13 @@ test("P20 a key seek, a volume key and a click on the picture each give feedback
   await page.locator("#player-close").click();
 });
 
-/** Whether the Settings window is full screen as production asked: macOS's simple full screen, Windows' own. */
+/** Whether the Settings window is full screen as production asked: lifted over the menu bar on macOS, Windows' own elsewhere. */
 const windowFull = async (): Promise<boolean> => app.evaluate(h => {
   const state = h.settingsState() as { simpleFullScreen: boolean; fullScreen: boolean } | undefined;
-  return Boolean(process.platform === "darwin" ? state?.simpleFullScreen : state?.fullScreen);
+  return process.platform === "darwin" ? Boolean(h.settingsWindow()?.isAlwaysOnTop()) && !state?.simpleFullScreen : Boolean(state?.fullScreen);
 });
 
-test("P11–P15 full screen: the same video, playing on, fills the window behind a curtain; rests and wakes; F, the button and Escape come back (issue #88)", async () => {
+test("P11–P15 full screen: the same video, playing on, fills the window at once; rests and wakes; F, the button and Escape come back (issue #88)", async () => {
   const first = await item(0);
   const card = await centre(page, ".clip-open", false);
   await page.mouse.click(card.x, card.y);
@@ -337,16 +338,17 @@ test("P11–P15 full screen: the same video, playing on, fills the window behind
       labels: [...p.querySelectorAll("button, input")].map(el => el.getAttribute("aria-label")).sort(),
       box: { width: Math.round(r.width), height: Math.round(r.height) }, viewport: { width: innerWidth, height: innerHeight } }; })()`);
   const fullPlayback = await playback(page, ".player .pc > video");
-  // The curtain came and went: a window of its own shown inactive over the display, then hidden once the page had drawn.
-  const curtain = await eventually(async () => {
-    const calls = (await app.calls()).slice(callsBefore);
-    const shown = calls.findIndex(call => call.kind === "window:showInactive" && String(call.detail).endsWith(":blank"));
-    return shown >= 0 && calls.slice(shown).some(call => call.kind === "window:hide" && call.detail === calls[shown]!.detail);
+  // Nothing covers the change: on macOS only the black backing, shown once the page has drawn, lies beneath the window.
+  const shownInactive = async (): Promise<string[]> => (await app.calls()).slice(callsBefore)
+    .filter(call => call.kind === "window:showInactive").map(call => String(call.detail));
+  const backing = await eventually(async () => {
+    const shown = await shownInactive();
+    return process.platform === "darwin" ? shown.length === 1 && shown[0]!.endsWith(":blank") : shown.length === 0;
   }, 3000);
-  expect.soft(entered && curtain && fullState.same && fullState.title && !fullPlayback.paused && fullPlayback.src === source && fullPlayback.time >= 2
+  expect.soft(entered && backing && fullState.same && fullState.title && !fullPlayback.paused && fullPlayback.src === source && fullPlayback.time >= 2
     && fullState.labels.join() === [label("Playback position"), label("Pause"), label("Mute"), label("Volume"), label("Exit full screen")].sort().join()
     && fullState.box.width === fullState.viewport.width && fullState.box.height === fullState.viewport.height,
-  `P11 full screen covers the display with a curtain, makes the Settings window full screen and its player the whole window, the same video playing on with its name and controls ${JSON.stringify({ entered, curtain, ...fullState, ...fullPlayback })}`).toBe(true);
+  `P11 full screen makes the Settings window full screen at once and its player the whole window, the same video playing on with its name and controls ${JSON.stringify({ entered, backing, shown: await shownInactive(), ...fullState, ...fullPlayback })}`).toBe(true);
   const videoWindow = await app.evaluate(h => Boolean(h.videoShown()));
   expect.soft(videoWindow, "P11 no separate full-screen window is shown for the player").toBe(false);
   const viewport = fullState.viewport;
@@ -365,7 +367,8 @@ test("P11–P15 full screen: the same video, playing on, fills the window behind
   const before = (await playback(page, ".player .pc > video")).time;
   await page.keyboard.press("f");
   await expect(page.locator(".player[data-full-screen]")).toHaveCount(0);
-  const left = await eventually(async () => !(await windowFull()), 3000);
+  const left = await eventually(async () => !(await windowFull()) && (process.platform !== "darwin"
+    || (await app.calls()).slice(callsBefore).some(call => call.kind === "window:hide" && String(call.detail).endsWith(":blank"))), 3000);
   const resumed = await eventually(async () => { const p = await playback(page, ".player .pc > video"); return !p.paused && p.time >= before; }, 3000);
   const windowed = await read<boolean>(page, `document.querySelector(".player").hasAttribute("data-open") && Boolean(document.getElementById("player-close"))`);
   expect.soft(left && resumed && windowed, `P14 F leaves full screen, the window and the player as they were, the video playing on ${JSON.stringify({ left, before, after: await playback(page, ".player .pc > video") })}`).toBe(true);
