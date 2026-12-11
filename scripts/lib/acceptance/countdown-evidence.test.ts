@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DIGIT_DIFF_THRESHOLD, TICK_EXCESS_DB, TICK_FLOOR_DBFS, TICK_PITCHES_HZ, compareCrops, compareTickLevels, countdownTimeline, digitRegion, peakToneLevelDb } from "./countdown-evidence.mts";
+import { DIGIT_DIFF_THRESHOLD, MATERIAL_REPEAT_SECONDS, TICK_EXCESS_DB, TICK_FLOOR_DBFS, TICK_PITCHES_HZ, compareCrops, compareTickLevels, countdownTimeline, digitRegion, peakToneLevelDb } from "./countdown-evidence.mts";
 
 const at = (ms: number, text: string): string => `[${new Date(Date.UTC(2026, 8, 26, 5, 0, 0) + ms).toISOString()}] ${text}`;
 
@@ -99,6 +100,16 @@ describe("crop comparison", () => {
   });
   it("is not a pass when nothing could be judged", () => {
     expect(compareCrops([flat(250)], [flat(250)])).toMatchObject({ judged: 0, pass: false });
+  });
+  it("compares the crops one whole period of the test material apart", () => {
+    // The flash repeats every second and the box sweeps every MATERIAL_REPEAT_SECONDS: a later crop at another offset can catch the box elsewhere.
+    const material = readFileSync(new URL("../../test-material.html", import.meta.url), "utf8");
+    const sweep = /const sweep = \(t % (\d+(?:\.\d+)?)\) \/ (\d+(?:\.\d+)?);/.exec(material);
+    expect(sweep, "the box's sweep in scripts/test-material.html").not.toBeNull();
+    expect(Number(sweep![1])).toBe(MATERIAL_REPEAT_SECONDS);
+    expect(Number(sweep![2])).toBe(MATERIAL_REPEAT_SECONDS);
+    expect(material).toContain("const phase = t - Math.floor(t);");
+    expect(Number.isInteger(MATERIAL_REPEAT_SECONDS)).toBe(true);
   });
 });
 

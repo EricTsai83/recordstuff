@@ -21,7 +21,7 @@
  * `record → started` and `started → first chunk` separately, and no latency
  * threshold absorbs the countdown. With a countdown it saves crops of the
  * digit region from the first 15 frames and, over the test material's dark
- * marker, compares each with the same flash phase two seconds later. A second
+ * marker, compares each with the same picture four seconds later. A second
  * case then presses the shortcut twice: the countdown must cancel with no
  * file, failure or recording (`--skip-cancel` omits it).
  *

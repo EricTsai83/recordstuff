@@ -109,6 +109,14 @@ export function digitRegion(overlay: NonNullable<CountdownTimeline["overlay"]>, 
 
 /** Mean absolute luma difference that still counts as the same static region (8-bit levels). */
 export const DIGIT_DIFF_THRESHOLD = 3;
+/**
+ * How far on the digit crops are compared with: the test material repeats its
+ * picture every 4 s (scripts/test-material.html: the flash every 1 s, the
+ * yellow box sweeping the full width every 4 s). The box's track crosses the
+ * digit region on some displays, so at 2 s on it stood half a sweep away and
+ * failed rounds with no digit in them (worst 3.04 on 2026-12-11, at 1920×1050).
+ */
+export const MATERIAL_REPEAT_SECONDS = 4;
 /** Crops brighter than this on average are the material's flash; a white digit cannot show on it. */
 export const FLASH_MEAN = 96;
 
@@ -179,10 +187,10 @@ function grayFrames(file: string, region: Rect, fromSeconds: number, count: numb
 /**
  * Saves PNG crops of the digit region from the first `count` frames and from
  * the frames `laterSeconds` after the first one, and compares them pairwise.
- * The material flashes once per second, so a whole-second offset keeps the
- * phase.
+ * The default offset is one period of the material's whole picture, so the
+ * flash and the moving box stand where they stood in the first frames.
  */
-export function digitCrops(file: string, region: Rect, dir: string, count = 15, laterSeconds = 2): ReturnType<typeof compareCrops> & { files: string[]; laterSeconds: number } {
+export function digitCrops(file: string, region: Rect, dir: string, count = 15, laterSeconds = MATERIAL_REPEAT_SECONDS): ReturnType<typeof compareCrops> & { files: string[]; laterSeconds: number } {
   fs.mkdirSync(dir, { recursive: true });
   const crop = `crop=${region.width}:${region.height}:${region.x}:${region.y}`;
   ffmpeg(["-i", file, "-vf", `${selectFrom(0)},${crop}`, "-fps_mode", "passthrough", "-frames:v", String(count), path.join(dir, "frame-%02d.png")]);
