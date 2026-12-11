@@ -1,6 +1,6 @@
 {
   "name": "recordstuff",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "A menu bar screen recorder: a display or a window, with system audio, microphone and camera, and recordings you can cut and share.",
   "main": "./out/main/index.js",
   "author": "Eric Tsai",
