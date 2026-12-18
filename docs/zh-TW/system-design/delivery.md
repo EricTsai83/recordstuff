@@ -49,6 +49,8 @@ flowchart LR
 
 採用 Actions 的理由是共用驗證流程、明確接在 App 公開產物驗證之後，並由共用的遠端建置在產物上線前完成檢查。代價是維護 workflow 與 token。Vercel 原生整合也可行，而且不需在 GitHub 保存部署 token，但切換時須保留所有遠端建置驗證、驗證 bot 更新 manifest 能觸發交付，並移除重複部署入口。兩套部署機制不應同時接管正式網站。
 
+網站以 Vercel Web Analytics 計算頁面瀏覽（2026-12-18）：共用版面中的 `@vercel/analytics` 會載入 `/_vercel/insights/script.js`，這個路徑只有 Vercel 部署會提供，所以本機建置不會送出任何資料。它不使用 cookie，也不在瀏覽器留下識別碼，因此 Support 頁的隱私清單寫明網站會計算造訪次數，但仍不設 cookie。要開始收集，Vercel 專案也須啟用 Web Analytics；只裝套件不會記錄任何資料。App 本身不收集遙測的承諾不受影響。
+
 ## Feed 只描述已發布版本
 
 ```mermaid
