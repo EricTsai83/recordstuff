@@ -19,6 +19,9 @@ import "../themes/facet.css";
 import { SITE_NAME, footer, meta } from "../content/site";
 import { links, reverified } from "../lib/release";
 import BrandMark from "../components/BrandMark.astro";
+// Vercel Web Analytics: anonymous, cookieless page-view counts. It reports only
+// when served by Vercel, so local dev and previews elsewhere send nothing.
+import Analytics from "@vercel/analytics/astro";
 
 interface Props {
   title?: string;
@@ -90,7 +93,7 @@ const favicon =
     <meta name="theme-color" content={themeColor} />
     <link rel="icon" type="image/svg+xml" href={favicon} />
     <title>{title}</title>
-
+    <Analytics />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>

@@ -49,6 +49,8 @@ A push is an event, not the deployment owner. Actions currently owns deployment 
 
 Actions provides shared verification, explicit ordering after public App verification, and a shared remote build that verifies its output before publishing. The cost is maintaining the workflow and token. Native Vercel Git integration is a viable alternative without a deployment token stored in GitHub, but migration must preserve all remote build checks, verify bot manifest updates trigger delivery, and remove duplicate deployment entry points. Only one mechanism should own production website deployment.
 
+The website counts page views with Vercel Web Analytics (2026-12-18): `@vercel/analytics` in the shared layout loads `/_vercel/insights/script.js`, which only a Vercel deployment serves, so local builds send nothing. It is cookieless and keeps no identifier in the browser, so the Support page's privacy list says the site counts visits but still sets no cookies. Collection also needs Web Analytics enabled for the Vercel project; the package alone records nothing. The App's own no-telemetry promise is unaffected.
+
 ## The feed describes published versions only
 
 ```mermaid

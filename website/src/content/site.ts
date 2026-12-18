@@ -202,7 +202,7 @@ export const privacy = [
   "Recordings, settings and logs stay on your computer.",
   "No account, uploads, telemetry or crash reporting.",
   "Update checks send nothing that identifies you. The check at launch can be turned off in Settings → General.",
-  "This website sets no cookies; it only remembers your macOS or Windows choice in your browser. Downloads come from GitHub Releases.",
+  "This website sets no cookies; it only remembers your macOS or Windows choice in your browser. It counts page visits with Vercel Web Analytics, which is anonymous and stores nothing in your browser. Downloads come from GitHub Releases.",
 ] as const;
 
 export const footer = {
