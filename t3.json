@@ -1,5 +1,6 @@
 {
   "$schema": "https://t3.codes/schema/t3.json",
+  "iconPath": "build/icon.png",
   "scripts": [
     {
       "name": "Setup Worktree",
