@@ -14,7 +14,9 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
   document.body.innerHTML = '<div id="root"></div>';
   Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
 
-  let items = [item("a", "Intro"), item("b", "Product demo", "Demos"), item("c", "Bug report")];
+  const demo = item("b", "Product demo", "Demos");
+  let demoTitleReads = 0;
+  let items = [item("a", "Intro"), { ...demo, get title() { demoTitleReads++; return demo.title; } }, item("c", "Bug report")];
   let emptyNameReads = 0;
   let folders: LibraryFolderView[] = [{ name: "Demos", empty: false }, { get name() { emptyNameReads++; return "Empty"; }, empty: true }];
   let favorites = ["Demos"];
@@ -134,9 +136,12 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
 
   // Search narrows the category shown, ignoring case; Escape clears it before it would close the window.
   // The field shows the keys at once; the cards follow a deferred copy of the search, a moment later.
+  // A match in Uncategorized needs no title from Demos. Only the no-match action counts results elsewhere.
+  demoTitleReads = 0;
   enter(search, "BUG");
   expect(search.value).toBe("BUG");
   await vi.waitFor(() => expect(cards()).toEqual(["c"]));
+  expect(demoTitleReads).toBe(0);
   const close = vi.spyOn(window, "close").mockImplementation(() => {});
   search.focus();
   key(search, "Escape");
@@ -154,8 +159,10 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
   await vi.waitFor(() => expect(cards()).toEqual(["a", "c"]));
   expect([search.value, document.activeElement, noMatch().hidden]).toEqual(["", search, true]);
   // From a category, the recordings elsewhere that match are a click away: every recording shows, the search kept.
+  demoTitleReads = 0;
   enter(search, "demo");
   await vi.waitFor(() => expect(document.getElementById("library-no-match-all")?.textContent).toBe("Search all recordings (1)"));
+  expect(demoTitleReads).toBeGreaterThan(0);
   click(document.getElementById("library-no-match-all")!);
   await vi.waitFor(() => expect(cards()).toEqual(["b"]));
   expect([picker().textContent, search.value, document.activeElement, noMatch().hidden]).toEqual(["All", "demo", search, true]);
