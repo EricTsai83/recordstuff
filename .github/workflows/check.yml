@@ -30,6 +30,9 @@ on:
       # (2026-12-03, as T3 Code's CI treats `.agents/`).
       - '!.agents/**'
       - '!.claude/**'
+      # T3 Code's project file (worktree setup script, project icon): only T3 Code reads it; no test, script or
+      # build does (2026-12-24).
+      - '!t3.json'
       # scripts/release.test.ts renders both READMEs' download block from the
       # website manifest, so a change to any of the three must run the check.
       - 'README.md'
@@ -43,6 +46,7 @@ on:
       - '!website/**'
       - '!.agents/**'
       - '!.claude/**'
+      - '!t3.json'
       - 'README.md'
       - 'README.zh-TW.md'
       - 'website/release-manifest.json'
