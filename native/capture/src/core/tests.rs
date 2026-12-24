@@ -234,7 +234,8 @@ impl Rig {
     }
 
     /// Frames every `interval` and 10 ms of sound every 10 ms, stamped with the clock, for `duration`.
-    fn capture(&self, duration: Duration, interval: Duration, sound: bool) {
+    /// Returns the timestamp just past the last sound buffer sent, or the start time if none was sent.
+    fn capture(&self, duration: Duration, interval: Duration, sound: bool) -> u64 {
         let end = Instant::now() + duration;
         let mut n = 100;
         let mut next_sound = Fake::now_ns();
@@ -254,6 +255,7 @@ impl Rig {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+        next_sound
     }
 
     fn stop(&mut self) -> (u64, Stopped, Finished) {
@@ -446,20 +448,16 @@ fn sound_that_does_not_arrive_by_the_deadline_becomes_silence() {
     let mut rig = Rig::new("silence");
     rig.shared.frame(1, Fake::now_ns());
     rig.core.record().unwrap();
-    rig.capture(Duration::from_millis(200), Duration::from_millis(33), true);
-    // The sound stops arriving 100 ms before the stop, or longer on a busy machine: the gap is read on the clock.
-    let silent_from = Fake::now_ns();
+    wait_for("the recording to accept sound", || rig.shared.wants_sound());
+    // A late wake can end the loop well after the last buffer. Silence starts at that buffer's end.
+    let silent_from = rig.capture(Duration::from_millis(200), Duration::from_millis(33), true);
+    assert!(f32::from_bits(rig.loudest.load(Ordering::Acquire)) > 0.0, "no sound before the gap");
     rig.capture(Duration::from_millis(100), Duration::from_millis(33), false);
     let (stop_ns, stopped, _) = rig.stop();
     assert!(stopped.drain_ms >= 240.0, "waited {} ms", stopped.drain_ms);
-    // The gap, and the part of the last buffer (480 frames) that had not been handed over: a CI runner's 100 ms took
-    // 127 (2026-10-19), which a fixed 4,000–6,000 frames failed.
+    // The aligner rounds the buffer timestamp to the nearest frame and the stop rounds down.
     let gap = ((stop_ns - silent_from) as u128 * 48_000 / 1_000_000_000) as u64;
-    assert!(
-        (gap.saturating_sub(480)..=gap + 960).contains(&stopped.drain_padded_frames),
-        "{} frames of silence for a {gap}-frame gap",
-        stopped.drain_padded_frames
-    );
+    assert!(stopped.drain_padded_frames.abs_diff(gap) <= 1, "{} frames of silence for a {gap}-frame gap", stopped.drain_padded_frames);
     let file = rig.file();
     let (video_ms, audio_ms) = lengths(&file);
     assert!((video_ms - audio_ms).abs() < 1.0, "video {video_ms} ms, audio {audio_ms} ms");
