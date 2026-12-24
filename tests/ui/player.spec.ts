@@ -321,9 +321,14 @@ test("P11–P15 full screen: the same video, playing on, fills the window at onc
   const first = await item(0);
   const card = await centre(page, ".clip-open", false);
   await page.mouse.click(card.x, card.y);
-  await eventually(async () => !(await playback(page, ".player .pc > video")).paused, 5000);
-  await read(page, `document.querySelector(".player .pc > video").currentTime = 2`);
-  await until(page, `!document.querySelector(".player .pc > video").seeking`);
+  // play() can clear paused before the first loadstart. Wait for a frame before seeking so that
+  // the initial load cannot be mistaken for a reload during full screen.
+  const video = page.locator(".player .pc > video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= v.HAVE_CURRENT_DATA),
+    { message: "P11 the playing video has a frame before the seek" }).toBe(true);
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 2; });
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.currentTime >= 2),
+    { message: "P11 the seek completes before entering full screen" }).toBe(true);
   // The video as it plays: full screen must be this element, never paused, its source never loaded again.
   await read(page, `(() => { const v = document.querySelector(".player .pc > video"); window.fullScreenVideo = v; window.fullScreenEvents = [];
     for (const kind of ["pause", "emptied", "loadstart"]) v.addEventListener(kind, () => window.fullScreenEvents.push(kind)); return true; })()`);
