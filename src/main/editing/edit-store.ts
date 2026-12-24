@@ -16,6 +16,7 @@ import path from "node:path";
 import { writeFileAtomic } from "../lib/atomic-file";
 import { MAX_EDIT_RANGES, normalizeRanges, type EditRange } from "../../shared/editing";
 import { isEditScene, type EditScene } from "../../shared/editable";
+import { moveTarget } from "../lib/move-target";
 import { SerialQueue } from "../lib/serial-queue";
 
 /**
@@ -131,12 +132,6 @@ export function parseRecord(text: string): EditRecord | { reason: string } {
 /** Whether the system says nothing is at `file`: any other failure to look is not taken for absence. */
 async function confirmedAbsent(file: string): Promise<boolean> {
   return fs.promises.lstat(file).then(() => false, (cause: NodeJS.ErrnoException) => cause.code === "ENOENT" || cause.code === "ENOTDIR");
-}
-
-/** Whether two paths name one file (a case-only rename on a case-insensitive volume). */
-async function sameFile(a: string, b: string): Promise<boolean> {
-  const [x, y] = await Promise.all([fs.promises.stat(a).catch(() => undefined), fs.promises.stat(b).catch(() => undefined)]);
-  return Boolean(x && y && x.ino === y.ino && x.dev === y.dev);
 }
 
 export class EditStore {
@@ -305,7 +300,7 @@ export class EditStore {
     // A recording already at the new path keeps its edit untouched: the move is refused for the name, and nothing of
     // its record is ever overwritten, even for a moment (Codex review).
     // The same file under another case on a case-insensitive volume is a rename like any other.
-    if (!(await confirmedAbsent(to)) && !(await sameFile(from, to))) return;
+    if (await moveTarget(from, to) === "taken") return;
     // Whatever record the new path holds (an edit left by a recording gone from it) is kept aside, to be put back if
     // the move is not made.
     const previous = await fs.promises.readFile(this.fileFor(to), "utf8").catch((cause: NodeJS.ErrnoException) => {

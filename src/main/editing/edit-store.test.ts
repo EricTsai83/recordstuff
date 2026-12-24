@@ -284,6 +284,18 @@ describe("a record's parsing", () => {
     expect([...store.edited().keys()].sort()).toEqual([recording, other].sort());
   });
 
+  it("leave a hard link's own edit untouched even during move preparation", async () => {
+    const other = path.join(dir, "Other.mp4");
+    fs.linkSync(recording, other);
+    const theirs = { ...await record([[0, 9_000]], 4), source: await sourceIdentity(other) };
+    await store.save(theirs);
+    await store.save(await record());
+    await store.prepareMove(recording, other);
+    expect(await store.load(other, theirs.source)).toEqual({ kind: "ok", record: theirs });
+    await store.finishMove(recording, other, false);
+    expect(await store.load(other, theirs.source)).toEqual({ kind: "ok", record: theirs });
+  });
+
   it("refuse to move a recording whose edit cannot be read or was made for another file (Codex review)", async () => {
     fs.mkdirSync(path.join(dir, "edits"), { recursive: true });
     fs.writeFileSync(store.fileFor(recording), JSON.stringify({ version: 99 }));
