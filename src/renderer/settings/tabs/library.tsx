@@ -40,7 +40,16 @@ export function Library() {
     narrowed = Boolean(all?.length) && (shownFolder !== undefined || query.trim() !== ""),
     // Nothing to show where something could be: the search or the category shown leaves no card.
     empty = !items.length && !library?.status && Boolean(library) && (narrowed || Boolean(shownFolder)),
+    noMatch = empty && query.trim() !== "",
     layout = model.shownLayout();
+  // Only an unsuccessful category search offers “Search all recordings”. Count once for the
+  // deferred results so typing the next character does not rescan the library for the previous one.
+  const elsewhere = useMemo(() => {
+    if (!noMatch || !shownFolder || !all) return 0;
+    let matches = 0;
+    for (const item of all) if (model.matchesSearch(item, query)) matches++;
+    return matches;
+  }, [noMatch, shownFolder, all, query]);
   // How many of the list's cards are drawn: the first batch at once, then a batch per background render until all are,
   // each a commit of its own so no one task holds the page. Another category or search starts over; a card an entry
   // brings is always among them, for it to be outlined and focused.
@@ -101,10 +110,7 @@ export function Library() {
       <p className="library-status" hidden={!library?.status}>
         {library?.status}
       </p>
-      <NoSearchMatch
-        hidden={Boolean(!empty || !query.trim())}
-        elsewhere={shownFolder ? (all ?? []).filter((item) => model.matchesSearch(item, query)).length : 0}
-      />
+      <NoSearchMatch hidden={!noMatch} elsewhere={elsewhere} />
       <Empty
         id="library-none-shown"
         className="library-empty py-10 text-muted-foreground [overflow-wrap:anywhere]"
