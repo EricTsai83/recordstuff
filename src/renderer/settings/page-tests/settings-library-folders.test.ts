@@ -15,7 +15,8 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
   Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
 
   let items = [item("a", "Intro"), item("b", "Product demo", "Demos"), item("c", "Bug report")];
-  let folders: LibraryFolderView[] = [{ name: "Demos", empty: false }, { name: "Empty", empty: true }];
+  let emptyNameReads = 0;
+  let folders: LibraryFolderView[] = [{ name: "Demos", empty: false }, { get name() { emptyNameReads++; return "Empty"; }, empty: true }];
   let favorites = ["Demos"];
   let shown: string | null | undefined = "Demos";
   let revision = 1;
@@ -87,9 +88,24 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
   // No line of folders or favorites in the head: they live in the selector.
   expect(document.querySelector(".library-folder-list, .settings-head-folders")).toBeNull();
 
+  // Searching recordings with the picker closed should never scan unrelated category names.
+  const search = document.getElementById("library-search") as HTMLInputElement;
+  emptyNameReads = 0;
+  enter(search, "absent");
+  await vi.waitFor(() => expect(cards()).toEqual([]));
+  enter(search, "");
+  await vi.waitFor(() => expect(cards()).toEqual(["b"]));
+  expect(emptyNameReads).toBe(0);
+
   // The selector: every recording and Uncategorized, then the favorites, then the other categories, the shown one checked.
   await openPicker();
+  expect(emptyNameReads).toBeGreaterThan(0);
   expect(options()).toEqual([["", "All", "3", "false"], ["", "Uncategorized", "2", "false"], ["Favorites", "Demos", "1", "true"], ["All categories", "Empty", "0", "false"]]);
+  // Filtering away the top group keeps keyboard navigation across favorites and other categories.
+  enter(filter(), "em");
+  expect(options().map(option => option[1])).toEqual(["Demos", "Empty"]);
+  key(filter(), "ArrowDown");
+  await vi.waitFor(() => expect(document.getElementById(filter().getAttribute("aria-activedescendant")!)?.textContent).toContain("Empty"));
   // Typing narrows it; Enter takes the first match, which main remembers.
   enter(filter(), "emp");
   expect(options().map(option => option[1])).toEqual(["Empty"]);
@@ -117,7 +133,6 @@ it("opens on the remembered category, selects, favorites, makes, renames and del
   expect(picker().textContent).toBe("Uncategorized");
 
   // Search narrows the category shown, ignoring case; Escape clears it before it would close the window.
-  const search = document.getElementById("library-search") as HTMLInputElement;
   // The field shows the keys at once; the cards follow a deferred copy of the search, a moment later.
   enter(search, "BUG");
   expect(search.value).toBe("BUG");
