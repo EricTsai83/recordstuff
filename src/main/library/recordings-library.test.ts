@@ -564,6 +564,40 @@ describe("RecordingsLibrary", () => {
     expect(await library.rename(fileId(target), "Product demo")).toEqual({ id: fileId(target) });
     expect(deps.log).toHaveBeenCalledWith(`library: renamed ${file} to ${target}`);
   });
+  it("refuses another hard link to the recording even though both names have exactly the same file ID", async () => {
+    const source = touch("Original.mp4");
+    fs.linkSync(source, path.join(dir, "Taken.mp4"));
+    const afterMove = vi.fn();
+    const { library } = setup({ afterMove });
+    await library.refresh();
+    expect(await library.rename(fileId(source), "Taken")).toEqual({ problem: "exists" });
+    expect(afterMove).toHaveBeenCalledWith(source, path.join(dir, "Taken.mp4"), false);
+    expect(fs.readdirSync(dir).sort()).toEqual(["Original.mp4", "Taken.mp4"]);
+  });
+  it.each(["recording", "folder"])("changes only the case of a %s name", async kind => {
+    const file = kind === "recording";
+    const source = path.join(dir, file ? "talk.mp4" : "talk");
+    const target = path.join(dir, file ? "TALK.mp4" : "TALK");
+    if (!file) fs.mkdirSync(source);
+    fs.writeFileSync(file ? source : path.join(source, "child.mp4"), "original");
+    const { library } = setup();
+    await library.refresh();
+    if (file) expect(await library.rename(fileId(source), "TALK")).toEqual({ id: fileId(target) });
+    else expect(await library.renameFolder("talk", "TALK")).toEqual({ folder: "TALK" });
+    expect(fs.readdirSync(dir)).toEqual([path.basename(target)]);
+    expect(fs.readFileSync(file ? target : path.join(target, "child.mp4"), "utf8")).toBe("original");
+  });
+  it("refuses a folder rename when the destination cannot be checked", async () => {
+    fs.mkdirSync(path.join(dir, "Original"));
+    fs.mkdirSync(path.join(dir, "Taken"));
+    const { library } = setup();
+    await library.refresh();
+    const lookup = vi.spyOn(fsPromises, "lstat").mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+    try {
+      expect(await library.renameFolder("Original", "Taken")).toEqual({ problem: "failed" });
+      expect(fs.readdirSync(dir).sort()).toEqual(["Original", "Taken"]);
+    } finally { lookup.mockRestore(); }
+  });
   it("writes what follows a recording for its new path before it moves, and moves nothing if that fails (plan 100)", async () => {
     const file = touch("Talk.mp4");
     const said: string[] = [];

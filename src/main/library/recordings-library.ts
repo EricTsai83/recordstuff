@@ -33,6 +33,7 @@ import { retryWhileHeldOpen } from "../lib/held-open";
 import { fileResponse } from "../lib/file-response";
 export { parseRange } from "../lib/file-response";
 import { fileNameProblem, folderNameProblem, type EditMoveProblem, type FileNameProblem, type FolderProblem } from "../../shared/file-name";
+import { moveTarget } from "../lib/move-target";
 import { SerialQueue } from "../lib/serial-queue";
 import { hasEditableMarker, recordingTitle } from "../../shared/versions";
 import { parseEditableDescription } from "../../shared/editable";
@@ -772,11 +773,9 @@ export class RecordingsLibrary {
       } catch (cause) {
         const code = errnoCode(cause);
         if (code === "ENOENT") throw cause;
-        // Taken by another file, or the same file under another case on a case-insensitive volume, which may change case.
-        const taken = await fs.lstat(target).then(stat => stat, () => undefined);
-        const own = await fs.stat(file.path);
-        if (taken && (taken.ino !== own.ino || taken.dev !== own.dev)) { await this.deps.afterMove?.(file.path, target, false); return { problem: "exists" }; }
-        if (!taken) {
+        const destination = await moveTarget(file.path, target);
+        if (destination === "taken") { await this.deps.afterMove?.(file.path, target, false); return { problem: "exists" }; }
+        if (destination === "free") {
           // No hard links on this volume: the name is taken first with an exclusive create, which fails if anything
           // holds it, and the file then moves onto that empty placeholder, so no other file is ever replaced.
           this.deps.log(`library: no hard link for ${file.path} (${code ?? String(cause)}); reserving the new name first`);
@@ -898,9 +897,7 @@ export class RecordingsLibrary {
       return cause instanceof MoveFailure ? { problem: cause.problem, failure: cause } : { problem: "editFailed" };
     }
     try {
-      const own = await fs.stat(from);
-      const taken = await fs.lstat(to).then(stat => stat, () => undefined);
-      if (taken && (taken.ino !== own.ino || taken.dev !== own.dev)) { await this.deps.afterMove?.(from, to, false, true); return { problem: "exists" }; }
+      if (await moveTarget(from, to) === "taken") { await this.deps.afterMove?.(from, to, false, true); return { problem: "exists" }; }
       // A folder made at the new name in the instant between that look and the rename, if empty, is the only thing
       // `rename` could replace; anything holding a file fails with ENOTEMPTY, and a file with ENOTDIR.
       await renameHeldFolder(from, to);
