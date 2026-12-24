@@ -21,70 +21,13 @@ import { isComposing } from "./dialogs";
 export function CategoryPicker() {
   const library = model.view?.library,
     language = model.view?.language,
-    items = library?.items ?? [],
-    folders = library?.folders ?? [],
-    favorites = new Set(library?.favorites ?? []),
     shown = model.shownFolder;
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [active, setActive] = useState(0);
   // New category hands the focus to its dialog; any other way the list closes gives it back to the selector (review F4).
   const toDialog = useRef(false);
-  // Counted once per listing, not per option and keystroke: the list shows a count beside every category.
-  const counts = useMemo(() => {
-    const byFolder = new Map<string | null, number>();
-    for (const item of items) byFolder.set(item.folder ?? null, (byFolder.get(item.folder ?? null) ?? 0) + 1);
-    return byFolder;
-  }, [items]);
-  const count = (folder: string | null | undefined): number => folder === undefined ? items.length : counts.get(folder) ?? 0;
-  type Option = { id: string; label: string; scope: { folder: string | null } | undefined; group: "top" | "favorites" | "others" };
-  const words = filter.trim().toLocaleLowerCase();
-  const options: Option[] = [
-    { id: "all", label: model.text("All"), scope: undefined, group: "top" as const },
-    { id: "none", label: model.text("Uncategorized"), scope: { folder: null }, group: "top" as const },
-    ...(library?.favorites ?? []).map((name) => ({ id: `f-${name}`, label: name, scope: { folder: name }, group: "favorites" as const })),
-    ...folders.filter((entry) => !favorites.has(entry.name)).map((entry) => ({ id: `c-${entry.name}`, label: entry.name, scope: { folder: entry.name }, group: "others" as const })),
-  ].filter((option) => !words || option.label.toLocaleLowerCase().includes(words));
-  const at = Math.min(active, Math.max(0, options.length - 1));
-  const isCurrent = (option: Option): boolean =>
-    option.scope === undefined ? shown === undefined : shown !== undefined && shown.folder === option.scope.folder;
   const label = shown === undefined ? model.text("All") : shown.folder === null ? model.text("Uncategorized") : shown.folder;
-  const choose = (option: Option | undefined): void => {
-    if (!option) return;
-    setOpen(false);
-    model.showFolder(option.scope);
-    model.focus("library-category");
-  };
-  const optionId = (option: Option): string => `library-category-option-${options.indexOf(option)}`;
-  // The option the arrows reach stays in view when many categories scroll inside the list (review F5).
-  useEffect(() => {
-    if (open) document.getElementById(`library-category-option-${at}`)?.scrollIntoView({ block: "nearest" });
-  }, [open, at]);
-  const group = (name: Option["group"], heading?: string) => {
-    const members = options.filter((option) => option.group === name);
-    if (!members.length) return null;
-    return (
-      <div role="group" aria-label={heading} className="library-category-group">
-        {heading && <div className="library-category-heading" aria-hidden="true">{heading}</div>}
-        {members.map((option) => (
-          <div
-            key={option.id}
-            id={optionId(option)}
-            role="option"
-            aria-selected={isCurrent(option)}
-            data-active={options.indexOf(option) === at ? "" : undefined}
-            className="library-category-option"
-            onPointerMove={() => setActive(options.indexOf(option))}
-            onClick={() => choose(option)}
-          >
-            <span className="choice-radio" aria-hidden="true" />
-            <span className="library-category-label">{option.label}</span>
-            <span className="library-category-count tabular-nums text-muted-foreground">{count(option.scope?.folder)}</span>
-          </div>
-        ))}
-      </div>
-    );
-  };
   return (
     <Popover
       open={open}
@@ -119,47 +62,7 @@ export function CategoryPicker() {
         initialFocus={() => document.getElementById("library-category-filter")}
         finalFocus={false}
       >
-        <InputGroup className="mb-1">
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            id="library-category-filter"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="library-category-list"
-            aria-activedescendant={options[at] ? optionId(options[at]) : undefined}
-            aria-label={model.text("Search categories")}
-            placeholder={model.text("Search categories")}
-            value={filter}
-            spellCheck={false}
-            autoComplete="off"
-            onInput={(event) => {
-              setFilter(event.currentTarget.value);
-              setActive(0);
-            }}
-            onKeyDown={(event) => {
-              // An input method's Enter or arrows choose its characters, not a category (review pass 2, F2).
-              if (isComposing(event)) return;
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setActive((at + step + options.length) % Math.max(1, options.length));
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                choose(options[at]);
-              }
-            }}
-          />
-        </InputGroup>
-        <div id="library-category-list" role="listbox" aria-label={model.text("Categories")} className="library-category-list">
-          {group("top")}
-          {group("favorites", model.text("Favorites"))}
-          {group("others", model.text("All categories"))}
-          {!options.length && (
-            <p className="library-category-none p-2 text-2xs text-muted-foreground wrap-anywhere">{translate("No categories match “{query}”.", language, { query: filter.trim() })}</p>
-          )}
-        </div>
+        <CategoryChoices open={open} filter={filter} setFilter={setFilter} active={active} setActive={setActive} close={() => setOpen(false)} />
         <div className="h-px my-1 mx-0.5 bg-border" role="separator" />
         <Button
           id="library-category-new"
@@ -176,6 +79,128 @@ export function CategoryPicker() {
         </Button>
       </PopoverContent>
     </Popover>
+  );
+}
+
+// Let the popover mount the list, so typing in the recordings search never builds a closed picker.
+// The trigger resets the filter and active row on every open, even if the closing animation is still running.
+function CategoryChoices({ open, filter, setFilter, active, setActive, close }: {
+  open: boolean;
+  filter: string;
+  setFilter: (value: string) => void;
+  active: number;
+  setActive: (index: number) => void;
+  close: () => void;
+}) {
+  const library = model.view?.library,
+    language = model.view?.language,
+    items = library?.items ?? [],
+    folders = library?.folders,
+    favorites = library?.favorites,
+    shown = model.shownFolder;
+  // Counted once per listing, not per option and keystroke: the list shows a count beside every category.
+  const counts = useMemo(() => {
+    const byFolder = new Map<string | null, number>();
+    for (const item of items) byFolder.set(item.folder ?? null, (byFolder.get(item.folder ?? null) ?? 0) + 1);
+    return byFolder;
+  }, [items]);
+  const count = (folder: string | null | undefined): number => folder === undefined ? items.length : counts.get(folder) ?? 0;
+  const words = filter.trim().toLocaleLowerCase();
+  const options = useMemo(() => {
+    const starred = new Set(favorites);
+    // Index after filtering so all three groups share the keyboard order without searching for each row.
+    return [
+      { id: "all", label: translate("All", language), scope: undefined, group: "top" as const },
+      { id: "none", label: translate("Uncategorized", language), scope: { folder: null }, group: "top" as const },
+      ...(favorites ?? []).map((name) => ({ id: `f-${name}`, label: name, scope: { folder: name }, group: "favorites" as const })),
+      ...(folders ?? []).filter(({ name }) => !starred.has(name)).map(({ name }) => ({ id: `c-${name}`, label: name, scope: { folder: name }, group: "others" as const })),
+    ].filter((option) => !words || option.label.toLocaleLowerCase().includes(words))
+      .map((option, index) => ({ ...option, index }));
+  }, [favorites, folders, language, words]);
+  type Option = (typeof options)[number];
+  const at = Math.min(active, Math.max(0, options.length - 1));
+  const isCurrent = (option: Option): boolean =>
+    option.scope === undefined ? shown === undefined : shown !== undefined && shown.folder === option.scope.folder;
+  const choose = (option: Option | undefined): void => {
+    if (!option) return;
+    close();
+    model.showFolder(option.scope);
+    model.focus("library-category");
+  };
+  const optionId = (index: number): string => `library-category-option-${index}`;
+  // The option the arrows reach stays in view when many categories scroll inside the list (review F5).
+  useEffect(() => {
+    if (open) document.getElementById(optionId(at))?.scrollIntoView({ block: "nearest" });
+  }, [open, at]);
+  const group = (name: Option["group"], heading?: string) => {
+    const members = options.filter((option) => option.group === name);
+    if (!members.length) return null;
+    return (
+      <div role="group" aria-label={heading} className="library-category-group">
+        {heading && <div className="library-category-heading" aria-hidden="true">{heading}</div>}
+        {members.map((option) => (
+          <div
+            key={option.id}
+            id={optionId(option.index)}
+            role="option"
+            aria-selected={isCurrent(option)}
+            data-active={option.index === at ? "" : undefined}
+            className="library-category-option"
+            onPointerMove={() => setActive(option.index)}
+            onClick={() => choose(option)}
+          >
+            <span className="choice-radio" aria-hidden="true" />
+            <span className="library-category-label">{option.label}</span>
+            <span className="library-category-count tabular-nums text-muted-foreground">{count(option.scope?.folder)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <>
+      <InputGroup className="mb-1">
+        <InputGroupAddon>
+          <Search />
+        </InputGroupAddon>
+        <InputGroupInput
+          id="library-category-filter"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="library-category-list"
+          aria-activedescendant={options[at] ? optionId(at) : undefined}
+          aria-label={model.text("Search categories")}
+          placeholder={model.text("Search categories")}
+          value={filter}
+          spellCheck={false}
+          autoComplete="off"
+          onInput={(event) => {
+            setFilter(event.currentTarget.value);
+            setActive(0);
+          }}
+          onKeyDown={(event) => {
+            // An input method's Enter or arrows choose its characters, not a category (review pass 2, F2).
+            if (isComposing(event)) return;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setActive((at + step + options.length) % Math.max(1, options.length));
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              choose(options[at]);
+            }
+          }}
+        />
+      </InputGroup>
+      <div id="library-category-list" role="listbox" aria-label={model.text("Categories")} className="library-category-list">
+        {group("top")}
+        {group("favorites", model.text("Favorites"))}
+        {group("others", model.text("All categories"))}
+        {!options.length && (
+          <p className="library-category-none p-2 text-2xs text-muted-foreground wrap-anywhere">{translate("No categories match “{query}”.", language, { query: filter.trim() })}</p>
+        )}
+      </div>
+    </>
   );
 }
 
