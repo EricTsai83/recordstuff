@@ -102,8 +102,8 @@ export interface LibraryState {
 }
 /** `made`: whether the picture was made, once settled; `picture`: it, once made. */
 interface Thumbnail { version: string; jpeg: Promise<Buffer | undefined>; made?: boolean; picture?: Buffer }
-/** `ino` and `dev`: the file chosen, so a different file at its path by the time it is moved is never the one moved. */
-interface PendingTrash { path: string; name: string; ino: number; dev: number; timer: ReturnType<typeof setTimeout>; moving?: Promise<void> }
+/** Keep the exact file and device IDs through the Undo window. Different 64-bit IDs can round to the same number. */
+interface PendingTrash { path: string; name: string; ino: bigint; dev: bigint; timer: ReturnType<typeof setTimeout>; moving?: Promise<void> }
 export type { EditMoveProblem };
 /** What `beforeMove` rejects with: the problem, and the folder that could not be written. */
 export class MoveFailure extends Error {
@@ -630,9 +630,11 @@ export class RecordingsLibrary {
         // Already waiting: a second entry for the same file would still move it after Undo brought the first back.
         const waiting = (): boolean => this.pendingTrash.some(entry => entry.path === file.path);
         if (waiting()) return true;
-        // A file already gone fails now, while the page can still say so beside its card.
-        const { ino, dev } = await fs.stat(file.path);
+        // Only a regular file can be listed. Do not follow a link substituted since the listing.
+        const selected = await fs.lstat(file.path, { bigint: true });
         if (waiting()) return true;
+        if (!selected.isFile()) { await this.refresh(); return false; }
+        const { ino, dev } = selected;
         const entry: PendingTrash = { path: file.path, name: file.name, ino, dev, timer: setTimeout(() => void this.commitTrash(entry), UNDO_TRASH_MS) };
         this.pendingTrash.push(entry);
         this.deps.log(`library: ${file.path} goes to the Trash in ${UNDO_TRASH_MS / 1000} s unless undone`);
@@ -681,16 +683,15 @@ export class RecordingsLibrary {
   private async moveToTrash(entry: PendingTrash): Promise<void> {
     // A folder being renamed rewrites its waiting recordings' paths once it has its new name.
     await this.folderRenaming;
-    // Renamed or moved away in Finder meanwhile, with another file now at its path: that file stays, and is listed again
-    // (review pass 2, F1). A file already gone is left to the move, which fails and says so.
-    const now = await fs.stat(entry.path).catch(() => undefined);
-    if (now && (now.ino !== entry.ino || now.dev !== entry.dev)) {
-      this.deps.log(`library: ${entry.path} is another file now; it was not moved to the Trash`);
-      this.pendingTrash = this.pendingTrash.filter(item => item !== entry);
-      await this.refresh();
-      return;
-    }
     try {
+      // A replacement stays put. If the identity cannot be checked, report the failure without moving anything.
+      const now = await fs.lstat(entry.path, { bigint: true });
+      if (!now.isFile() || now.ino !== entry.ino || now.dev !== entry.dev) {
+        this.deps.log(`library: ${entry.path} is another file now; it was not moved to the Trash`);
+        this.pendingTrash = this.pendingTrash.filter(item => item !== entry);
+        await this.refresh();
+        return;
+      }
       await this.deps.trash(entry.path);
       this.deps.log(`library: moved ${entry.path} to the Trash`);
       this.pendingTrash = this.pendingTrash.filter(item => item !== entry);
