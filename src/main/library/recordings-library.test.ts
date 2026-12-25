@@ -502,7 +502,8 @@ describe("RecordingsLibrary", () => {
   });
   it("offers no Undo once a move has begun, and moves a file once however many flushes overlap it (review pass 1, F2)", async () => {
     const file = touch("clip.mp4");
-    const { library, deps } = setup();
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
     await library.refresh();
     await library.act(library.state.files[0]!.id, "trash");
     let finish!: () => void;
@@ -519,6 +520,7 @@ describe("RecordingsLibrary", () => {
     finish();
     await Promise.all([first, second]);
     expect(deps.trash).toHaveBeenCalledTimes(1);
+    expect(trashed).toHaveBeenCalledExactlyOnceWith(file);
     expect([fs.existsSync(file), library.state.trashFailed]).toEqual([false, undefined]);
   });
   it("leaves another file now at a waiting file's path where it is, and lists it (review pass 2, F1)", async () => {
@@ -533,6 +535,76 @@ describe("RecordingsLibrary", () => {
     expect(deps.trash).not.toHaveBeenCalled();
     expect(fs.readFileSync(file, "utf8")).toBe("replacement");
     expect(library.state.files.map(item => item.name).sort()).toEqual(["clip.mp4", "kept.mp4"]);
+    expect(library.state.trashed).toBeUndefined();
+  });
+  it.each(["ino", "dev"] as const)("protects a replacement when the %s values round to the same number", async field => {
+    const file = touch("clip.mp4");
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
+    await library.refresh();
+    // Model the same path on opposite sides of an ID change, without relying on the volume's ID allocator.
+    let id = 2n ** 53n;
+    const read = fsPromises.lstat;
+    const lookup = vi.spyOn(fsPromises, "lstat").mockImplementation(async (name, options) => {
+      const info = await read(name, options);
+      if (name === file) info[field] = options?.bigint ? id : Number(id);
+      return info;
+    });
+    try {
+      expect(await library.act(fileId(file), "trash")).toBe(true);
+      id += 1n;
+      await library.flushTrash();
+    } finally { lookup.mockRestore(); }
+    expect(deps.trash).not.toHaveBeenCalled();
+    expect(trashed).not.toHaveBeenCalled();
+    expect(library.state.files.map(item => item.path)).toEqual([file]);
+    expect(library.state.trashed).toBeUndefined();
+  });
+  it("keeps the recording and its edit when the final Trash lookup fails", async () => {
+    const file = touch("clip.mp4");
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
+    await library.refresh();
+    expect(await library.act(fileId(file), "trash")).toBe(true);
+    const lookup = vi.spyOn(fsPromises, "lstat").mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+    try {
+      await library.flushTrash();
+    } finally { lookup.mockRestore(); }
+    expect(deps.trash).not.toHaveBeenCalled();
+    expect(trashed).not.toHaveBeenCalled();
+    expect(library.state.files.map(item => item.path)).toEqual([file]);
+    expect(library.state.trashFailed).toBe("clip.mp4");
+    expect(library.state.trashed).toBeUndefined();
+  });
+  it("reports a missing recording without requesting a move or cleanup if it disappears during Undo", async () => {
+    const file = touch("clip.mp4");
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
+    await library.refresh();
+    expect(await library.act(fileId(file), "trash")).toBe(true);
+    fs.unlinkSync(file);
+    await library.flushTrash();
+    expect(deps.trash).not.toHaveBeenCalled();
+    expect(trashed).not.toHaveBeenCalled();
+    expect(library.state.files).toEqual([]);
+    expect(library.state.trashFailed).toBe("clip.mp4");
+    expect(library.state.trashed).toBeUndefined();
+  });
+  it.each(["before", "after"])("refuses a link to the original placed %s the Trash request", async when => {
+    const file = touch("clip.mp4");
+    const kept = path.join(dir, "kept.mp4");
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
+    await library.refresh();
+    if (when === "after") expect(await library.act(fileId(file), "trash")).toBe(true);
+    fs.renameSync(file, kept);
+    fs.symlinkSync(kept, file);
+    if (when === "before") expect(await library.act(fileId(file), "trash")).toBe(false);
+    await library.flushTrash();
+    expect(deps.trash).not.toHaveBeenCalled();
+    expect(trashed).not.toHaveBeenCalled();
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(library.state.files.map(item => item.path)).toEqual([kept]);
     expect(library.state.trashed).toBeUndefined();
   });
   it("refuses to wait on a file that already left the folder", async () => {
@@ -887,6 +959,21 @@ describe("folders (plan 071)", () => {
     expect(deps.trash.mock.calls.map(call => call[0])).toEqual([path.join(dir, "Hidden only"), path.join(dir, "Demos", "a.mp4"), path.join(dir, "Demos")]);
     expect(library.state.trashed).toBeUndefined();
     expect(library.state.folders).toEqual([{ name: "Kept", empty: false }]);
+  });
+  it("keeps the folder when a pending recording inside it cannot be verified", async () => {
+    const file = path.join(folder("Demos", "a.mp4"), "a.mp4");
+    const trashed = vi.fn();
+    const { library, deps } = setup({ trashed });
+    await library.refresh();
+    expect(await library.act(fileId(file), "trash")).toBe(true);
+    const lookup = vi.spyOn(fsPromises, "lstat").mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "EACCES" }));
+    try {
+      expect(await library.removeFolder("Demos")).toEqual({ problem: "notEmpty" });
+    } finally { lookup.mockRestore(); }
+    expect(deps.trash).not.toHaveBeenCalled();
+    expect(trashed).not.toHaveBeenCalled();
+    expect(fs.existsSync(file)).toBe(true);
+    expect(library.state.folders).toEqual([{ name: "Demos", empty: false }]);
   });
   it("refuses a delete before any waiting recording goes when the folder holds anything else (review pass 1, F4)", async () => {
     folder("Demos", "a.mp4", "notes.txt");
