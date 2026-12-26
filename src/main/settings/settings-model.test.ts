@@ -2062,6 +2062,13 @@ describe("the Recordings tab", () => {
     expect(settingsAction(idle, ctx, `recordingFile:${first!.id}`, "revealCopy:1")).toBeUndefined();
     expect(settingsAction(idle, ctx, `recordingFile:${second!.id}`, "revealCopy:0")).toBeUndefined();
   });
+  it("reports a failed move without claiming that a missing recording is back in its folder", () => {
+    const missing = library({ files: [], trashFailed: "Product demo.mp4" });
+    expect(settingsView(idle, missing).library?.notice).toBe("Could not move Product demo.mp4 to the Trash.");
+    expect(settingsView(idle, { ...missing, language: "zh-TW" }).library?.notice).toBe("無法將 Product demo.mp4 丟到垃圾桶。");
+    expect(settingsView(idle, { ...missing, platform: "win32" }).library?.notice).toBe("Could not move Product demo.mp4 to the Recycle Bin.");
+    expect(settingsView(idle, { ...missing, platform: "win32", language: "zh-TW" }).library?.notice).toBe("無法將 Product demo.mp4 移到資源回收筒。");
+  });
   it("offers the layout at any time and Undo only while a recording waits to go to the Trash (2026-10-05)", () => {
     const ctx = library({});
     expect(settingsView(idle, { ...ctx, libraryLayout: "list" }).library?.layout).toBe("list");
@@ -2082,7 +2089,7 @@ describe("the Recordings tab", () => {
     expect(settingsAction(idle, waiting, "library", "undoTrash")).toBe("undoTrash");
     expect(settingsView(idle, waiting).library?.trashed).toEqual({ name: "Product demo.mp4", message: "Moved Product demo.mp4 to the Trash.", undo: "Undo" });
     expect(settingsView(idle, { ...waiting, platform: "win32", language: "zh-TW" }).library?.trashed?.message).toBe("已將 Product demo.mp4 移到資源回收筒。");
-    expect(settingsView(idle, library({ trashFailed: "Product demo.mp4" })).library?.notice).toBe("Could not move Product demo.mp4 to the Trash. It is back in the folder.");
+    expect(settingsView(idle, library({ trashFailed: "Product demo.mp4" })).library?.notice).toBe("Could not move Product demo.mp4 to the Trash.");
     // A quit in progress offers nothing but Quit.
     expect(settingsAction(idle, { ...waiting, quitting: true }, "library", "undoTrash")).toBeUndefined();
   });

@@ -96,7 +96,7 @@ export function libraryView(ctx: AppContext, now: Date, format: DateFormats): Li
       message: t(mac ? "Moved {name} to the Trash." : "Moved {name} to the Recycle Bin.", language, { name: library.trashed.name }),
       undo: t("Undo", language),
     } } : {}),
-    ...(library.trashFailed ? { notice: t(mac ? "Could not move {name} to the Trash. It is back in the folder." : "Could not move {name} to the Recycle Bin. It is back in the folder.", language, { name: library.trashFailed }) } : {}),
+    ...(library.trashFailed ? { notice: t(mac ? "Could not move {name} to the Trash." : "Could not move {name} to the Recycle Bin.", language, { name: library.trashFailed }) } : {}),
   };
   if (library.failed) return { folder, ...extras, status: t("Could not read the output folder. Check the folder and its drive, or choose another folder.", language), items: [] };
   if (library.loading) return { folder, ...extras, status: t("Loading recordings…", language), items: [] };

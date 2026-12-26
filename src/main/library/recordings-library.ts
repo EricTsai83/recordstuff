@@ -97,7 +97,7 @@ export interface LibraryState {
   folders?: LibraryFolder[];
   /** The last file Move to Trash took off the list, which Undo brings back until it is really moved. */
   trashed?: { name: string };
-  /** A file whose delayed move to the Trash failed: it is listed again, and the tab says so until the next action. */
+  /** Name shown in the failure notice until the next action. The file may have disappeared during the Undo delay. */
   trashFailed?: string;
 }
 /** `made`: whether the picture was made, once settled; `picture`: it, once made. */
@@ -666,8 +666,8 @@ export class RecordingsLibrary {
   }
 
   /**
-   * Moves one waiting file once: a flush during a move its timer began waits on that move. A failure lists it again and
-   * says so. It leaves the waiting list, and so stays off the listing, only once moved or failed.
+   * Moves one waiting file once: a flush during a move its timer began waits on that move. A failure refreshes the list
+   * and reports the failed move. The file stays hidden while the move is pending.
    */
   private commitTrash(entry: PendingTrash): Promise<void> {
     clearTimeout(entry.timer);
