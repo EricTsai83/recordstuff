@@ -1977,6 +1977,20 @@ describe("the Recordings tab", () => {
     expect(settingsView(idle, { ...library({}), language: "zh-TW" }).library!.summary).toBe("2 個錄影・2.4 GB");
     expect(settingsView(idle, library({ files: [files[0]!] })).library!.summary).toBe("1 recording · 180 MB");
   });
+  it("sends one set of Share labels per listing while keeping each recording's title and progress", () => {
+    const preparingVideos = new Map([[files[0]!.path, { state: "preparing" as const, progress: 0.4 }]]);
+    for (const [language, label] of [["en", "Share"], ["zh-TW", "分享"]] as const) {
+      const view = settingsView(idle, { ...library({}), language, preparingVideos }).library!;
+      // Like the main-to-page message, structured cloning preserves shared references.
+      const [first, second] = structuredClone(view).items.map(item => item.share!);
+      expect(first!.labels.share).toBe(label);
+      expect(second!.labels).toBe(first!.labels);
+      expect(first!.heading).toContain("2026-10-04 14-02-11");
+      expect(second!.heading).toContain("Product demo");
+      expect(first!.versions[0]).toMatchObject({ state: "preparing", progress: 0.4 });
+      expect(second!.versions[0]).toMatchObject({ state: "ready" });
+    }
+  });
   it("says which recordings are editable (plan 087), in the view's language", () => {
     const marked = [{ ...files[0]!, editable: true as const }, files[1]!];
     expect(settingsView(idle, library({ files: marked })).library!.items.map(item => item.editable)).toEqual(["Editable", undefined]);

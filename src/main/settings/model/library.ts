@@ -35,11 +35,27 @@ const VERSION_NOTES: Record<Exclude<VersionKind, "original">, PlainMessageKey> =
   sources: "The screen, the camera and each sound as files of their own, for editing in another app.",
 };
 
+function shareLabels(language: AppContext["language"]): ShareView["labels"] {
+  return {
+    share: t("Share", language), copy: t("Copy", language), saveTo: t("Save to…", language),
+    more: t("More", language), moreCount: t("{count} items", language, { count: "{count}" }), close: t("Close", language),
+    drag: t("You can also drag a file into another app.", language),
+    preparingNote: t("Being prepared. Copy and Save to… wait until it is ready.", language),
+    failedNote: t("This file could not be made. Pick it again to retry.", language),
+    selected: t("{count} files selected", language, { count: "{count}" }),
+    copied: t("Copied", language), saved: t("Saved", language),
+    preparing: t("Preparing…", language), failed: t("Could not be made", language),
+  };
+}
+
 /**
  * Share… for a recording (plan 100 step 3): the versions it offers, in order, each with the name it leaves as and what
  * it is; the Original says what it holds; the Video is the default; the Video's state is the card's.
  */
-function shareView(subject: VersionSubject, title: string, states: Partial<Record<VersionKind, VideoState>>, language: AppContext["language"]): ShareView {
+function shareView(
+  subject: VersionSubject, title: string, states: Partial<Record<VersionKind, VideoState>>,
+  language: AppContext["language"], labels: ShareView["labels"],
+): ShareView {
   return {
     heading: t("Share “{title}”", language, { title }),
     versions: offeredVersions(subject).map(kind => {
@@ -56,16 +72,7 @@ function shareView(subject: VersionSubject, title: string, states: Partial<Recor
         ...(state?.state === "preparing" ? { progress: state.progress, ...(state.since === undefined ? {} : { since: state.since }) } : {}),
       };
     }),
-    labels: {
-      share: t("Share", language), copy: t("Copy", language), saveTo: t("Save to…", language),
-      more: t("More", language), moreCount: t("{count} items", language, { count: "{count}" }), close: t("Close", language),
-      drag: t("You can also drag a file into another app.", language),
-      preparingNote: t("Being prepared. Copy and Save to… wait until it is ready.", language),
-      failedNote: t("This file could not be made. Pick it again to retry.", language),
-      selected: t("{count} files selected", language, { count: "{count}" }),
-      copied: t("Copied", language), saved: t("Saved", language),
-      preparing: t("Preparing…", language), failed: t("Could not be made", language),
-    },
+    labels,
   };
 }
 
@@ -103,6 +110,8 @@ export function libraryView(ctx: AppContext, now: Date, format: DateFormats): Li
   const listed = new Set(library.folders?.map(folder => folder.name));
   const total = library.files.reduce((sum, file) => sum + file.size, 0);
   const count = library.files.length;
+  // Send the common text once per listing. Structured cloning preserves shared references.
+  let labels: ShareView["labels"] | undefined;
   return {
     folder,
     ...extras,
@@ -111,6 +120,7 @@ export function libraryView(ctx: AppContext, now: Date, format: DateFormats): Li
       // Known by its name, whatever named it (2026-10-06, formerly the time for the app's own names); when it was
       // recorded comes beside it.
       const at = new Date(file.recordedAt);
+      labels ??= shareLabels(language);
       return {
         id: file.id, name: file.name, day: dayHeading(at, now, language, format),
         // An editable recording's marker is left out (plan 100, D3): its Editable mark says it.
@@ -126,7 +136,7 @@ export function libraryView(ctx: AppContext, now: Date, format: DateFormats): Li
         share: shareView({ fileName: file.name, edited: ctx.editedRecordings?.get(file.path) === file.size,
           // Without a camera, no Video without one; its description not read yet, the camera is taken to be there.
           ...(file.editable ? { editable: { camera: file.editableCamera ?? true, sounds: ["system", "microphone"], mix: true as const } } : {}) },
-        recordingTitle(file.name), shareStatesOf(ctx, file.path), language),
+        recordingTitle(file.name), shareStatesOf(ctx, file.path), language, labels),
         // Holds an edit made for the file as it is (2026-10-26, the maintainer's request).
         ...(ctx.editedRecordings?.get(file.path) === file.size ? { edited: t("Edited", language) } : {}),
         ...(file.copies?.length ? { copies: file.copies.map(copy => {
