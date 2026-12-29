@@ -210,6 +210,14 @@ describe("a record's parsing", () => {
     expect(fs.existsSync(store.fileFor(moved))).toBe(true);
   });
 
+  it("are none, and block no other recording's, when the record of one moved in Finder is gone from the disk", async () => {
+    await store.save(await record());
+    fs.rmSync(store.fileFor(recording));
+    const moved = path.join(dir, "Talk.mp4");
+    fs.renameSync(recording, moved);
+    expect(await store.load(moved, await sourceIdentity(moved))).toEqual({ kind: "none" });
+  });
+
   it("are not taken by a copy of the recording while the recording is still at its path", async () => {
     await store.save(await record());
     const copy = path.join(dir, "Copy.mp4");

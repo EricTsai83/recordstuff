@@ -303,6 +303,8 @@ struct TrakInfo {
 
 /// The most disabled sound tracks an editable recording has: each of two inputs' own, after their mix (plan 098).
 const MAX_ALTERNATE_SOUNDS: usize = 2;
+/// The most tracks a recording has: the screen, its sound, the camera and the disabled sounds.
+const MAX_TRACKS: usize = 3 + MAX_ALTERNATE_SOUNDS;
 
 impl SourceIndex {
     /// The file's `n`th sound track (0 the one players play, then its disabled ones in order), if it holds any sound.
@@ -346,11 +348,14 @@ fn tracks(source: &dyn ReadAt) -> Result<Tracks> {
     let (mvhd, _) = m.need(body, end, b"mvhd")?;
     let movie_timescale = if m.u8(mvhd)? == 1 { m.u32(mvhd + 20)? } else { m.u32(mvhd + 12)? };
     let fragmented = m.child(body, end, b"mvex")?.is_some();
-    let mut traks = Vec::new();
-    for (kind, from, to) in m.children(body, end)? {
-        if &kind == b"trak" {
-            traks.push(trak(m, from, to, fragmented)?);
-        }
+    let boxes: Vec<_> = m.children(body, end)?.into_iter().filter(|(kind, ..)| kind == b"trak").collect();
+    // Before any is read: a few bytes can declare a track of `SAMPLES_LIMIT` samples, so countless ones would take all memory.
+    if boxes.len() > MAX_TRACKS {
+        return Err(ReadError::unsupported(format!("{} tracks: more than any recording the engine writes", boxes.len())));
+    }
+    let mut traks = Vec::with_capacity(boxes.len());
+    for (_, from, to) in boxes {
+        traks.push(trak(m, from, to, fragmented)?);
     }
     if fragmented {
         read_fragments(source, &tops, length, &mut traks)?;
@@ -1070,6 +1075,17 @@ pub(crate) mod tests {
         let (_, file) = mp4.finish().unwrap();
         let error = read(&file).unwrap_err();
         assert!(error.detail.contains("more than two disabled sound tracks"), "{}", error.detail);
+    }
+
+    #[test]
+    fn more_tracks_than_a_recording_has_are_refused_before_any_is_read() {
+        let mut moov = [&108u32.to_be_bytes()[..], b"mvhd", &[0; 100]].concat();
+        // Empty, so reading one would fail as malformed.
+        moov.extend([&8u32.to_be_bytes()[..], b"trak"].concat().repeat(MAX_TRACKS + 1));
+        let mut file = [&8u32.to_be_bytes()[..], b"ftyp"].concat();
+        file.extend([&(moov.len() as u32 + 8).to_be_bytes()[..], b"moov", &moov].concat());
+        let error = read(&file).unwrap_err();
+        assert_eq!((error.code, error.detail.as_str()), ("unsupported", "6 tracks: more than any recording the engine writes"));
     }
 
     #[test]

@@ -52,6 +52,17 @@ describe("what is kept for a recording (plan 100)", () => {
     expect(housekeeping.kept).toEqual([]);
   });
 
+  it("keeps the edit of a recording moved over another edited one, and gives it back once that one's is discarded", async () => {
+    const file = await edited(path.join(output, "Meeting.mp4"));
+    const replaced = await edited(path.join(output, "Weekly.mp4"), "another recording");
+    fs.renameSync(file, replaced);
+    const { housekeeping } = setup();
+    await housekeeping.run();
+    expect((await store.load(replaced, await sourceIdentity(replaced))).kind).toBe("stale");
+    await store.discard(replaced);
+    expect((await store.load(replaced, await sourceIdentity(replaced))).kind).toBe("ok");
+  });
+
   it("keeps and lists the edit of a recording outside the output folder, and removes it when asked", async () => {
     const file = await edited(path.join(dir, "Old folder", "Meeting.mp4"));
     const { housekeeping, changed } = setup();

@@ -318,25 +318,30 @@ export async function prepareDataCleanup(request: CleanupRequest, launch: Cleanu
   }
 }
 
-interface CleanupStatus { pid: number; status: "waiting" | "committed" | "failed"; error?: unknown }
+interface CleanupStatus { pid: number; status: "waiting" | "committed" | "failed"; error?: unknown; writtenAt: number }
 
 /** The marker's status, or undefined when there is none; a marker that cannot be read or validated throws. */
 async function readCleanupStatus(marker: string): Promise<CleanupStatus | undefined> {
   let value: { version?: unknown; pid?: unknown; status?: unknown; error?: unknown };
-  try { value = JSON.parse(await fs.readFile(marker, "utf8")); }
+  let writtenAt: number;
+  try { value = JSON.parse(await fs.readFile(marker, "utf8")); writtenAt = (await fs.stat(marker)).mtimeMs; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw new Error(`Could not read local data cleanup status: ${String(error)}`);
   }
   if (!value || value.version !== 1 || !["waiting", "committed", "failed"].includes(String(value.status)) || !Number.isSafeInteger(value.pid) || Number(value.pid) <= 0)
     throw new Error("Invalid local data cleanup status");
-  return { pid: Number(value.pid), status: value.status as CleanupStatus["status"], error: value.error };
+  return { pid: Number(value.pid), status: value.status as CleanupStatus["status"], error: value.error, writtenAt };
 }
 
-/** Whether `pid` still runs; a process this user may not signal counts as running. */
-function processAlive(pid: number): boolean {
+/**
+ * Whether the helper that wrote the marker may still run; a process this user may not signal counts as running. One from
+ * before this boot does not, whatever has its pid now.
+ */
+function helperAlive({ pid, writtenAt }: CleanupStatus): boolean {
+  if (writtenAt < Date.now() - os.uptime() * 1000) return false;
   try { process.kill(pid, 0); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
+  catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
 }
 
 /** A new instance must not create settings/cache while the previous one clears them. */
@@ -347,7 +352,7 @@ export async function waitForDataCleanup(userData: string): Promise<void> {
     const value = await readCleanupStatus(marker);
     if (!value) return;
     if (value.status === "failed") throw new Error(`Local data cleanup failed: ${String(value.error)}`);
-    if (!processAlive(value.pid)) throw new Error("Local data cleanup was interrupted; the data was kept where possible");
+    if (!helperAlive(value)) throw new Error("Local data cleanup was interrupted; the data was kept where possible");
     if (Date.now() >= deadline) throw new Error("Local data cleanup is still running");
     await new Promise<void>(resolve => setTimeout(resolve, 100));
   }
@@ -364,6 +369,6 @@ export async function releaseFailedCleanup(userData: string): Promise<void> {
     throw new Error(`${messageOf(cause)}; original marker retained`);
   });
   if (!value) return;
-  if (value.status !== "failed" && processAlive(value.pid)) throw new Error("Cleanup helper is still active");
+  if (value.status !== "failed" && helperAlive(value)) throw new Error("Cleanup helper is still active");
   await fs.unlink(marker).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
 }

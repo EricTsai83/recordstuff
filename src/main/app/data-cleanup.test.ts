@@ -197,6 +197,15 @@ it("startup releases only a marker whose helper has stopped, and keeps one it ca
   expect(await readSettings()).toBe("settings");
 });
 
+it("startup takes a helper from before this boot for stopped, though its pid now belongs to another process", async () => {
+  await fs.writeFile(marker(), JSON.stringify({ version: 1, pid: process.pid, status: "committed" }));
+  const beforeBoot = Date.now() / 1000 - os.uptime() - 60;
+  await fs.utimes(marker(), beforeBoot, beforeBoot);
+  await expect(waitForDataCleanup(plan.userData)).rejects.toThrow(/interrupted/);
+  await releaseFailedCleanup(plan.userData);
+  await expect(fs.access(marker())).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("clears the versions prepared for sharing whole, MP4s included, and never a cache that holds recordings (plan 100)", async () => {
   const owner = parent(); plan.parentPid = owner.pid!;
   const versions = path.join(directory, "Caches", "RecordStuff", "Versions");

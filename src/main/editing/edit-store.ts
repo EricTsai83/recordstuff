@@ -213,12 +213,17 @@ export class EditStore {
 
   /** The edit for the recording at `source`, judged against its `identity` now. */
   async load(source: string, identity: SourceIdentity): Promise<LoadedEdit> {
+    return await this.read(source, identity) ?? this.adoption.run(() => this.adopt(source, identity));
+  }
+
+  /** What the record at `source` itself says; undefined when there is none. */
+  private async read(source: string, identity: SourceIdentity): Promise<LoadedEdit | undefined> {
     const file = this.fileFor(source);
     let handle: fs.promises.FileHandle;
     try {
       handle = await fs.promises.open(file, "r");
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return this.adoption.run(() => this.adopt(source, identity));
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       return { kind: "unreadable", reason: `the edit could not be opened: ${(cause as Error).message}` };
     }
     let text: string;
@@ -260,18 +265,20 @@ export class EditStore {
   /**
    * No record at `source`: one made for the same bytes at a path where no file is any longer (a recording renamed or
    * moved in Finder, plan 100) is the recording's, and moves to `source`. Its bytes, modification time and ends must all
-   * match; a copy, whose original is still at its path, does not take its edit.
+   * match; a copy, whose original is still at its path, does not take its edit. Runs in `adoption`, so it never calls
+   * `load`, which would wait for this very run.
    */
   private async adopt(source: string, identity: SourceIdentity): Promise<LoadedEdit> {
     // Moved here by a reader just before this one: it is found at its own path now.
-    if (await fs.promises.access(this.fileFor(source)).then(() => true, () => false)) return this.load(source, identity);
+    const own = await this.read(source, identity);
+    if (own) return own;
     for (const [from, known] of this.identities) {
       if (from === path.resolve(source) || known.size !== identity.size || known.mtimeMs !== identity.mtimeMs || known.hash !== identity.hash) continue;
       // Only the system's own "nothing there" says the original is gone; a look that failed otherwise (no permission)
       // decides nothing, so a copy never takes an edit whose recording may still be there (Codex review).
       if (!(await confirmedAbsent(from))) continue;
-      const loaded = await this.load(from, { ...identity, path: from });
-      if (loaded.kind !== "ok") continue;
+      const loaded = await this.read(from, { ...identity, path: from });
+      if (loaded?.kind !== "ok") continue;
       const record: EditRecord = { ...loaded.record, source: identity };
       try {
         await this.save(record);
