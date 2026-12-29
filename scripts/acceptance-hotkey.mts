@@ -21,7 +21,7 @@
  * `record → started` and `started → first chunk` separately, and no latency
  * threshold absorbs the countdown. With a countdown it saves crops of the
  * digit region from the first 15 frames and, over the test material's dark
- * marker, compares each with the same picture four seconds later. A second
+ * marker, compares each with the same picture around four seconds later. A second
  * case then presses the shortcut twice: the countdown must cancel with no
  * file, failure or recording (`--skip-cancel` omits it).
  *
@@ -419,7 +419,7 @@ async function main(): Promise<void> {
       const region = digitRegion(timeline.overlay, video);
       try {
         crops = digitCrops(file, region, path.join(dir, "digit-crops"));
-        note(`digit region ${region.width}x${region.height}+${region.x}+${region.y}: first 15 frames saved; ${crops.judged} judged against the frames ${crops.laterSeconds} s later; worst mean difference ${crops.worst?.toFixed(2) ?? "n/a"} (threshold ${DIGIT_DIFF_THRESHOLD})`);
+        note(`digit region ${region.width}x${region.height}+${region.x}+${region.y}: first 15 frames saved; ${crops.judged} judged against the frames around ${crops.laterSeconds} s later; worst mean difference ${crops.worst?.toFixed(2) ?? "n/a"} (threshold ${DIGIT_DIFF_THRESHOLD})`);
         // Only the material's marker is known to be static there; elsewhere the crops are evidence, not a verdict.
         if (openMaterial && !crops.pass) guards.push(`the countdown digit may appear in the first frames: worst mean difference ${crops.worst?.toFixed(2) ?? "n/a"} over ${crops.judged} judged frame(s), threshold ${DIGIT_DIFF_THRESHOLD}`);
       } catch (error) { guards.push(`digit crops failed: ${String(error)}`); }
@@ -603,7 +603,7 @@ async function main(): Promise<void> {
         "## Countdown digit",
         "",
         crops
-          ? `Crops of the first 15 frames and of the 15 frames ${crops.laterSeconds} s later: [digit-crops/](digit-crops/). ${crops.judged} frame(s) judged; worst mean luma difference ${crops.worst?.toFixed(2) ?? "n/a"} (threshold ${DIGIT_DIFF_THRESHOLD}; skipped: ${skippedCrops(crops.comparisons, "flash")} flash, ${skippedCrops(crops.comparisons, "missing")} without a later frame)${openMaterial ? "" : "; material not opened, so not judged"}.`
+          ? `Crops of the first 15 frames and of those around ${crops.laterSeconds} s later: [digit-crops/](digit-crops/). ${crops.judged} frame(s) judged; worst mean luma difference ${crops.worst?.toFixed(2) ?? "n/a"} (threshold ${DIGIT_DIFF_THRESHOLD}; skipped: ${skippedCrops(crops.comparisons, "flash")} flash, ${skippedCrops(crops.comparisons, "missing")} without a later frame)${openMaterial ? "" : "; material not opened, so not judged"}.`
           : timeline.countdown ? "No crops (see guards)." : "Countdown Off: nothing to crop.",
         "",
         "## Countdown sound",

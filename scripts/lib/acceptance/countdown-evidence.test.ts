@@ -86,10 +86,31 @@ describe("crop comparison", () => {
     expect(result).toMatchObject({ judged: 2, pass: true, worst: 1 });
     expect(result.comparisons[1]).toEqual({ frame: 1, skipped: "flash" });
   });
-  it("tells a frame with no later counterpart from a flash", () => {
-    const result = compareCrops([flat(10), flat(10), flat(10)], [flat(10), flat(10, 32)]);
-    expect(result.comparisons.slice(1)).toEqual([{ frame: 1, skipped: "missing" }, { frame: 2, skipped: "missing" }]);
-    expect(result).toMatchObject({ judged: 1, pass: true });
+  it("tells a recording too short to have later frames from a flash", () => {
+    for (const later of [[], [flat(10, 32)]]) {
+      expect(compareCrops([flat(10)], later)).toEqual({ comparisons: [{ frame: 0, skipped: "missing" }], judged: 0, pass: false });
+    }
+  });
+  describe("with the material's marker in part of the region", () => {
+    /** 15% of the region is the marker: its flash leaves the region's mean under FLASH_MEAN, so the frame is judged. */
+    const picture = (flash: boolean, digit = false): Uint8Array => {
+      const crop = flat(30, 100).fill(flash ? 253 : 0, 0, 15);
+      return digit ? crop.fill(30 + 63, 40, 50) : crop;
+    };
+    const frames = (from: number, to: number, on: number, digit = false): Uint8Array[] =>
+      Array.from({ length: to - from }, (_, i) => picture(from + i >= on && from + i < on + 6, digit));
+
+    // The 2026-12-26 and 2026-12-29 rounds: the flash began or ended one frame away from where it had 4 s before.
+    it.each([-1, 0, 1])("passes a flash that comes %i frame(s) off, wherever its edges fall", (shift) => {
+      for (let on = -7; on <= 16; on += 1) {
+        expect(compareCrops(frames(0, 15, on), frames(-3, 18, on + shift)), `flash from frame ${on}`).toMatchObject({ judged: 15, worst: 0, pass: true });
+      }
+    });
+    it.each([-1, 0, 1])("still fails a faint digit when the flash comes %i frame(s) off", (shift) => {
+      for (let on = -7; on <= 16; on += 1) {
+        expect(compareCrops(frames(0, 15, on, true), frames(-3, 18, on + shift)).pass, `flash from frame ${on}`).toBe(false);
+      }
+    });
   });
   it("fails when an early frame still carries a faint digit", () => {
     const digit = flat(10);
@@ -101,7 +122,7 @@ describe("crop comparison", () => {
   it("is not a pass when nothing could be judged", () => {
     expect(compareCrops([flat(250)], [flat(250)])).toMatchObject({ judged: 0, pass: false });
   });
-  it("compares the crops one whole period of the test material apart", () => {
+  it("takes the later crops one whole period of the test material on", () => {
     // The flash repeats every second and the box sweeps every MATERIAL_REPEAT_SECONDS: a later crop at another offset can catch the box elsewhere.
     const material = readFileSync(new URL("../../test-material.html", import.meta.url), "utf8");
     const sweep = /const sweep = \(t % (\d+(?:\.\d+)?)\) \/ (\d+(?:\.\d+)?);/.exec(material);
