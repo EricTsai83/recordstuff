@@ -9,13 +9,13 @@
 ## 下載
 
 <!-- release-download:start -->
-下載 **[RecordStuff 3.5.1：macOS Apple silicon（arm64）](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.1/RecordStuff-3.5.1-arm64-selfsigned.dmg)**（134,108,586 bytes）。[英文發行說明](https://github.com/EricTsai83/recordstuff/releases/tag/v3.5.1) · [SHA256SUMS](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.1/SHA256SUMS) · [最新版本](https://github.com/EricTsai83/recordstuff/releases/latest)。
+下載 **[RecordStuff 3.5.2：macOS Apple silicon（arm64）](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.2/RecordStuff-3.5.2-arm64-selfsigned.dmg)**（134,097,345 bytes）。[英文發行說明](https://github.com/EricTsai83/recordstuff/releases/tag/v3.5.2) · [SHA256SUMS](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.2/SHA256SUMS) · [最新版本](https://github.com/EricTsai83/recordstuff/releases/latest)。
 
-SHA-256：`57d19ca38b3f6d7d902212efeef8e41347add63be2696a3e7766a5ae45ebf883`。
+SHA-256：`176561165f42b46f9d9d815f73d905d7d75b608f634e3d9d4c97afe84a1078dd`。
 
-Windows：**[RecordStuff 3.5.1：Windows x64](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.1/RecordStuff-3.5.1-x64-unsigned-setup.exe)**（103,467,736 bytes），未簽章、由 CI 建置；錄影尚未在 Windows 實機上驗證。
+Windows：**[RecordStuff 3.5.2：Windows x64](https://github.com/EricTsai83/recordstuff/releases/download/v3.5.2/RecordStuff-3.5.2-x64-unsigned-setup.exe)**（103,464,322 bytes），未簽章、由 CI 建置；錄影尚未在 Windows 實機上驗證。
 
-SHA-256：`abc0b8cc0002b881ed881086c46938e43c12d7d7f6159500bb342e06d8b28540`。
+SHA-256：`278c500a3f22b498d89bb0bfdda08804452909a8f3faffd237178b47a2d3947d`。
 <!-- release-download:end -->
 
 - **macOS**：把 RecordStuff 拖到 Applications。若被阻擋，開啟「系統設定 → 隱私權與安全性」並點「強制打開」（[Apple 說明](https://support.apple.com/102445)）。
