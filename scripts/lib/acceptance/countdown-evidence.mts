@@ -117,6 +117,16 @@ export const DIGIT_DIFF_THRESHOLD = 3;
  * failed rounds with no digit in them (worst 3.04 on 2026-12-11, at 1920×1050).
  */
 export const MATERIAL_REPEAT_SECONDS = 4;
+/**
+ * How far either side of that repeat the later crops reach. A frame drawn or
+ * captured a moment early or late moves the flash's edge to the next frame,
+ * so the same picture is near the repeat, not always exactly on it: comparing
+ * index with index failed rounds with no digit in them (3.3.0, 3.5.1 and
+ * 3.5.2's release rounds).
+ */
+export const REPEAT_MARGIN_SECONDS = 0.05;
+/** The recorder's highest frame rate, which sets how many frames the margins can hold. */
+const MAX_FPS = 60;
 /** Crops brighter than this on average are the material's flash; a white digit cannot show on it. */
 export const FLASH_MEAN = 96;
 
@@ -133,18 +143,25 @@ function mean(bytes: Uint8Array): number {
   return bytes.length ? sum / bytes.length : 0;
 }
 
+function meanDifference(a: Uint8Array, b: Uint8Array): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 1) sum += Math.abs(a[i]! - b[i]!);
+  return sum / a.length;
+}
+
 /**
- * Compares each early crop with the crop of the same flash phase later. Only
- * frames dark in both are judged: that is where a 28%-white digit would show.
+ * Compares each early crop with the later crop most like it. A digit shows in
+ * no later crop, so it adds its difference whichever one that is. Only frames
+ * dark in both are judged: that is where a 28%-white digit would show.
  */
 export function compareCrops(early: readonly Uint8Array[], later: readonly Uint8Array[]): { comparisons: CropComparison[]; judged: number; worst?: number; pass: boolean } {
+  const dark = later.filter((crop) => mean(crop) <= FLASH_MEAN);
   const comparisons = early.map((crop, frame): CropComparison => {
-    const other = later[frame];
-    if (!other || other.length !== crop.length) return { frame, skipped: "missing" };
-    if (mean(crop) > FLASH_MEAN || mean(other) > FLASH_MEAN) return { frame, skipped: "flash" };
-    let sum = 0;
-    for (let i = 0; i < crop.length; i += 1) sum += Math.abs(crop[i]! - other[i]!);
-    return { frame, meanDiff: sum / crop.length };
+    const sameSize = (other: Uint8Array): boolean => other.length === crop.length;
+    if (!later.some(sameSize)) return { frame, skipped: "missing" };
+    const others = dark.filter(sameSize);
+    if (mean(crop) > FLASH_MEAN || !others.length) return { frame, skipped: "flash" };
+    return { frame, meanDiff: Math.min(...others.map((other) => meanDifference(crop, other))) };
   });
   const judged = comparisons.filter((c) => c.meanDiff !== undefined);
   const worst = judged.length ? Math.max(...judged.map((c) => c.meanDiff!)) : undefined;
@@ -186,16 +203,21 @@ function grayFrames(file: string, region: Rect, fromSeconds: number, count: numb
 
 /**
  * Saves PNG crops of the digit region from the first `count` frames and from
- * the frames `laterSeconds` after the first one, and compares them pairwise.
+ * the frames around `laterSeconds` after the first one, and compares them.
  * The default offset is one period of the material's whole picture, so the
  * flash and the moving box stand where they stood in the first frames.
  */
 export function digitCrops(file: string, region: Rect, dir: string, count = 15, laterSeconds = MATERIAL_REPEAT_SECONDS): ReturnType<typeof compareCrops> & { files: string[]; laterSeconds: number } {
   fs.mkdirSync(dir, { recursive: true });
   const crop = `crop=${region.width}:${region.height}:${region.x}:${region.y}`;
-  ffmpeg(["-i", file, "-vf", `${selectFrom(0)},${crop}`, "-fps_mode", "passthrough", "-frames:v", String(count), path.join(dir, "frame-%02d.png")]);
-  ffmpeg(["-i", file, "-vf", `${selectFrom(laterSeconds)},${crop}`, "-fps_mode", "passthrough", "-frames:v", String(count), path.join(dir, `later-${laterSeconds}s-%02d.png`)]);
-  const result = compareCrops(grayFrames(file, region, 0, count), grayFrames(file, region, laterSeconds, count));
+  const laterFrom = laterSeconds - REPEAT_MARGIN_SECONDS;
+  const laterCount = count + Math.ceil(2 * REPEAT_MARGIN_SECONDS * MAX_FPS);
+  const save = (from: number, frames: number, name: string): void => {
+    ffmpeg(["-i", file, "-vf", `${selectFrom(from)},${crop}`, "-fps_mode", "passthrough", "-frames:v", String(frames), path.join(dir, `${name}-%02d.png`)]);
+  };
+  save(0, count, "frame");
+  save(laterFrom, laterCount, `later-${laterSeconds}s`);
+  const result = compareCrops(grayFrames(file, region, 0, count), grayFrames(file, region, laterFrom, laterCount));
   return { ...result, laterSeconds, files: fs.readdirSync(dir).filter((name) => name.endsWith(".png")).sort() };
 }
 
