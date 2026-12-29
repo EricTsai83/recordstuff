@@ -134,7 +134,9 @@ export class Housekeeping {
       const { found, complete } = await this.findByBytes(identity, search.files);
       if (found) {
         const loaded = await this.deps.store.load(found, await sourceIdentity(found));
-        if (loaded.kind === "ok") { this.deps.log(`housekeeping: the edit of ${source} followed it to ${found}`); continue; }
+        if (loaded.kind === "ok") this.deps.log(`housekeeping: the edit of ${source} followed it to ${found}`);
+        // Else that path holds another recording's edit (this one was moved over it): kept until that one is discarded.
+        continue;
       }
       // A folder or a file that could not be read may be it: only a search that saw everything says it was deleted.
       if (!search.complete || !complete) continue;

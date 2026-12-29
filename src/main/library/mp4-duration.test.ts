@@ -85,6 +85,11 @@ describe("an editable recording's mark (plan 087)", () => {
     expect(await mp4Facts(write("zero-size.mp4", swallowed))).toMatchObject({ editable: false, unread: true });
   });
 
+  it("gives up on a movie box too large to read whole that is cut into countless small ones", async () => {
+    const countless = box("moov", Buffer.alloc(17 << 20, box("free")));
+    expect(await mp4Facts(write("countless.mp4", box("ftyp", zeros(8)), countless))).toEqual({ editable: false, unread: true });
+  });
+
   it("says it could not read a movie box whose read came back short", async () => {
     const file = write("short-read.mp4", moov(90000, 0, box("udta", box("rsed", Buffer.from("{}")))));
     const open = fsp.open.bind(fsp);

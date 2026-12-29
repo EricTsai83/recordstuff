@@ -138,8 +138,13 @@ function fragmentEnd(data: Buffer, tracks: Map<number, Track>): number | undefin
   return end;
 }
 
-/** A `moov` up to this size is read whole; a larger one holds a long plain recording's sample tables. */
+/**
+ * A `moov` up to this size is read whole; a larger one holds a long plain recording's sample tables, and no more than
+ * this is read of it either.
+ */
 const MOOV_LIMIT = 16 << 20;
+/** What a read counts for at least, so a `moov` of countless tiny boxes reaches the limit too. */
+const READ_COST = 4096;
 /** A box this module reads whole inside a large `moov`: a movie header, a description, the fragment defaults. */
 const SMALL_BOX = 1 << 20;
 
@@ -179,9 +184,17 @@ const wrap = (type: string, ...parts: Buffer[]): Buffer => {
  * A `moov` too large to read whole, rebuilt from what this module reads of it, by offset and never its sample tables:
  * the movie header, `udta`'s small children, `mvex`, and each track's `tkhd` and `mdhd`. Without it a long editable
  * recording read as plain, and its Video was handed out as the original with the camera and every sound (council
- * review, 2026-12-03). `complete` is false when the boxes that could hold the mark could not all be read.
+ * review, 2026-12-03). `complete` is false when the boxes that could hold the mark could not all be read. Throws past
+ * `MOOV_LIMIT`: a real one takes some dozens of small reads.
  */
-async function summary(read: Read, exact: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
+async function summary(readAny: Read, readExact: Read, from: number, to: number): Promise<{ data: Buffer; complete: boolean }> {
+  let left = MOOV_LIMIT;
+  const limited = (inner: Read): Read => async (at, length) => {
+    left -= Math.max(length, READ_COST);
+    if (left < 0) throw new Error("more than a recording's movie box holds");
+    return inner(at, length);
+  };
+  const read = limited(readAny), exact = limited(readExact);
   const parts: Buffer[] = [];
   // Only what can hide the mark counts: the movie box's and `udta`'s own boxes, and the mark itself. A large or broken
   // box elsewhere costs the length or the provenance, never whether the recording is editable.
