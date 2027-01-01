@@ -176,15 +176,15 @@ export interface Layers { setup: Layer; lifecycle: Layer; delivery: Layer; banne
 
 /**
  * The round's exit in the order the desktop runners share (round-exit.mts): a cleanup layer that failed fails it;
- * an interrupt that left nothing exits 130/143 and a lock seen during the round blocks it, even when a layer also
+ * an interrupt that left nothing exits 130/143 and a lock or a display turned off during the round blocks it, even when a layer also
  * failed, since either may be why; then a failed layer fails it and one that could not run blocks it. Exit 0 is
  * automated evidence only: the visual layer stays pending for an observer.
  */
-export function combineVerdict(layers: Layers, lockedAt: string | undefined, interrupted?: keyof typeof INTERRUPT_EXIT): { automated: RoundOutcome; exitCode: number } {
+export function combineVerdict(layers: Layers, lostAt: string | undefined, interrupted?: keyof typeof INTERRUPT_EXIT): { automated: RoundOutcome; exitCode: number } {
   const { cleanup, ...rest } = layers;
   const statuses = Object.values(rest).map(layer => layer.status);
   const { outcome, code } = roundExit({
-    cleanupIncomplete: cleanup.status === "fail", interrupted, locked: lockedAt !== undefined,
+    cleanupIncomplete: cleanup.status === "fail", interrupted, desktopLost: lostAt !== undefined,
     failed: statuses.includes("fail"), blocked: cleanup.status !== "pass" || statuses.some(status => status !== "pass"),
   });
   return { automated: outcome, exitCode: code };

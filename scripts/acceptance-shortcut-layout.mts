@@ -190,7 +190,7 @@ process.removeListener("SIGINT", interrupt);
 process.removeListener("SIGTERM", interrupt);
 
 const verdict = classify({
-  drill, blocked, sourceChanged, locked: desktop?.lockedAt !== undefined, interrupted: interruptedBy, error,
+  drill, blocked, sourceChanged, desktopLost: desktop?.lostAt !== undefined, interrupted: interruptedBy, error,
   keys: fixture?.keys ?? [], restore, processesGone, executions, fixtureCleanup: fixture?.cleanup,
 });
 const describeState = (state?: LayoutState) => state ? `${state.source} (layout ${state.layout})` : "not read";

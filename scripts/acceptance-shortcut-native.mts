@@ -93,9 +93,9 @@ const clean = groupsGone && !fs.existsSync(temporary);
 const passed = !error && !drill && phases.length === 2 && clean && phases.every(phase =>
   !phase.execution.error && phase.execution.code === 0 && !phase.execution.stopped
   && phase.execution.groupGone && resultPassed(phase.result));
-const end = roundExit({ cleanupIncomplete: !clean, interrupted: interruptedBy, locked: desktop.lockedAt !== undefined, failed: !passed });
+const end = roundExit({ cleanupIncomplete: !clean, interrupted: interruptedBy, desktopLost: desktop.lostAt !== undefined, failed: !passed });
 const result = { pass: "PASS", fail: "FAIL", blocked: "BLOCKED", interrupted: `INTERRUPTED (${interruptedBy})` }[end.outcome];
-const summary = { passed, outcome: end.outcome, blocked: desktop.lockedAt !== undefined, desktop: desktop.summary, phases, error, temporary, temporaryRemoved: !fs.existsSync(temporary) };
+const summary = { passed, outcome: end.outcome, blocked: desktop.lostAt !== undefined, desktop: desktop.summary, phases, error, temporary, temporaryRemoved: !fs.existsSync(temporary) };
 fs.writeFileSync(path.join(reportDir, "summary.json"), JSON.stringify(summary, null, 2));
 fs.writeFileSync(path.join(reportDir, "report.md"), [
   "# Shortcut native acceptance", "", `Result: ${result}`, "", desktop.summary, "",

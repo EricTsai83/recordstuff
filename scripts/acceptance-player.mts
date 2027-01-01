@@ -107,7 +107,7 @@ const resultsPath = path.join(dir, "results.json");
 const cases = fs.existsSync(resultsPath) ? JSON.parse(fs.readFileSync(resultsPath, "utf8")) as Array<{ name: string; ok: boolean; detail: string }> : [];
 const stoppedEarly = fs.existsSync(path.join(dir, "error.txt")) ? fs.readFileSync(path.join(dir, "error.txt"), "utf8") : "";
 const failed = cases.filter(result => !result.ok);
-const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked: Boolean(desktop.lockedAt),
+const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost: Boolean(desktop.lostAt),
   failed: !cases.length || failed.length > 0 || Boolean(stoppedEarly) || !processClean || execution.code !== 0 });
 for (const result of cases) console.log(`${result.ok ? "PASS" : "FAIL"}: ${result.name} — ${result.detail}`);
 if (stoppedEarly) console.error(`The fixture stopped: ${stoppedEarly.split("\n")[0]}`);

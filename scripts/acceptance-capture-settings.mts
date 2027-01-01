@@ -253,7 +253,7 @@ async function main(): Promise<number> {
   const cleanupIncomplete = cleanup.length > 0;
   const prerequisite = runError instanceof Blocked;
   const errored = Boolean(runError) && !prerequisite;
-  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked: desktop.lockedAt !== undefined, failed: failed || errored, blocked: prerequisite });
+  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost: desktop.lostAt !== undefined, failed: failed || errored, blocked: prerequisite });
   const result = cleanupIncomplete ? "INCOMPLETE CLEANUP" : outcome.toUpperCase();
   const table = (group: Check["group"]): string[] => checks.filter((check) => check.group === group)
     .map((check) => `| ${check.check} | ${check.expected} | ${check.actual} | ${check.pass ? "pass" : "fail"} |`);

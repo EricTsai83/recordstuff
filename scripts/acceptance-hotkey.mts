@@ -304,7 +304,7 @@ async function main(): Promise<void> {
     }
     // The same order as the recording's end (round-exit.mts): an unrestored setting fails the round, an interrupt
     // exits 130 or 143 and a lock is blocked, before the setup failure itself.
-    const end = roundExit({ cleanupIncomplete: unrestored, interrupted: interruptedBy, locked: Boolean(desktop.lockedAt), failed: true });
+    const end = roundExit({ cleanupIncomplete: unrestored, interrupted: interruptedBy, desktopLost: Boolean(desktop.lostAt), failed: true });
     if (end.outcome === "blocked") {
       console.error(`✗ ${desktop.summary} (setup also failed: ${String(error)})`);
       process.exit(end.code);
@@ -681,7 +681,7 @@ async function main(): Promise<void> {
     fs.writeFileSync(path.join(dir, "events.log"), events.join("\n"));
     const report = path.join(dir, "report.md");
     // Incomplete cleanup outranks a lock and an interrupt: the next round must not start over it (round-exit.mts).
-    const end = roundExit({ cleanupIncomplete: cleanupErrors.length > 0, interrupted: interruptedBy, locked: Boolean(desktop.lockedAt), failed: Boolean(runError) });
+    const end = roundExit({ cleanupIncomplete: cleanupErrors.length > 0, interrupted: interruptedBy, desktopLost: Boolean(desktop.lostAt), failed: Boolean(runError) });
     const label = { pass: "PASS", fail: "FAIL", blocked: "BLOCKED", interrupted: `INTERRUPTED (${interruptedBy})` }[end.outcome];
     if (!fs.existsSync(report)) fs.writeFileSync(report, "# Global shortcut acceptance\n");
     fs.appendFileSync(report, `\n\n## Final result (including cleanup)\n\nInput context: [input-diagnostics.json](input-diagnostics.json). Run events: [events.log](events.log). App callbacks: [app-session.log](app-session.log).\n\n${label}\n\n${desktop.summary}\n\n${runError ? `Run: ${String(runError)}\n` : ""}Cleanup: ${cleanupErrors.length ? cleanupErrors.join("; ") : "complete; RecordStuff exited"}\n`);

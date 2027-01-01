@@ -346,8 +346,8 @@ async function main(): Promise<void> {
   fs.writeFileSync(path.join(report, "summary.md"), text);
   fs.writeFileSync(path.join(report, "summary.json"), JSON.stringify({ options, volume, desktop: desktop.summary, takes }, null, 2));
   console.log(`\n${text}\nSummary: ${path.join(report, "summary.md")}`);
-  // Leftovers fail the round even when the screen locked, so the next round never starts over them (round-exit.mts).
-  if (desktop.lockedAt && left.length === 0) process.exit(DESKTOP_BLOCKED_EXIT);
+  // Leftovers fail the round even when the screen locked or turned off, so the next round never starts over them (round-exit.mts).
+  if (desktop.lostAt && left.length === 0) process.exit(DESKTOP_BLOCKED_EXIT);
   process.exit(takes.every((take) => take.outcome === "saved" && take.verified && !take.timedOut) && left.length === 0 ? 0 : 1);
 }
 

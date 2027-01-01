@@ -200,14 +200,14 @@ async function closeMaterial(): Promise<void> {
   materialProfile = undefined;
 }
 function report(): void {
-  // A lock during capture makes the round blocked even when a case also failed, but never hides a fixture left running,
+  // A lock or a display turned off during capture makes the round blocked even when a case also failed, but never hides a fixture left running,
   // material left open or a changed user setting; an interrupt with none of those exits 130/143; a required case that
   // could not run is blocked only when nothing failed (round-exit.mts).
   // The report says what the exit code says.
   const verdict = acceptanceExitCode(cases);
   const cleanupCases = new Set(['fixture shutdown', 'material cleanup', 'source and user settings unchanged']);
   const exit = roundExit({ cleanupIncomplete: cases.some(c => cleanupCases.has(c.name) && c.status === 'fail'), interrupted: cancelledBy,
-    locked: Boolean(desktop?.lockedAt), blocked: verdict === DESKTOP_BLOCKED_EXIT, failed: verdict === 1 }).code;
+    desktopLost: Boolean(desktop?.lostAt), blocked: verdict === DESKTOP_BLOCKED_EXIT, failed: verdict === 1 }).code;
   // Said from the case that compared them, never assumed: a changed hash must not read as "unchanged" here.
   const unchanged = cases.find(c => c.name === 'source and user settings unchanged')?.status;
   const settingsLine = unchanged === 'pass' ? 'No user settings were changed'
@@ -383,7 +383,7 @@ try {
   try { await stop(true); record('fixture shutdown', 'pass', 'Owned app exited; no running recording or user app was killed.'); }
   catch (error) { record('fixture shutdown', 'fail', `Left fixture intact: ${String(error)}`); }
   try { await closeMaterial(); } catch (error) { record('material cleanup', 'fail', String(error)); }
-  if (desktop) { desktop.end(); record('desktop stayed awake and unlocked', desktop.lockedAt ? 'blocked' : 'pass', desktop.summary); }
+  if (desktop) { desktop.end(); record('desktop stayed awake and unlocked', desktop.lostAt ? 'blocked' : 'pass', desktop.summary); }
   if (!appMayBeRunning) fs.rmSync(workspace, { recursive: true, force: true });
   for (const name of requiredCases) if (!cases.some(c => c.name === name)) record(name, 'not-run', 'An earlier failure/blocked prerequisite prevented execution.');
   const afterHashes = protectedFiles.map(file => fs.existsSync(file) ? hash(file) : null);

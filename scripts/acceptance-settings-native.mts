@@ -91,8 +91,8 @@ const cleanupIncomplete = Boolean(execution.error) || !execution.groupGone;
 const resultsPath = path.join(dir, "results.json");
 if (!fs.existsSync(resultsPath)) {
   const detail = fs.existsSync(path.join(dir, "error.txt")) ? fs.readFileSync(path.join(dir, "error.txt"), "utf8") : "";
-  const early = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked: Boolean(desktop.lockedAt), failed: true });
-  fail(`${early.outcome === "interrupted" ? `INTERRUPTED (${interruptedBy}) before any case was recorded; the fixture exited.\n` : desktop.lockedAt ? `${desktop.summary}\n` : ""}`
+  const early = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost: Boolean(desktop.lostAt), failed: true });
+  fail(`${early.outcome === "interrupted" ? `INTERRUPTED (${interruptedBy}) before any case was recorded; the fixture exited.\n` : desktop.lostAt ? `${desktop.summary}\n` : ""}`
     + `The fixture produced no results (exit ${execution.code ?? "by signal"}). ${detail}\nEvidence: ${dir}`, early.code);
 }
 const cases = JSON.parse(fs.readFileSync(resultsPath, "utf8")) as SettingsCase[];
@@ -105,8 +105,8 @@ const stopped = failure && `The fixture stopped after ${cases.length} cases${fai
     + `${failureBlocked(failure) ? "blocked" : "failed"}).` : ".");
 if (stopped) console.error(stopped);
 
-const verdict = settingsOutcome({ cases, failure, exit: execution.code, processClean, locked: Boolean(desktop.lockedAt) });
-const end = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked: Boolean(desktop.lockedAt),
+const verdict = settingsOutcome({ cases, failure, exit: execution.code, processClean, desktopLost: Boolean(desktop.lostAt) });
+const end = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost: Boolean(desktop.lostAt),
   blocked: verdict.outcome === "blocked", failed: verdict.outcome === "fail" });
 const passed = cases.filter((result) => result.ok).length;
 const notRun = cases.filter((result) => result.notRun).length;
@@ -137,6 +137,6 @@ fs.writeFileSync(path.join(dir, "report.md"), report);
 
 console.log(`\n${passed}/${cases.length} cases passed, ${notRun} not run. Evidence: ${dir}`);
 if (end.outcome === "interrupted") console.error(`INTERRUPTED (${interruptedBy}); the fixture exited and nothing was left running.`);
-else if (end.outcome === "blocked" && desktop.lockedAt) console.error(`${desktop.summary}${verdict.reasons.length > 1 ? ` Also: ${verdict.reasons.slice(1).join("; ")}.` : ""}`);
+else if (end.outcome === "blocked" && desktop.lostAt) console.error(`${desktop.summary}${verdict.reasons.length > 1 ? ` Also: ${verdict.reasons.slice(1).join("; ")}.` : ""}`);
 else if (end.outcome !== "pass") console.error(`${end.outcome === "blocked" ? "BLOCKED" : "FAILED"}: ${cleanupIncomplete ? "cleanup incomplete; " : ""}${verdict.reasons.join("; ")}.`);
 process.exit(end.code);

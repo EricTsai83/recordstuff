@@ -91,7 +91,7 @@ catch (cause) { if (execution) error ??= `Missing/unreadable fixture results: ${
 const cleanupIncomplete = Boolean(launchAttempted && (!execution || !execution.groupGone || execution.error)) || Boolean(results?.cleanupError || inputCleanupError);
 const inputsChanged = inputs !== runtimeInputDigest(runtimeInputFiles(root)) || artifact !== treeDigest(path.join(root, "out"));
 const failed = inputsChanged || Boolean(error && !blocked) || Boolean(execution && windowDragFailed(results, execution.code, execution.stopped));
-const verdict = roundExit({ cleanupIncomplete, interrupted, locked: Boolean(desktop?.lockedAt), failed, blocked: blocked || Boolean(results?.blocked) });
+const verdict = roundExit({ cleanupIncomplete, interrupted, desktopLost: Boolean(desktop?.lostAt), failed, blocked: blocked || Boolean(results?.blocked) });
 const provenanceSignal = new AbortController().signal;
 const provenance = await command("git", ["-C", root, "rev-parse", "HEAD"], provenanceSignal, 3000).catch(() => "unknown");
 const dirty = await command("git", ["-C", root, "status", "--short"], provenanceSignal, 3000).catch(() => "unknown");

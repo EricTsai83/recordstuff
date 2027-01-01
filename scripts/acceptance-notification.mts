@@ -560,7 +560,7 @@ end tell`, "quit empty TextEdit");
       results.length < planned ? `${results.length} of ${planned} planned clicks completed` : undefined;
     const ok = summary.ok && !incomplete && !runError && !cleanupFailed && !abortedBy;
     // Anything left unrestored outranks a lock and an interrupt: the next round must not start over it (round-exit.mts).
-    const end = roundExit({ cleanupIncomplete: cleanupFailed, interrupted: abortedBy, locked: Boolean(desktop.lockedAt), failed: !ok });
+    const end = roundExit({ cleanupIncomplete: cleanupFailed, interrupted: abortedBy, desktopLost: Boolean(desktop.lostAt), failed: !ok });
     const problems = [
       incomplete,
       runError && `run stopped: ${runError}`,

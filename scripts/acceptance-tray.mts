@@ -869,7 +869,7 @@ try {
   }
   desktop?.end();
   if (fs.existsSync(logPath)) fs.writeFileSync(path.join(out, "app.log"), `${evidenceSince(appLog, roundFrom).join("\n")}\n`);
-  const verdict = classifyTrayRound({ cases, cleanup, roundError, blocked, lockedAt: desktop?.lockedAt, interrupted });
+  const verdict = classifyTrayRound({ cases, cleanup, roundError, blocked, lostAt: desktop?.lostAt, interrupted });
   const report = renderTrayReport({ verdict, cases, cleanup, notes, recordings, roundError, blocked, desktop: desktop?.summary, bundle, interrupted });
   fs.writeFileSync(path.join(out, "report.md"), report);
   fs.writeFileSync(path.join(out, "result.json"), `${JSON.stringify({ verdict, cases, cleanup, notes, recordings, roundError, blocked, desktop: desktop?.summary, bundle }, null, 2)}\n`);

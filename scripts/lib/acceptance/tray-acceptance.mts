@@ -51,7 +51,7 @@ export function classifyTrayRound(input: {
   cleanup: readonly string[];
   roundError: string | undefined;
   blocked: string | undefined;
-  lockedAt: string | undefined;
+  lostAt: string | undefined;
   interrupted: keyof typeof INTERRUPT_EXIT | undefined;
 }): TrayVerdict {
   const counts: Record<CaseStatus, number> = { pass: 0, fail: 0, blocked: 0, "not run": 0 };
@@ -60,12 +60,12 @@ export function classifyTrayRound(input: {
   const failures = [...failed, ...(input.roundError ? [input.roundError.split("\n")[0]!] : [])];
   const noCase = !input.cases.length && !input.blocked;
   const { outcome, code } = roundExit({
-    cleanupIncomplete: input.cleanup.length > 0, interrupted: input.interrupted, locked: input.lockedAt !== undefined,
+    cleanupIncomplete: input.cleanup.length > 0, interrupted: input.interrupted, desktopLost: input.lostAt !== undefined,
     failed: failures.length > 0 || noCase, blocked: input.blocked !== undefined,
   });
   const reasons = outcome === "fail" ? [...input.cleanup.map(problem => `cleanup: ${problem}`), ...failures, ...(noCase && !failures.length && !input.cleanup.length ? ["no case ran"] : [])]
     : outcome === "interrupted" ? [`interrupted by ${input.interrupted} before every case ran`, ...failures]
-    : outcome === "blocked" ? [input.lockedAt ? `the screen locked at ${input.lockedAt}` : input.blocked!, ...failures]
+    : outcome === "blocked" ? [input.lostAt ? `the screen locked or turned off at ${input.lostAt}` : input.blocked!, ...failures]
     : [];
   return { status: STATUS[outcome], exitCode: code, reasons, counts };
 }
