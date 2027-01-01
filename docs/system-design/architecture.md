@@ -6,7 +6,7 @@ For why recording no longer uses Chromium's capture, see [Why recording left Chr
 
 ## Processes and responsibilities
 
-The application has a main process; a capture `utilityProcess` that exists only during a recording attempt and loads the native engine; a settings renderer that exists only while the settings window is open; a countdown overlay renderer that exists only while a countdown runs; a fullscreen video renderer that exists only while a recording plays over the screen; and an export `utilityProcess` that exists only while a recording's edit view is open or its export runs and loads the same engine ([cutting a recording](editing.md)). Electron also creates GPU/helper processes; this is not a claim about the number of operating-system processes.
+The application has a main process; a capture `utilityProcess` that exists only during a recording attempt and loads the native engine; a settings renderer that exists only while the settings window is open; a countdown overlay renderer that exists only while a countdown runs; and an export `utilityProcess` that exists only while a recording's edit view is open or its export runs and loads the same engine ([cutting a recording](editing.md)). Electron also creates GPU/helper processes; this is not a claim about the number of operating-system processes.
 
 ```mermaid
 flowchart LR
@@ -39,14 +39,9 @@ flowchart LR
       Digit[countdown digit]
     end
     Overlay -->|countdown:value| Digit
-    Page --> Video[VideoFullscreen]
-    subgraph VideoRenderer[Video sandbox renderer, only while playing fullscreen]
-      Player[video page]
-    end
-    Video <-->|ready / exit| Player
 ```
 
-The tray, menu and notifications are native Electron APIs in main. The settings panel is the one HTML page a user interacts with; it renders a view main sends and returns the id of the option the user picked. The countdown overlay is a click-through page that only draws the digit main sends and cannot reply. The fullscreen video page plays one recording over the screen and hands its playback state back when the viewer leaves. Main chooses the display, owns recording state, decides every action, and owns the file's lifecycle: its folder, name, sentinel, publication and history. The capture process captures, encodes, muxes and writes the file main created, and reports through the parent port.
+The tray, menu and notifications are native Electron APIs in main. The settings panel is the one HTML page a user interacts with; it renders a view main sends and returns the id of the option the user picked. The countdown overlay is a click-through page that only draws the digit main sends and cannot reply. Main chooses the display, owns recording state, decides every action, and owns the file's lifecycle: its folder, name, sentinel, publication and history. The capture process captures, encodes, muxes and writes the file main created, and reports through the parent port.
 
 Inside the capture process, the Rust module (`native/capture`, built into `recordstuff-capture.node`) runs one session at a time. Its JavaScript calls (`probe`, `prepare`, `stop`, `finish`, `cancel`, `microphones`) run on Node's worker pool, `record` returns at once, and events reach JavaScript through a thread-safe function. Below that, at a high level: the platform's capture callbacks (ScreenCaptureKit's screen and audio dispatch queues and the microphone's on macOS; Windows.Graphics.Capture's frame callback and one `recordstuff-sound` thread per WASAPI stream on Windows) hand frames and sound to the shared core; a `recordstuff-encoders` thread makes the encoders while capture starts; from `record` a `recordstuff-refresh` thread encodes the first frame, frames the pacer held back and the repeat of a still screen; the encoders run on their own threads (VideoToolbox's callbacks, the `recordstuff-h264` transform thread), audio is mixed and encoded under the core's audio lock on whichever thread delivers it; and one `recordstuff-writer` thread owns the file and the muxer.
 
@@ -57,8 +52,8 @@ Inside the capture process, the Rust module (`native/capture`, built into `recor
 | `main/recording/recorder.ts` | Authoritative RecordingState, session IDs, ordering, deadlines, health guards, the countdown's timing and cancel, background saves | Electron or DOM APIs |
 | `main/recording/countdown-overlay.ts` | The countdown window's lifetime, placement on the recorded display and the values it is sent | When to count, record or cancel |
 | `renderer/countdown/countdown.ts` / `preload/countdown.ts` | Drawing the digit and its fades / the one value subscription | Timing, state or any reply to main |
-| `main/library/video-fullscreen.ts` | The fullscreen video window's lifetime, its screen, its fades and the playback state it hands back | Which recording plays or its source URL (the settings window resolves it from the listing) |
-| `renderer/video/video.ts` / `preload/video.ts` | Playing from the given time, its exit control / saying ready and leaving with the playback state | The window, its fades or closing it |
+| `main/settings/window-full-screen.ts` | The Settings window's full screen while a recording plays in it: its size, place, level and controls, put back after | What plays, and how the page lays it out |
+| `renderer/settings/controller/full-screen.ts` | The steps in and out, for the player and the edit view alike, and laying the page out for each | The window |
 | `main/display/display-media.ts` | Which display an attempt records, main's refusal reason and the display diagnostic | Capturing it |
 | `main/recording/native-capture-host.ts` | The per-attempt `utilityProcess`, readiness and heartbeat, message validation, crash and hang detection, each file's outcome, the finishing process | File-success decisions or recording state |
 | `main/recording/native-host-process.ts` | Loading the engine, the host side of the protocol, output size and bit rate from the quality snapshot, mapping engine failures to protocol codes | Folder, name, deadlines or publication |

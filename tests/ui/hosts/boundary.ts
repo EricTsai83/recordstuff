@@ -278,7 +278,7 @@ export function createBoundary(electron: Electron, options: { trashDir: string; 
     override maximize(): void { record("window:maximize", label(this)); }
     override moveTop(): void { record("window:moveTop", label(this)); }
     override setFullScreen(flag: boolean): void { record("window:setFullScreen", { window: label(this), flag }); states.get(this)!.fullScreen = flag; }
-    // Recorded, then applied: a window made earlier (the full-screen page waiting on macOS) is placed by this, not by its creation.
+    // Recorded, then applied: a window made earlier (the one a recording plays full screen in on macOS) is placed by this, not by its creation.
     override setBounds(bounds: Partial<ElectronModule.Rectangle>, animate?: boolean): void { record("window:setBounds", { id: this.id, bounds }); super.setBounds(bounds, animate); }
     override setSimpleFullScreen(flag: boolean): void { record("window:setSimpleFullScreen", { window: label(this), flag }); states.get(this)!.simpleFullScreen = flag; }
     override setKiosk(flag: boolean): void { record("window:setKiosk", { window: label(this), flag }); }
@@ -295,7 +295,7 @@ export function createBoundary(electron: Electron, options: { trashDir: string; 
 
   /** The pages that committed a document: one that never did (its load aborted at quit) has nothing to play a sound. */
   const documented = new WeakSet<Electron.WebContents>();
-  // Every page this process makes is muted, the full-screen video's and the countdown's too.
+  // Every page this process makes is muted, the countdown's too.
   // A request to unmute is a violation at once, and the page stays muted: sound must never reach the desk.
   electron.app.on("web-contents-created", (_event, contents) => {
     const setAudioMuted = contents.setAudioMuted.bind(contents);
@@ -309,8 +309,8 @@ export function createBoundary(electron: Electron, options: { trashDir: string; 
     const remute = (): void => { if (!contents.isDestroyed()) setAudioMuted(true); };
     contents.on("did-start-loading", remute);
     contents.on("dom-ready", remute);
-    // And as each navigation commits, finishes or fails (macOS CI, 2026-10-28: the full-screen video's standby page,
-    // made at launch, was still loading when a 1.6 s test quit, its load was aborted, and the audit found it unmuted).
+    // And as each navigation commits, finishes or fails (macOS CI, 2026-10-28: a page made hidden
+    // at launch was still loading when a 1.6 s test quit, its load was aborted, and the audit found it unmuted).
     contents.on("did-navigate", () => { documented.add(contents); remute(); });
     contents.on("did-finish-load", remute);
     contents.on("did-fail-load", remute);

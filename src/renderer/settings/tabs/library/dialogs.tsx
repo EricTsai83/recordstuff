@@ -173,7 +173,7 @@ export function PlayerDialog() {
   if (model.playingItem) cached.current = model.playingItem;
   const item = cached.current;
   // Full screen (issue #88): the same dialog as the picture alone, its controls large, a way back where full screen was.
-  const full = model.fullScreenLayout();
+  const full = model.fullScreenLayout("player");
   const fullScreenLabel = model.text(full ? "Exit full screen" : "Full screen");
   return (
     <Dialog
@@ -204,10 +204,8 @@ export function PlayerDialog() {
         initialFocus={() => model.playerVideo}
         finalFocus={false}
         onKeyDown={(event) => {
-          if (event.key !== "Escape" || !(event.repeat || model.fullScreenPending)) return;
           // Full screen, Escape leaves it and the player stays (issue #88); on its way in or out, it waits.
-          event.preventDefault();
-          if (!event.repeat) model.exitFullScreen();
+          if (!model.escapeFullScreen(event) && event.key === "Escape" && event.repeat) event.preventDefault();
         }}
       >
         <DialogTitle id="player-title" className="sr-only">

@@ -1,10 +1,10 @@
 /**
  * `pnpm preview:ui [-- --out <dir>]`
  *
- * A picture gallery of the built Settings window and full-screen page (2026-10-05), for looking at a design change
+ * A picture gallery of the built Settings window (2026-10-05), for looking at a design change
  * without a desktop round: Electron draws every page offscreen (no window appears, nothing takes focus or input) from
  * `out/`, with the real model over a demonstration folder: cards over three days, and, when FFmpeg is installed, one
- * decodable clip the player and the full-screen page play. Both languages and themes, the default, narrow and minimum
+ * decodable clip the player plays, windowed and full screen. Both languages and themes, the default, narrow and minimum
  * sizes, every tab and the bottom of each page that scrolls, either side of the 600 px and 420 px breakpoints, a large
  * window, the app's zoom steps (and a 200% probe), a recording and the Recording Studio during one, its picture shown and
  * hidden, a missing permission, help, an invalid file name, the
@@ -39,7 +39,7 @@ function fail(message: string, code = 2): never {
   console.error(message);
   process.exit(code);
 }
-for (const required of ["out/preload/settings.js", "out/preload/video.js", "out/renderer/settings.html", "out/renderer/video.html"]) {
+for (const required of ["out/preload/settings.js", "out/renderer/settings.html"]) {
   if (!fs.existsSync(path.join(REPO_ROOT, required))) fail(`${required} is missing; run \`pnpm build\` first.`);
 }
 // Built from older sources, `out/` would be tested in place of the code in front of you.

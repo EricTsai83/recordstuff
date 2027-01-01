@@ -107,9 +107,6 @@ const host = {
   setSettingsZoom: async (factor: number): Promise<void> => { const window = host.settingsWindow()!; window.webContents.setZoomFactor(factor); await settled(window); },
   /** What production asked of the Settings window: shown, focused, minimized (the boundary's virtual state). */
   settingsState: () => { const window = host.settingsWindow(); return window ? boundary.windowState(window) : undefined; },
-  /** The full-screen video window, if one is open, and what production asked of it. */
-  videoWindow: (): ElectronModule.BrowserWindow | undefined => BrowserWindow.getAllWindows().find(window => !window.isDestroyed() && window.webContents.getURL().includes("video.html")),
-  videoShown: (): boolean => { const window = host.videoWindow(); return Boolean(window?.isVisible() && window.getOpacity() === 1); },
   trayDestroyed: (): boolean => boundary.tray()?.destroyed ?? true,
   settingsWindows: (): number[] => BrowserWindow.getAllWindows().filter(window => !window.isDestroyed() && window.webContents.getURL().includes("settings.html")).map(window => window.id),
 };

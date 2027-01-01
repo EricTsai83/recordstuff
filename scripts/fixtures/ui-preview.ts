@@ -1,7 +1,7 @@
 /**
- * Electron main for `pnpm preview:ui` (2026-10-05): a gallery of the built Settings window and full-screen page,
+ * Electron main for `pnpm preview:ui` (2026-10-05): a gallery of the built Settings window,
  * drawn offscreen, so it needs no desktop round: no window appears, nothing takes focus, and no input reaches the
- * system. It renders `out/renderer/settings.html` and `out/renderer/video.html` with their real preloads, the real
+ * system. It renders `out/renderer/settings.html` with its real preload, the real
  * `settingsView` over the app's own `RecordingsLibrary`: the matrix scripts/preview-ui.mts lists, and writes the
  * pictures with an index.html, the shots.json manifest and the page's own measurements.json beside them. It judges
  * nothing: it is for looking and comparing. Never shipped.
@@ -24,7 +24,6 @@ import { settingsWindowOptions, ZOOM_STEPS } from "../../src/main/settings/setti
 import { DEFAULT_SETTINGS_SIZE, MIN_SETTINGS_SIZE } from "../../src/main/settings/settings-window-state";
 import { SETTINGS_CHANNELS } from "../../src/shared/settings-panel";
 import { MEASURE_UI, type UiMeasurement } from "./ui-measure";
-import { VIDEO_CHANNELS, VIDEO_QUERY } from "../../src/shared/video-player";
 import type { Language } from "../../src/shared/i18n";
 import { DEFAULT_CAMERA_LAYOUT } from "../../src/shared/camera-layout";
 import { DEFAULT_AUDIO_VOLUME } from "../../src/shared/audio-volume";
@@ -132,8 +131,8 @@ async function run(): Promise<void> {
   });
   // The Studio's watches: no engine here, so no preview frames or levels; the page draws its stage without them.
   for (const channel of ["settings:watch-studio", "settings:camera-preview", "settings:watch-levels", "settings:watch-microphone-level"]) ipcMain.handle(channel, () => {});
-  ipcMain.handle(VIDEO_CHANNELS.ready, () => {});
-  ipcMain.handle(VIDEO_CHANNELS.exit, () => {});
+  // Full screen as granted: the window is made a display's size by the gallery itself.
+  ipcMain.handle(SETTINGS_CHANNELS.fullScreen, () => true);
 
   /** One picture: what it shows (manifest) and what the page measured when it was taken (plan 067). */
   interface Shot { file: string; caption: string; group: string; tab: string; state: string; lang: Language; scheme: string; size: string; width: number; height: number; zoom: number; scroll: string }
@@ -421,21 +420,19 @@ async function run(): Promise<void> {
     window.destroy();
   }
 
-  // The full-screen page, at a display's size, paused at 3 s with its controls showing.
+  // The player full screen, at a display's size, paused at 3 s with its controls showing.
   const playable = view().library?.items.find(item => item.name.startsWith("preview-"));
   if (playable) {
     for (const scheme of ["light", "dark"] as const) {
-      nativeTheme.themeSource = scheme;
-      current = { group: "fullscreen", lang: language, scheme, size: "1440x900", width: 1440, height: 900 };
-      const full = new BrowserWindow({ width: 1440, height: 900, show: false, frame: false, backgroundColor: "#000000",
-        webPreferences: { preload: path.join(out, "preload/video.js"), sandbox: true, contextIsolation: true, offscreen: { deviceScaleFactor: 2 }, backgroundThrottling: false } });
-      full.setContentSize(1440, 900);
-      full.webContents.setAudioMuted(true);
-      await full.loadFile(path.join(out, "renderer/video.html"), { query: { [VIDEO_QUERY.src]: playable.video, [VIDEO_QUERY.time]: "3", [VIDEO_QUERY.playing]: "0",
-        [VIDEO_QUERY.volume]: "1", [VIDEO_QUERY.muted]: "0", [VIDEO_QUERY.language]: language, [VIDEO_QUERY.title]: playable.title } });
-      await until(() => full.webContents.executeJavaScript(`document.getElementById("video").readyState >= 2`));
-      await shoot(full, `fullscreen-${scheme}.png`, `full screen · paused · ${scheme}`, { tab: "video", state: "paused" });
-      full.destroy();
+      const window = await begin("fullscreen", "zh-TW", scheme, "1440x900", { width: 1440, height: 900 });
+      await show(window, "library");
+      await run(window, `document.getElementById(${JSON.stringify(`clip-${playable.id}-open`)}).click()`);
+      await until(() => run(window, `document.querySelector(".player video")?.readyState >= 2`) as Promise<boolean>);
+      await run(window, `(() => { const v = document.querySelector(".player video"); v.pause(); v.currentTime = 3; document.getElementById("player-fullscreen").click(); })()`);
+      await until(() => run(window, `Boolean(document.querySelector(".player[data-full-screen]"))`) as Promise<boolean>);
+      await settle(500);
+      await shoot(window, `fullscreen-${scheme}.png`, `full screen · paused · ${scheme}`, { state: "paused" });
+      window.destroy();
     }
   }
   nativeTheme.themeSource = "system";

@@ -6,7 +6,7 @@
 
 ## 程序與責任
 
-應用層分成 main；只在錄影嘗試期間存在、載入原生引擎的擷取 `utilityProcess`；只在設定視窗開啟期間存在的設定 renderer；只在倒數期間存在的倒數 overlay renderer；只在錄影檔全螢幕播放期間存在的全螢幕影片 renderer；以及只在錄影的剪輯畫面開啟或其匯出進行時存在、載入同一個引擎的匯出 `utilityProcess`（[剪輯錄影](editing.md)）。Electron 自身還會建立 GPU／helper 等程序；層數不等於作業系統看到的 PID 數。
+應用層分成 main；只在錄影嘗試期間存在、載入原生引擎的擷取 `utilityProcess`；只在設定視窗開啟期間存在的設定 renderer；只在倒數期間存在的倒數 overlay renderer；以及只在錄影的剪輯畫面開啟或其匯出進行時存在、載入同一個引擎的匯出 `utilityProcess`（[剪輯錄影](editing.md)）。Electron 自身還會建立 GPU／helper 等程序；層數不等於作業系統看到的 PID 數。
 
 ```mermaid
 flowchart LR
@@ -39,14 +39,9 @@ flowchart LR
       Digit[倒數數字]
     end
     Overlay -->|countdown:value| Digit
-    Page --> Video[VideoFullscreen]
-    subgraph VideoRenderer[影片 sandbox renderer，僅全螢幕播放時存在]
-      Player[影片頁]
-    end
-    Video <-->|ready / exit| Player
 ```
 
-Tray、選單與通知全在 main，使用原生 Electron API。設定面板是使用者唯一會操作的 HTML 頁面：只畫出 main 給的 view，並回傳使用者選到的選項 id。倒數 overlay 是點擊可穿透的頁面，只畫 main 傳來的數字，無法回傳。全螢幕影片頁面在整個螢幕上播放一支錄影，使用者離開時交回播放狀態。Main 選擇螢幕、持有錄影狀態、決定所有動作，並負責檔案的生命週期：資料夾、檔名、sentinel、發布與歷史。擷取程序負責擷取、編碼、封裝並寫入 main 建立的檔案，透過 parent port 回報。
+Tray、選單與通知全在 main，使用原生 Electron API。設定面板是使用者唯一會操作的 HTML 頁面：只畫出 main 給的 view，並回傳使用者選到的選項 id。倒數 overlay 是點擊可穿透的頁面，只畫 main 傳來的數字，無法回傳。Main 選擇螢幕、持有錄影狀態、決定所有動作，並負責檔案的生命週期：資料夾、檔名、sentinel、發布與歷史。擷取程序負責擷取、編碼、封裝並寫入 main 建立的檔案，透過 parent port 回報。
 
 擷取程序內，Rust 模組（`native/capture`，建置為 `recordstuff-capture.node`）一次執行一個 session。它的 JavaScript 呼叫（`probe`、`prepare`、`stop`、`finish`、`cancel`、`microphones`）在 Node 的 worker pool 執行，`record` 立即返回，事件經 thread-safe function 送回 JavaScript。往下概略來說：平台的擷取 callback（macOS 上是 ScreenCaptureKit 的畫面與聲音 dispatch queue，以及麥克風的 queue；Windows 上是 Windows.Graphics.Capture 的 frame callback，以及每個 WASAPI stream 一條 `recordstuff-sound` 執行緒）把畫面與聲音交給共用核心；擷取啟動的同時，`recordstuff-encoders` 執行緒建立編碼器；從 `record` 起，`recordstuff-refresh` 執行緒編碼第一格、pacer 暫留的畫面，以及靜止畫面的重複；編碼器在各自的執行緒上執行（VideoToolbox 的 callback、`recordstuff-h264` 轉換執行緒），聲音在核心的音訊鎖內、由送來聲音的那條執行緒混音並編碼；唯一的 `recordstuff-writer` 執行緒持有檔案與 muxer。
 
@@ -57,8 +52,8 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 | `main/recording/recorder.ts` | 唯一 `RecordingState`、session id、順序與 timeout、健康守衛、倒數的時間與取消、背景存檔 | 不 import Electron；不接觸 DOM |
 | `main/recording/countdown-overlay.ts` | 倒數視窗的生命週期、放在被錄影螢幕上的位置與傳給它的值 | 不決定何時倒數、錄影或取消 |
 | `renderer/countdown/countdown.ts` / `preload/countdown.ts` | 繪製數字與淡化／唯一的數值訂閱 | 不持有時間、狀態，也不回傳 main |
-| `main/library/video-fullscreen.ts` | 全螢幕影片視窗的生命週期、所在螢幕、淡入淡出，以及交回的播放狀態 | 不決定播放哪支錄影或其來源網址（由設定視窗依清單查出） |
-| `renderer/video/video.ts` / `preload/video.ts` | 從指定時間播放、結束全螢幕的操作／回報就緒並帶著播放狀態離開 | 不負責視窗、淡入淡出或關閉視窗 |
+| `main/settings/window-full-screen.ts` | 錄影在設定視窗裡全螢幕播放時，視窗的大小、位置、層級與按鈕，以及結束後的還原 | 不決定播放什麼，也不負責頁面排版 |
+| `renderer/settings/controller/full-screen.ts` | 播放器與剪輯畫面共用的全螢幕進出步驟，以及各步驟的頁面排版 | 不負責視窗 |
 | `main/display/display-media.ts` | 一次嘗試錄哪個螢幕、main 的拒絕原因與螢幕診斷 | 不負責擷取 |
 | `main/recording/native-capture-host.ts` | 每次嘗試的 `utilityProcess`、ready 與 heartbeat、訊息驗證、當機與無回應偵測、每個檔案的結果、正在完成檔案的程序 | 不作檔案成功判定，也不持有錄影狀態 |
 | `main/recording/native-host-process.ts` | 載入引擎、協定的 host 端、由品質快照決定輸出尺寸與位元率、把引擎失敗對應到協定代碼 | 不管資料夾、檔名、期限或發布 |

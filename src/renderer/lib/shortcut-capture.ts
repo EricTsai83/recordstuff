@@ -26,7 +26,7 @@ export function isCloseChord(event: ShortcutKey, platform: string): boolean {
 
 /**
  * The platform as the page's browser names it, in main's terms for macOS (`darwin`): what `isCloseChord` reads until
- * main has said (the settings page) or where main never says (the full-screen page).
+ * main has said.
  */
 export function browserPlatform(): string {
   return navigator.platform.startsWith("Mac") ? "darwin" : navigator.platform;
