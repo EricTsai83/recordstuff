@@ -27,7 +27,7 @@ import { defaultScene, exportRender, fitScene, parseEditableDescription, VOLUME_
 import { offeredVersions, recordingTitle, sourceFileName, sourceFiles, versionName, videoIsOriginal, type SourceRole, type VersionKind, type VersionSubject } from "../../shared/versions";
 import { sourceIdentity, type EditRecord, type LoadedEdit, type SourceIdentity } from "../editing/edit-store";
 import { ExportFailure } from "../editing/export-host";
-import { versionKey, type CacheEntry, type VersionCache } from "./version-cache";
+import { versionKey, type CacheEntry, type PendingEntry, type VersionCache } from "./version-cache";
 
 /** What preparing needs of the export worker's supervisor (export-host.ts). */
 export interface SharingRunner {
@@ -108,8 +108,8 @@ const preparing = (progress: number, since: number | undefined): VideoState =>
 /** The recording as a version is made from it: its bytes, its edit, and what it holds. */
 interface Described {
   identity: SourceIdentity;
-  /** How many recordings had moved away from its path when it was looked at (`inspect`). */
-  left: number;
+  /** `renames` when it was looked at (`inspect`). */
+  renames: number;
   /** An edit is held that cannot be read or was made for another file: what it removed is not known. */
   unknownEdit?: true;
   record?: EditRecord;
@@ -177,8 +177,8 @@ export class Sharing {
   private readonly failed = new Set<string>();
   /** Renames and moves in the Recordings tab still under way: drags and listings wait for them (Codex pass 2). */
   private readonly moving = new Set<Promise<unknown>>();
-  /** How many have begun. */
-  private movesBegun = 0;
+  /** Counts each as it begins and as it ends: the same before and after a look, none came between. */
+  private renames = 0;
   /** Bumped when a recording is deleted or leaves: a version made from it meanwhile is not kept (Codex F3). */
   private readonly invalidated = new Map<string, number>();
 
@@ -360,10 +360,10 @@ export class Sharing {
    * recording, waits for it.
    */
   async during<T>(work: () => Promise<T>): Promise<T> {
-    this.movesBegun++;
+    this.renames++;
     const running = work();
     this.moving.add(running);
-    try { return await running; } finally { this.moving.delete(running); }
+    try { return await running; } finally { this.moving.delete(running); this.renames++; }
   }
 
   private async movesSettled(): Promise<void> {
@@ -374,9 +374,9 @@ export class Sharing {
   private async gone(source: string): Promise<boolean> {
     for (;;) {
       await this.movesSettled();
-      const begun = this.movesBegun;
+      const { renames } = this;
       const gone = await fs.promises.stat(source).then(() => false, (cause: NodeJS.ErrnoException) => cause.code === "ENOENT" || cause.code === "ENOTDIR");
-      if (begun === this.movesBegun) return gone;
+      if (renames === this.renames) return gone;
     }
   }
 
@@ -518,7 +518,7 @@ export class Sharing {
    * Only the key and the subject's kind depend on it; the description is read when the version is made.
    */
   private async describeQuickly(source: string, wait = true): Promise<Described> {
-    const left = this.movedAway.get(source) ?? 0;
+    const { renames } = this;
     const identity = await sourceIdentity(source);
     const loaded = await this.deps.store.load(source, identity);
     const record = loaded.kind === "ok" ? loaded.record : undefined;
@@ -535,7 +535,7 @@ export class Sharing {
       const known = this.classified.get(identityKey(identity));
       if (known !== undefined) editable = known;
       else {
-        const asked = this.inspect(source, identity, record, left).catch(() => undefined);
+        const asked = this.inspect(source, identity, record, renames).catch(() => undefined);
         let timer: NodeJS.Timeout | undefined;
         const late = new Promise<undefined>((resolve) => { if (wait) timer = setTimeout(() => resolve(undefined), INSPECT_WAIT_MS); });
         plan = await (wait ? Promise.race([asked, late]) : asked);
@@ -550,24 +550,24 @@ export class Sharing {
       // assumed until it is read, as Sources are offered to every editable recording.
       ...(editable ? { editable: { camera: typeof editable === "object" ? editable.camera : true, sounds: [] } } : {}),
     };
-    return { identity, left, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}), ...(plan ? { plan } : {}) };
+    return { identity, renames, ...(record ? { record } : {}), subject, ...(unknownEdit ? { unknownEdit: true as const } : {}), ...(plan ? { plan } : {}) };
   }
 
   /**
    * The worker's plan for the recording, and what it says of whether it is editable, kept against the file's identity.
    * Started for this answer alone, the worker goes again once it answers and nothing is queued or running.
    */
-  private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined, left: number): Promise<ExportPlan> {
-    // One question per file and edit at a time (`left`: not one asked before the path changed hands): a Share… asking for each version, and the job a hand-out queued, wait for
-    // the same answer instead of queueing theirs on the worker behind it.
+  private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined, renames: number): Promise<ExportPlan> {
+    // One question per file and edit at a time: a Share… asking for each version, and the job a hand-out queued, wait for
+    // the same answer instead of queueing theirs on the worker behind it. Not for one asked before a rename, which may be
+    // about another file.
     const removed = removedOf(record);
-    const ask = `${source}\n${left}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
+    const ask = `${source}\n${renames}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
     const pending = this.asking.get(ask);
     if (pending) return pending;
-    const asked = this.deps.runner.inspect({ source, removed }).then(async (plan) => {
-      // Renamed since it was looked at, the file the worker read may be another that took the old name: not kept as its.
-      await this.movesSettled();
-      if ((this.movedAway.get(source) ?? 0) !== left) return plan;
+    const asked = this.deps.runner.inspect({ source, removed }).then((plan) => {
+      // After a rename or a category's, the file the worker read may be another that took the old name: not kept as its.
+      if (this.renames !== renames) return plan;
       const key = identityKey(identity);
       this.classified.delete(key);
       this.classified.set(key, editableOf(plan.editable));
@@ -585,7 +585,7 @@ export class Sharing {
   private async describe(source: string): Promise<Described> {
     const quick = await this.describeQuickly(source, false);
     // A file the quick read could not read was inspected already, for the same edit.
-    const plan = quick.plan ?? await this.inspect(source, quick.identity, quick.record, quick.left);
+    const plan = quick.plan ?? await this.inspect(source, quick.identity, quick.record, quick.renames);
     // An empty description is still a mark: the recording is editable, and one that cannot be read is not plain.
     const marked = plan.editable !== null && plan.editable !== undefined;
     const description = marked ? parseEditableDescription(plan.editable!) : undefined;
@@ -703,8 +703,8 @@ export class Sharing {
     const { source, kind, moves } = job;
     const cache = this.deps.cache;
     const pending = await cache.begin(this.keyOf(described, kind));
-    // The recording's link, in a folder of its own: one that cannot be removed never stays in the finished entry.
-    const holding = await cache.begin(pending.key);
+    // Where the recording is linked to, a folder of its own: a link that cannot be removed never stays in the entry.
+    let holding: PendingEntry | undefined;
     let lastShown = 0, lastDrawn = -Infinity;
     const progress = (fraction: number): void => {
       // Forward only, except back to the start: the engine starts a failed render again in software (Windows).
@@ -736,6 +736,7 @@ export class Sharing {
     };
     try {
       if (kind !== "original") {
+        holding = await cache.begin(pending.key);
         held = await this.hold(source, described, holding.dir);
         if (!held) await stayed();
         if (cancelled()) throw new ExportFailure("cancelled", "paused before it began");
@@ -801,7 +802,7 @@ export class Sharing {
     } catch (cause) {
       await cache.abandon(pending);
       throw cause;
-    } finally { await cache.abandon(holding); }
+    } finally { if (holding) await cache.abandon(holding); }
   }
 
   /**

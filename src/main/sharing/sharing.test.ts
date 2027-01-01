@@ -982,6 +982,32 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(exports()).toHaveLength(1);
   });
 
+  it("is not taken for the plain recording of another category that takes its category's name while the worker is asked what it is", async () => {
+    const talks = path.join(dir, "Talks"), lessons = path.join(dir, "Lessons"), others = path.join(dir, "Others");
+    fs.mkdirSync(talks);
+    fs.mkdirSync(others);
+    const from = recording("Talks/Meeting.mp4", MIXED), to = path.join(lessons, "Meeting.mp4");
+    recording("Others/Meeting.mp4");
+    unread.add(from);
+    unread.add(to);
+    const folder = (a: string, b: string): Promise<void> => sharing.during(async () => { fs.renameSync(a, b); await sharing.folderMoved(a, b); });
+    const inspect = runner.inspect.bind(runner);
+    let swapped = false;
+    runner.inspect = async (request) => {
+      if (!swapped) {
+        swapped = true;
+        await folder(talks, lessons);
+        await folder(others, talks);
+        runner.descriptions.delete(from);
+        runner.descriptions.set(to, MIXED);
+        sharing.pace({ held: "the Mac is hot", careful: false });
+      }
+      return inspect(request);
+    };
+    await sharing.handOut(from, "video");
+    expect(await sharing.handOut(to, "video"), "not the recording itself, with its camera and every sound apart").toEqual({ preparing: true });
+  });
+
   it.each(["its edit is looked for", "the worker is asked what it is"])("is not taken for the plain recording that takes its old name while %s", async (when) => {
     const from = recording("Meeting.mp4", MIXED), to = path.join(dir, "Demo.mp4"), other = recording("Plain.mp4");
     unread.add(from);
