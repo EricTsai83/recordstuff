@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "../lib/atomic-file";
+import { retryWhileHeldOpen } from "../lib/held-open";
 import { MAX_EDIT_RANGES, normalizeRanges, type EditRange } from "../../shared/editing";
 import { isEditScene, type EditScene } from "../../shared/editable";
 import { moveTarget } from "../lib/move-target";
@@ -257,7 +258,7 @@ export class EditStore {
   discard(source: string): Promise<void> {
     const file = this.fileFor(source);
     return this.queue.run(async () => {
-      await fs.promises.rm(file, { force: true });
+      await retryWhileHeldOpen(() => fs.promises.rm(file, { force: true }));
       this.forget(source);
     });
   }

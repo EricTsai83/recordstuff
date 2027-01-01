@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDIT_RECORD_LIMIT, EditStore, editRecord, parseRecord, sourceIdentity, type EditRecord } from "./edit-store";
 
 let dir: string;
@@ -29,6 +29,21 @@ describe("edit records", () => {
     expect(fs.readFileSync(recording).equals(before)).toBe(true);
     // Nothing beside the recording: the record lives in userData.
     expect(fs.readdirSync(dir).sort()).toEqual(["2026-10-24 10-00-00.mp4", "edits"]);
+  });
+
+  it("go even when Windows holds the record open for a moment, as when Undo brings back the original", async () => {
+    await store.save(await record());
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const rm = vi.spyOn(fs.promises, "rm").mockRejectedValueOnce(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
+    try {
+      await store.discard(recording);
+      expect(rm).toHaveBeenCalledTimes(2);
+    } finally {
+      rm.mockRestore();
+      Object.defineProperty(process, "platform", platform);
+    }
+    expect(await store.load(recording, await sourceIdentity(recording))).toEqual({ kind: "none" });
   });
 
   it("are none for a recording never edited", async () => {

@@ -5,12 +5,16 @@
  * disk, and only then renamed over `file`. Without the flush a rename can
  * reach the disk before the data and leave an empty file behind.
  *
+ * On Windows the rename is tried again for about a second while another
+ * program (a virus scan, the search indexer) holds `file` open.
+ *
  * A failed attempt removes its temporary file and leaves `file` untouched.
  * Callers serialize writes to one file; the fixed temporary name means an
  * interrupted attempt is overwritten by the next one instead of accumulating.
  */
 import fs from "node:fs";
 import path from "node:path";
+import { retryWhileHeldOpen } from "./held-open";
 
 export interface AtomicWriteOptions {
   /** Permission bits for a newly created file. */
@@ -39,7 +43,7 @@ export async function writeFileAtomic(file: string, content: string | readonly s
     await handle.sync();
     open = false;
     await handle.close();
-    await fs.promises.rename(temporary, file);
+    await retryWhileHeldOpen(() => fs.promises.rename(temporary, file));
     if (options.syncDirectory && process.platform !== "win32") await syncFolder(path.dirname(file));
   } catch (error) {
     if (open) await handle.close().catch(() => undefined);

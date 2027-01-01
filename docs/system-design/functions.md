@@ -236,7 +236,7 @@ Rust tests live beside the code (`core/tests.rs`, `#[cfg(test)]` modules, `pipel
 | save | Serialize, write, then update memory; one failed operation does not block later saves |
 | write | `writeFileAtomic`: mkdir, write and fsync JSON.tmp, then rename |
 
-[main/lib/atomic-file.ts](../../src/main/lib/atomic-file.ts): `writeFileAtomic` / `writeFileAtomicSync` create the parent folder, write `<file>.tmp`, fsync it and rename it over the file; a failure removes the temporary file and keeps the previous content. Settings, settings-window size and failure history use `writeFileAtomic`; `writeFileAtomicSync` serves only the verification scripts.
+[main/lib/atomic-file.ts](../../src/main/lib/atomic-file.ts): `writeFileAtomic` / `writeFileAtomicSync` create the parent folder, write `<file>.tmp`, fsync it and rename it over the file; on Windows `writeFileAtomic` retries the rename for about a second while another program holds the file open ([held-open.ts](../../src/main/lib/held-open.ts)); a failure removes the temporary file and keeps the previous content. Settings, settings-window size and failure history use `writeFileAtomic`; `writeFileAtomicSync` serves only the verification scripts.
 
 [shared/quality.ts](../../src/shared/quality.ts):
 
