@@ -1,5 +1,7 @@
 # Agent instructions
 
+Working for an outside contributor (no write access to this repository)? [CONTRIBUTING.md](CONTRIBUTING.md#submit-a-pull-request) says which of these rules apply to you.
+
 ## Working on changes
 
 - Use `pnpm` for this repository. For setup, code navigation, and documentation conventions, consult the relevant sections of [CONTRIBUTING.md](CONTRIBUTING.md). Its external contribution steps (forking, opening issues, and submitting PRs) are not prerequisites for user-requested local work.

@@ -46,4 +46,4 @@ body:
     id: logs
     attributes:
       label: Logs, screenshots or a short sample
-      description: On macOS the logs are in ~/Library/Logs/recordstuff. They contain file paths.
+      description: Show log, on the app's Troubleshooting tab, shows you the log file. It contains file paths.

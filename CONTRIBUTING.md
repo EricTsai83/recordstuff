@@ -94,6 +94,6 @@ Commit your changes, push your branch to your fork or the repository, and open a
 - Checks you ran and their results, including relevant manual recording checks and untested cases.
 - Screenshots or a short recording when they help demonstrate a visible change.
 
-The template's Skills, Checks, Risk and Not verified sections are for the maintainer and their agents. From a fork you can delete them and write in your own words; the PR evidence check then only suggests what would help. The maintainer reviews and merges. If you use an AI agent, it reads [AGENTS.md](AGENTS.md): its rules for changing and testing code apply to your work too, its rules for worktrees, skills and merging are the maintainer's own.
+The template's Skills, Checks, Risk and Not verified sections are for the maintainer and their agents. As an outside contributor (someone without write access to this repository) you can delete them and write in your own words; the PR evidence check then only suggests what would help. The maintainer reviews and merges. If you use an AI agent, it reads [AGENTS.md](AGENTS.md): its rules for changing and testing code apply to your work too, its rules for worktrees, skills and merging are the maintainer's own.
 
 Keep unrelated cleanup in separate changes so reviewers can assess the contribution. If review leads to further edits, rerun the checks affected by those edits and update the PR description with the final behavior and verification results.

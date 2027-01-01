@@ -12,7 +12,7 @@ const required = evidenceRequired(process.env["AUTHOR_ASSOCIATION"]);
 const report = problems.length === 0
   ? "The description carries the evidence AGENTS.md asks for."
   : !required
-  ? ["Thank you for contributing. Nothing here blocks your pull request; these would help the review (CONTRIBUTING.md, \"Submit a pull request\"):", "",
+  ? ["Thank you for contributing. Nothing here blocks your pull request. If your description does not say these yet, they would help the review (CONTRIBUTING.md, \"Submit a pull request\"):", "",
     "- what problem it solves, and what changes", "- which checks you ran, with their results", "- what you could not test"].join("\n")
   : ["The description is missing evidence AGENTS.md asks for (\"Issues, skills and delivery\"; .github/pull_request_template.md):", "",
     ...problems.map((problem) => `- ${problem}`), "", "Edit the description; this check runs again on its own."].join("\n");

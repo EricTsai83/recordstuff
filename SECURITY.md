@@ -1,10 +1,12 @@
 # Security policy
 
+[English](SECURITY.md) | [繁體中文](SECURITY.zh-TW.md)
+
 RecordStuff records the screen, sound and camera, so a flaw in it can expose private things. Thank you for reporting one carefully.
 
 ## Report a vulnerability
 
-Do not put details in a public issue, pull request or discussion. Open the repository's [Security tab](https://github.com/EricTsai83/recordstuff/security) and choose **Report a vulnerability**; only the maintainer sees the report. If that button is missing, open an issue that says only that you have a security report and want a private way to send it.
+Do not put details in a public issue, pull request or discussion. Open the repository's [Security tab](https://github.com/EricTsai83/recordstuff/security) and choose **Report a vulnerability**; only the maintainer and people they invite to it can see the report. If that button is missing, open an issue that says only that you have a security report and want a private way to send it.
 
 Say what an attacker could do, the steps to reproduce it, the app version and your OS version. Remove private content from recordings, screenshots and logs before attaching them: logs contain file paths.
 
