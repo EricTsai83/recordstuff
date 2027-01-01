@@ -2,7 +2,7 @@
 
 [English](delivery.md) | [繁體中文](../zh-TW/system-design/delivery.md)
 
-Updated: 2026-10-03. These diagrams describe the implemented CI/CD design, not proof that every hosted path has passed acceptance. See [release automation](releases.md) for operations and the [verification record](../verification/README.md) for evidence and limits.
+Updated: 2026-10-03. These diagrams describe the implemented CI/CD design, not proof that every hosted path has passed acceptance. See [release automation](releases.md) for operations and the [verification index](../verification/README.md) for where evidence is kept.
 
 ## Two entry points, one website deployment
 

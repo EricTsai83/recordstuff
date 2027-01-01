@@ -6,7 +6,7 @@ dist/
 *.tsbuildinfo
 
 # Local verification runs (pnpm verify/matrix/acceptance/audio:quality write here).
-# Curated conclusions live in docs/verification/README.md and docs/verification/releases/.
+# docs/verification/README.md says where conclusions worth keeping go.
 docs/verification/measurements/
 
 # Signing material and local secrets must never enter the repository.

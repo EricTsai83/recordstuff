@@ -1,7 +1,7 @@
 /**
  * shadcn/ui's Select on Base UI, in the `base-mira` style of the other primitives (2026-10-07: the settings' menus moved
- * from NativeSelect at the maintainer's request, so a menu opens as the app's own sheet). App changes: the trigger draws
- * its focus ring for the keyboard only, as NativeSelect did, and its popup is as wide as its longest item.
+ * from the native select at the maintainer's request, so a menu opens as the app's own sheet). App changes: the trigger draws
+ * its focus ring for the keyboard only, and its popup is as wide as its longest item.
  * The trigger pairs secondary with secondary-foreground at rest and accent with accent-foreground when hovered or open.
  */
 "use client";

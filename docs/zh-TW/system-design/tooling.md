@@ -110,7 +110,7 @@ pnpm measure:thumbnails                                  # 在隱藏的 view hos
 
 matrix 在每次錄影前取得獨立的來源尺寸：所選螢幕的 AppKit frame、visible frame 與像素倍率，依儲存的「隱藏選單列／Dock」設定，套用與 App 相同的 `systemUiCrop` 計算，再依要求的解析度上限判定預期輸出像素。這個預期值不取自編碼器的 track 回報；無法取得幾何資料會將該案例列為受阻並停止回合，保留已完成的結果，也列出尚未執行的案例。設定遷移與無效檔案的預設值依照 App 的規則。明確指定 `--screen WxH` 時保留手動比例覆寫（請填裁切後的有效來源尺寸）。這不會修改錄影或儲存設定。
 
-verify 支援多檔、log、來源尺寸、同步標記、Markdown／JSON 與指定 JSON 輸出。聲道能量是必要證據，帶 `--sync` 時閃光／短音標記也是；有檢查 fail、必要證據 incomplete 或檔案無法讀取時 exit 1，缺少必要工具（blocked）時 exit 2，其餘 exit 0（見[判定](#驗收門檻)）。結果預設存至 docs/verification/measurements（已 gitignore，原始執行只留本機，解讀後的結論才寫進驗證紀錄）；會讀所有保留的檔案（active log 與 `.1`～`.3`，由舊到新），並依身分配對錄影與 session（plan 029）：使用 [session record](desktop.md#log-與診斷) 的 run 與 session id，以檔案完整路徑查找；只有 log 中恰好一個 session 指名同名檔案時才退回用檔名（複製出去的檔案）。同一筆 record 記兩次仍是一個結果；同一 session 出現不同結果則是 conflict。沒有留下檔案的失敗不宣告任何路徑，因為同一秒的重試可能重用它的暫存檔名。log 中給人看的文字行不用來配對。配不到時報告會標出 metadata 為 ambiguous、conflict 或 unknown，不判定任何需要要求設定的檢查；媒體量測不依賴 metadata。`pnpm acceptance` 與 `pnpm matrix` 在 metadata 沒有配到自己 session 時判該案例失敗。
+verify 支援多檔、log、來源尺寸、同步標記、Markdown／JSON 與指定 JSON 輸出。聲道能量是必要證據，帶 `--sync` 時閃光／短音標記也是；有檢查 fail、必要證據 incomplete 或檔案無法讀取時 exit 1，缺少必要工具（blocked）時 exit 2，其餘 exit 0（見[判定](#驗收門檻)）。結果預設存至 docs/verification/measurements（已 gitignore，原始執行只留本機，解讀後的結論才公開，[位置見驗證索引](../verification/README.md)）；會讀所有保留的檔案（active log 與 `.1`～`.3`，由舊到新），並依身分配對錄影與 session（plan 029）：使用 [session record](desktop.md#log-與診斷) 的 run 與 session id，以檔案完整路徑查找；只有 log 中恰好一個 session 指名同名檔案時才退回用檔名（複製出去的檔案）。同一筆 record 記兩次仍是一個結果；同一 session 出現不同結果則是 conflict。沒有留下檔案的失敗不宣告任何路徑，因為同一秒的重試可能重用它的暫存檔名。log 中給人看的文字行不用來配對。配不到時報告會標出 metadata 為 ambiguous、conflict 或 unknown，不判定任何需要要求設定的檢查；媒體量測不依賴 metadata。`pnpm acceptance` 與 `pnpm matrix` 在 metadata 沒有配到自己 session 時判該案例失敗。
 
 ### 測試素材
 
@@ -332,7 +332,7 @@ Plan 083 在 2026-10-23 的量測回合（M1 Pro 參考機，macOS 26.6.2，闔�
 
 **播放的成本**（plan 072）。App 內播放器變貴有兩個原因。fragmented MP4 沒有索引，Chromium 的 demuxer 會透過 `recordstuff-media:` 協定的 range request 讀取每一個 `moof`，renderer 因此保有數千段不相連的緩衝區間；成本增加得比檔案長度還快，而同一個檔案從 `file://` 讀取時仍然很便宜。錄影會存成 plain MP4（2026-10-16 移除前由隱藏 renderer 的 `FragmentIndex` 處理，之後由原生引擎的 muxer 處理）；舊版已存成 fragmented 的檔案仍有這個成本，不會修復。另外，`backdrop-filter` 即使後面沒有任何變化，也會隨每個影片畫格重畫，所以播放器的背景只負責變暗，下方的頁面改用 `filter` 模糊（ui.css 的 `#root`），Chromium 只需畫一次。兩種情況的影片都由 VideoToolbox 解碼。
 
-baseline 存在 [cpu-baselines.json](../../../scripts/lib/verification/cpu-baselines.json)，以 `sysctl hw.model` 為鍵：每個錄影數字是三次重複平均值的中位數，由 baseline 回合的報告手動填入，並同時寫入驗證紀錄。自 plan 076 移除隱藏 renderer（2026-10-16）後，這個檔案只保留原生引擎的 `measure:cpu recording 30` 與 `60` 數字；matrix 尚無 baseline。沒有記錄的機器或案例只對照門檻。換機器或升級 Electron 時，要先取新的 baseline 才能比較結果。baseline 沒通過目標時是要調查的發現；沒有書面證據與維護者同意，不能因此放寬目標。
+baseline 存在 [cpu-baselines.json](../../../scripts/lib/verification/cpu-baselines.json)，以 `sysctl hw.model` 為鍵：每個錄影數字是三次重複平均值的中位數，由 baseline 回合的報告手動填入，該回合的結果寫在 pull request。自 plan 076 移除隱藏 renderer（2026-10-16）後，這個檔案只保留原生引擎的 `measure:cpu recording 30` 與 `60` 數字；matrix 尚無 baseline。沒有記錄的機器或案例只對照門檻。換機器或升級 Electron 時，要先取新的 baseline 才能比較結果。baseline 沒通過目標時是要調查的發現；沒有書面證據與維護者同意，不能因此放寬目標。
 
 **矩陣。**`pnpm matrix` 的每個案例以同一個取樣程式追蹤開發用 Electron.app 的主程序與其子孫程序（啟動後一秒內開始），判定範圍是該案例錄影的第 3 秒到要求停止為止；沒有這些 log 行的案例，改用啟動後第 3 秒到退出，這段期間預期擷取程序會啟動與結束。取樣程式沒找到 App、提前結束，或取樣不到判定範圍 80% 的案例，會以 CPU 證據不完整判定失敗。CPU 檢查會列出平均、第 95 百分位、峰值與 VTEncoderXPCService，超過該幀率的門檻時判定失敗，本機有 matrix baseline 時並註記比 baseline 退步（也會印在主控台）以及編碼器不存在的情況。plan 049 之前記錄的 17%、21% 與 23% 來自 `ps` 在整個案例上會衰減的平均，無法與現在的數字比較。
 
@@ -439,7 +439,7 @@ pnpm audio:quality -- verify /absolute/path/recording-of-v2.mp4
 
 結束碼 0 代表通過，1 代表量測未達門檻，2 代表量測無效或執行／輸入錯誤。PCM／標記不明確時，不輸出缺乏依據的頻率判定。新機制包含頻率擬合、同時 pilot、結尾標記、各成分重疊斷音視窗，以及局部削波／間隔檢查。設計章節解釋所有門檻與保護區；它們都不是經產品全面校準的品質保證。
 
-`pnpm test` 執行正常／劣化 PCM 與多次摘要測試。安裝 FFmpeg／ffprobe 時，也驗證實際 AAC、低通、單聲道／44.1 kHz 與 CLI 契約；缺少工具時明確跳過整合案例。這些對照驗證偵測器，真正的 `record` 才驗證本機程式／OS 路徑。素材或分析器版本變更時，保留[歷史證據](../verification/README.md)原貌。
+`pnpm test` 執行正常／劣化 PCM 與多次摘要測試。安裝 FFmpeg／ffprobe 時，也驗證實際 AAC、低通、單聲道／44.1 kHz 與 CLI 契約；缺少工具時明確跳過整合案例。這些對照驗證偵測器，真正的 `record` 才驗證本機程式／OS 路徑。素材或分析器版本變更時，保留歷史證據原貌。
 
 v0.1.0 已在本機完成瀏覽器下載／安裝驗證，Gatekeeper 需要單一 App 的「仍要打開」放行。詳見[本版證據](../verification/releases/0.1.0.md)。自簽不會消除此首次啟動阻擋；若重新考慮範圍，Developer ID 簽署及 Apple 公證是另一條發行路徑。
 

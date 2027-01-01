@@ -45,4 +45,4 @@ Region, window and app selection are not offered (the engine can record them; th
 3. Resilience: give resources a cleanup path, preserve media where possible, and retain diagnostics.
 4. Performance: measure before optimizing; encoder requests are not output guarantees.
 
-See the [verification record](../verification/README.md) for measured results and the [open issues](https://github.com/EricTsai83/recordstuff/issues) for remaining delivery work.
+See the [verification index](../verification/README.md) for where measured results are kept and the [open issues](https://github.com/EricTsai83/recordstuff/issues) for remaining delivery work.

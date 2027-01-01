@@ -79,7 +79,7 @@ Bundle identifier（`CFBundleIdentifier`，由 `electron-builder.yml` 的 `appId
 
 因此重新建立名為 `RecordStuff Dev` 的憑證仍會改變身分。腳本預設依名稱選取，亦接受 `RECORDSTUFF_SIGN_IDENTITY` 指紋；它核對成品與「此次選中的憑證」一致，並未把歷史發布指紋寫死。CI 必須另外固定並核對預期指紋，才不會默默換身分。
 
-[既有驗證](../../verification/README.md) 記錄同身分、同 Applications 路徑更新後保留螢幕權限並成功錄音。這是本機證據，不能保證所有 macOS 的 TCC（隱私權限系統）都保留授權。版本更新應先停止錄影、結束 App，再原位替換；設定檔保存與簽署身分是不同機制。
+2026 年 9 月實測，同身分、同 Applications 路徑更新後保留螢幕權限並成功錄音（[結果在 Git 歷史](https://github.com/EricTsai83/recordstuff/blob/4519f4b4/docs/zh-TW/verification/history-2026-09.md#已取得的結果)）。這是本機證據，不能保證所有 macOS 的 TCC（隱私權限系統）都保留授權。版本更新應先停止錄影、結束 App，再原位替換；設定檔保存與簽署身分是不同機制。
 
 ## 第一次建立自簽憑證
 

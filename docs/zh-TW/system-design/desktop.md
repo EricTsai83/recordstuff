@@ -177,7 +177,7 @@ TrayContext 提供目前語言，通知建立時讀當前 context；已發送的
 
 只有狀態改變才通知 Recorder。Recorder 一律保存最新權限狀態，starting、recording、stopping 期間也一樣，但不因此打斷正在錄的 session。每次回到非忙碌狀態（存檔、擷取失敗或啟動失敗）都依保存的狀態決定 idle 或 needsPermission，因此 session 中只通知一次的撤銷不會遺失，同一 session 內之後又授權也不需要再次通知。權限恢復後，Recorder 還原 needsPermission 不帶的 idle 資訊（outputDirUnavailable，期間已改儲存位置則不還原）。期間完成的存檔仍會通知，見通知一節。實際軌道結束、擷取失敗或 OS 要求退出時，走錄影的收尾流程。在系統設定撤銷權限並選 macOS 的「稍後」後，`getMediaAccessStatus` 對執行中的程序仍回報已授權，但擷取完全列不出任何螢幕；因此 macOS 上若有接上螢幕、擷取請求卻找不到任何來源，會回報為 `permission_denied` 而不是 `no_display`，進入需要重新啟動的狀態與其重新檢查（plan 035 D2）。
 
-開系統設定使用固定 ScreenCapture URL，不自動修改 TCC。缺權限選單始終提供重新啟動，因為執行中的程序可能察覺不到新的授權。系統音訊是另一項授權，螢幕 granted 不代表音訊可用；由 renderer 的音軌檢查處理拒絕。首次授權、拒絕、復原與撤銷的證據見[驗證紀錄](../verification/README.md)。
+開系統設定使用固定 ScreenCapture URL，不自動修改 TCC。缺權限選單始終提供重新啟動，因為執行中的程序可能察覺不到新的授權。系統音訊是另一項授權，螢幕 granted 不代表音訊可用；由 renderer 的音軌檢查處理拒絕。首次授權、拒絕、復原與撤銷都在 2026 年 9 月實測過（[結果在 Git 歷史](https://github.com/EricTsai83/recordstuff/blob/4519f4b4/docs/zh-TW/verification/history-2026-09.md#已取得的結果)）。
 
 ## 系統聲音開關
 

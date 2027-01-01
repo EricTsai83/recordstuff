@@ -2,7 +2,7 @@
 
 [English](../../system-design/delivery.md) | [繁體中文](delivery.md)
 
-更新：2026-10-03。本文描述已實作的 CI/CD 設計；流程圖不代表每條線上路徑都已驗收。操作細節見[發布自動化](releases.md)，實際測試與限制見[驗證紀錄](../verification/README.md)。
+更新：2026-10-03。本文描述已實作的 CI/CD 設計；流程圖不代表每條線上路徑都已驗收。操作細節見[發布自動化](releases.md)，實際測試的證據放在哪裡見[驗證索引](../verification/README.md)。
 
 ## 兩種入口，共用網站部署
 

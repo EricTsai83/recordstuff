@@ -408,7 +408,7 @@ export function judgeSteadyState(snapshots: readonly RoleCounts[]): Verdict {
 
 /**
  * Recording baselines by machine model (`sysctl hw.model`): the median averages of a baseline
- * round, entered by hand from its report together with the verification history entry. A key is
+ * round, entered by hand from its report (docs/system-design/tooling.md). A key is
  * `measure:cpu recording <fps>` or `matrix <case key>`.
  */
 export const BASELINES_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "cpu-baselines.json");
