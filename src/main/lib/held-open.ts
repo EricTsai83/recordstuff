@@ -1,4 +1,4 @@
-import { errnoCode } from "./errors";
+import { errnoCode } from "./errors.ts";
 
 /**
  * On Windows a file another program holds open briefly (a length read in the background, a thumbnail, Explorer, a

@@ -196,6 +196,28 @@ describe("the edit view", () => {
     await ctx.editing.choose("rec", { action: "discard" });
     expect(ctx.editing.view()).toMatchObject({ state: "ready", removed: [], revision: 0 });
   });
+
+  it("leaves the view closed, or another recording's view open, when a discard ends after it", async () => {
+    const other = path.join(dir, "Movies", "other.mp4");
+    fs.writeFileSync(other, Buffer.alloc(1024, 5));
+    const store = new EditStore(path.join(dir, "userData", "edits"));
+    const files: Record<string, string> = { rec: source, other };
+    const ctx = setup({ store, find: (id) => (files[id] ? { path: files[id], name: path.basename(files[id]) } : undefined) });
+    const discard = store.discard.bind(store);
+    for (const next of [undefined, "other"]) {
+      await editedOnce(ctx);
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      vi.spyOn(store, "discard").mockImplementationOnce(async (file) => { await held; await discard(file); });
+      const discarding = ctx.editing.choose("rec", { action: "discard" });
+      await ctx.editing.choose("rec", { action: "close" });
+      if (next) await ctx.editing.choose(next, { action: "open" });
+      release();
+      expect(await discarding).toBe(true);
+      expect(ctx.editing.view()?.id).toBe(next);
+      expect(await store.load(source, await sourceIdentity(source))).toEqual({ kind: "none" });
+    }
+  });
 });
 
 /** A plain movie as the engine finishes one, its index last, so a copy's provenance can be written into it. */

@@ -11,7 +11,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { retryWhileHeldOpen } from "./held-open";
+// With its extension: Node runs the verification scripts that import this file as it is.
+import { retryWhileHeldOpen } from "./held-open.ts";
 
 export interface AtomicWriteOptions {
   /** Permission bits for a newly created file. */
