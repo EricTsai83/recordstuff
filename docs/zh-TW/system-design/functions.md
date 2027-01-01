@@ -75,25 +75,31 @@
 | `start()` | preflight（拒絕時送出標記 `preflight`、不指名 session 的 failed 事件）、建立品質與倒數快照與 session、在 start 期限內驗資料夾（超過期限仍未回應的檢查會被記住，之後同資料夾的嘗試等它）、開唯一 writer、準備 overlay，並在擷取請求期限內以暫存路徑呼叫 `host.start`；每階段處理 late 結果 |
 | `openUniqueWriter(session, stamp)` | 每個暫存檔名在建立前先記入 session sentinel，再嘗試暫存／最終檔名 pair；暫存 EEXIST 最多 10 次，其他錯誤直接拋出 |
 | `handleHostMessage(message)` | 過濾 session；`prepared` → 倒數或 record；`started` → recording、首次媒體期限、磁碟監看；`progress` → mediaArrived；`writeError` → fail；stopping 時的 `stopped` → detach、idle 並在背景存檔，其他情況為 capture_failed；`error` → fail，擷取前的 capture_failed 改為註明階段的 capture_start_failed；過期的 `prepared`／`started`／`progress` → 對該 session 送 stop |
-| `beginCountdown(session)` | 進入 countdown N、顯示 overlay，並從同一個單調時間起點排好每個 tick、dismissal 與 N 秒 |
-| `dismissOverlay` / `recordAfterCountdown` | 在上限內等 overlay 確認離開（逾時則關閉並寫 log）／N 秒已過且 overlay 已消失才送 `record` |
 | `record(session)` | 進入 arming、設 `record → started` 期限並送 `record`；被拒即啟動失敗 |
 | `detach(session)` / `requestHostStop(id)` | 移除 session、清 timer 與 overlay 並要求 host 停止／所有 stop 請求都經過這裡，拋出時只記 log、不往外傳 |
 | `cancel(session, reason)` | detach、回到嘗試前的 idle、abandon writer（移除空檔）、發 `cancelled`、移除 sentinel |
-| `present` / `closeOverlay` / `clearCountdown` | 呼叫 presenter 並記錄其錯誤／只關閉 overlay 一次／清除倒數 timer |
 | `mediaArrived(session, bytes, source)` | 引擎回報非空的 `progress`：清首次媒體期限，started 後重設停滯保護 |
 | `finalize` / `save` / `endSaving` | 把停止的錄影列入 `saving`，超過 `saveSlowMs` 標為過慢（絕不放棄）；`writer.finish` 等引擎結果並發布；之後 checkpoint sentinel、發 `saved`（附提前停止原因與 session trace）並清 sentinel；失敗與一般 session 一樣回報，但不改動狀態；在第一格之前就結束的已取消開始視為取消 |
-| `armStall(session)` | 媒體開始後兩次 progress 之間的 timer：警告門檻記錄一次，第二門檻以 capture_failed 失敗 |
-| `watchDisk(session)` | 錄影中以單一不重疊 timer 查詢可用空間；低於警告門檻記錄一次，低於停止門檻只要求一次正常停止（`stoppedEarly: "lowDisk"`）；查詢失敗記錄一次 |
 | `displayRemoved()` | 以 capture_failed（`record` 前為 capture_start_failed）失敗並發螢幕診斷；stop 已送出後則保存已錄的內容 |
 | `handleHostFailure(code, detail)` | 有 session 且不在存檔中才進 fail；`record` 前改為註明階段的 capture_start_failed |
 | `cancelMarked(session, cause, detail)` | 已在 `prepared` 前被睡眠或退出標記的嘗試，遇到 host 錯誤或遺失、螢幕移除、請求逾時或被拒時，以該原因取消而非失敗 |
 | `fail(id, code, detail, flags)` / `reportFailure` | detach、立即 idle，再發布 pending 失敗、abandon writer（非空的部分檔案保留；無法確認保留時為 `unknown`）、發布結果、發 failed（帶 session trace 與可選 partialPath）、移除 sentinel；資料夾在開檔期限後才回應時清除 unavailable 旗標 |
 | `trace(session)` | captureStarted、saved、failed 帶的 session id、暫存路徑與錄影／要求停止時間（plan 029） |
-| `clearTimer` / `clearDisk` / `clearHealth` | 取消並清除 session deadline／可用空間查詢／查詢與停滯 timer |
+| `clearTimer` | 取消並清除 session deadline |
 | `settle(idle)` / `setState(state)` / `emit(event)` | 依最新權限回到 idle 或 needsPermission／替換狀態並發事件／依序呼叫 listeners；某個 listener 拋出時只記 log，其他 listener 與 recorder 自身的清理照常執行 |
 
 [recording-health.ts](../../../src/main/recording/recording-health.ts)：`RECORDING_HEALTH` 是 main 端所有門檻的唯一位置：每 5 秒查詢可用空間，低於 1 GiB 警告、低於 200 MiB 正常停止；媒體開始後 10 秒沒有 `progress` 警告、30 秒失敗；存檔超過 30 秒仍在進行即視為過慢。引擎自己的上限（64 MiB 寫入積壓、完成檔案 120 秒）定義在 crate 中。
+
+Session 有三個部分各自擁有自己的狀態，每個 session 各一個物件，並以 callback 告訴 recorder 發生了什麼；只有 recorder 能改變階段。
+
+| 類別／方法 | 契約與副作用 |
+| --- | --- |
+| [`RecordingCountdown`](../../../src/main/recording/recording-countdown.ts)`.prepare` / `begin` | 提前建立 overlay／顯示第一個數字，並從同一個單調時間起點排好每個 tick、dismissal 與 N 秒 |
+| `RecordingCountdown`：overlay 與 `end` | 在上限內等 overlay 確認離開，記錄結果後關閉 overlay，N 秒已過且 overlay 已消失才呼叫 `onDone`；presenter 拋出的錯誤只記 log；`end` 清除 timer 並只關閉 overlay 一次 |
+| [`RecordingWatch`](../../../src/main/recording/recording-watch.ts)`.mediaArrived` | 媒體開始後兩次 progress 之間的 timer：警告門檻記錄一次，第二門檻呼叫 `onStalled`，session 以 capture_failed 失敗 |
+| `RecordingWatch.watchDisk` | 錄影中以單一不重疊 timer 查詢可用空間；低於警告門檻記錄一次，低於停止門檻呼叫 `onDiskLow`，只要求一次正常停止（`stoppedEarly: "lowDisk"`）；查詢失敗記錄一次 |
+| `RecordingWatch.stopWatchingDisk` / `end` | 取消可用空間查詢／取消查詢與停滯 timer |
+| [`RecordedMicrophone`](../../../src/main/recording/recorded-microphone.ts) | session 錄製的麥克風、依序錄過的裝置名稱，以及切換：一次只送一個，之後最新的選擇等它的回覆 |
 
 ## Host 監督器 — main/recording/native-capture-host.ts
 
