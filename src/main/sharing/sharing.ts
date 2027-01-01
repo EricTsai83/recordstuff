@@ -88,15 +88,21 @@ interface Job {
   video?: Job | undefined;
   /** How many times its recording was renamed or moved since it was asked for. */
   moves: number;
-  /** The worker's reading of the recording now (`reading`). */
-  read?: Reading | undefined;
 }
 
-/**
- * One request that has the worker read the recording by its path. Once it has the file open (`opened`) the file may be
- * renamed freely; renamed before, what it opens at the old path may be another recording (`doubtful`).
- */
-interface Reading { opened: boolean; moved: boolean; doubtful: boolean }
+/** A request that has the worker read `job`'s recording at the path `from`, and whether another recording came there. */
+interface Reading { job: Job; from: string; taken: boolean }
+
+/** Whether `read`'s recording was renamed and another file is now at the path it had. */
+function takenByAnother({ job, from }: Reading): boolean {
+  if (job.source === from) return false;
+  try {
+    const there = fs.statSync(from, { bigint: true, throwIfNoEntry: false });
+    const own = there && fs.statSync(job.source, { bigint: true, throwIfNoEntry: false });
+    // A name changed only in its case still finds the recording itself.
+    return there !== undefined && !(own && own.dev === there.dev && own.ino === there.ino);
+  } catch { return true; }
+}
 
 /**
  * How far a Sound made from its Video is once that Video is made: its own progress shows the Video's up to here and its
@@ -180,6 +186,8 @@ export class Sharing {
   private readonly moving = new Set<Promise<unknown>>();
   /** How many have begun. */
   private movesBegun = 0;
+  /** What the worker reads now (`reading`). */
+  private read: Reading | undefined;
   /** Bumped when a recording is deleted or leaves: a version made from it meanwhile is not kept (Codex F3). */
   private readonly invalidated = new Map<string, number>();
 
@@ -352,6 +360,7 @@ export class Sharing {
   async removed(source: string, why = "its recording was deleted"): Promise<void> {
     this.invalidated.set(source, (this.invalidated.get(source) ?? 0) + 1);
     this.drop(source);
+    this.lookForAnother(source);
     await this.deps.cache.removeSource(source, why);
   }
 
@@ -361,6 +370,7 @@ export class Sharing {
    * recording, waits for it.
    */
   async during<T>(work: () => Promise<T>): Promise<T> {
+    this.lookForAnother();
     this.movesBegun++;
     const running = work();
     this.moving.add(running);
@@ -400,9 +410,13 @@ export class Sharing {
    */
   async sweep(dir: string): Promise<void> {
     await this.movesSettled();
+    this.lookForAnother();
     // Versions made, waiting or being made alike: one made after its recording left would stay (Codex review).
     for (const source of this.sources()) {
-      if (await this.gone(source)) await this.removed(source, "its recording is gone");
+      const gone = await this.gone(source);
+      // Renamed while it was looked for: its versions are at its new path.
+      if (!this.sources().has(source)) continue;
+      if (gone) await this.removed(source, "its recording is gone");
       else if (!inOutputFolder(dir, source)) {
         // Not made again: its jobs end for good, and what was handed out in the last day stays for a page still reading.
         this.invalidated.set(source, (this.invalidated.get(source) ?? 0) + 1);
@@ -415,7 +429,7 @@ export class Sharing {
   /**
    * A recording renamed or moved in the Recordings tab: its versions follow it, the one being made too. The worker reads
    * the file it opened, whatever its name becomes, so a long render goes on instead of being lost to the next sweep;
-   * one that had not opened it yet is made again (`reading`).
+   * one that had not opened it yet fails, or read another that took the old name (`reading`), and is made again.
    */
   async moved(from: string, to: string): Promise<void> {
     this.movedAway.set(from, (this.movedAway.get(from) ?? 0) + 1);
@@ -426,9 +440,6 @@ export class Sharing {
       job.source = to;
       job.generation = this.invalidated.get(to) ?? 0;
       job.moves++;
-      if (!job.read) continue;
-      job.read.moved = true;
-      if (!job.read.opened) job.read.doubtful = true;
     }
     // A Copy or Save waiting for one of its versions ends now: it asked for the file at a path the recording has left,
     // and nothing is ever given from that path again (Codex review: a running job wakes only its id as it ends, and another
@@ -557,7 +568,11 @@ export class Sharing {
     const ask = `${source}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
     const pending = this.asking.get(ask);
     if (pending) return pending;
-    const asked = this.deps.runner.inspect({ source, removed }).then((plan) => {
+    const moves = this.movedAway.get(source) ?? 0;
+    const asked = this.deps.runner.inspect({ source, removed }).then(async (plan) => {
+      // Renamed meanwhile, the file the worker read may be another that took the old name: not kept as this one's.
+      await this.movesSettled();
+      if ((this.movedAway.get(source) ?? 0) !== moves) return plan;
       const key = identityKey(identity);
       this.classified.delete(key);
       this.classified.set(key, editableOf(plan.editable));
@@ -636,7 +651,8 @@ export class Sharing {
       // A Sound waiting for this Video has come as far as its Video takes it.
       if (job.kind === "video") for (const waiting of this.queue) if (waiting.source === job.source && waiting.kind === "sound") waiting.progress = SOUND_AFTER_VIDEO;
     } catch (cause) {
-      // Renamed while it was looked at or before the worker opened its file: made again from where it is now.
+      // Renamed while it was looked at, before the worker opened its file, or with another taking its old name: made again
+      // from where it is now.
       await this.movesSettled();
       if (!running.cancelled && job.moves !== moves && this.stillWanted(job)) {
         this.queue.unshift({ ...job, progress: 0 });
@@ -664,24 +680,28 @@ export class Sharing {
   }
 
   /**
-   * Has the worker read `job`'s recording where it is now. The first progress says it has the file open; back at the
-   * start, it opens it again (a failed render made again in software, Windows). Rejects when the recording was renamed
-   * while the file was not open: the worker may have read another one that took the old name.
+   * Has the worker read `job`'s recording where it is now. Rejects when the recording was renamed meanwhile and another
+   * took its old name: which of the two the worker read is not known, as it opens its file a moment after it is asked,
+   * and once more when a failed render is made again in software (Windows), which it cannot be relied on to say in time.
    */
-  private async reading(job: Job, progress: (fraction: number) => void, work: (source: string, progress: (fraction: number) => void) => Promise<unknown>): Promise<void> {
-    const read: Reading = job.read = { opened: false, moved: false, doubtful: false };
+  private async reading(job: Job, work: (source: string) => Promise<unknown>): Promise<void> {
+    const read: Reading = this.read = { job, from: job.source, taken: false };
     try {
-      await work(job.source, (fraction) => {
-        if (fraction === 0) {
-          read.opened = false;
-          if (read.moved) read.doubtful = true;
-        // While a rename is under way, which file was opened is not known.
-        } else if (!this.moving.size) read.opened = true;
-        progress(fraction);
-      });
+      await work(read.from);
       await this.movesSettled();
-    } finally { job.read = undefined; }
-    if (read.doubtful) throw new Error(`the recording moved to ${job.source} before its file was open`);
+    } finally { this.read = undefined; }
+    if (read.taken || takenByAnother(read)) throw new Error(`another recording took the name ${job.source} had while it was read`);
+  }
+
+  /**
+   * Whether another recording has come to the path the worker was given, now or, `left` says, until a moment ago: looked
+   * for before anything in the Recordings tab takes it away again. What is being made is then given up at once.
+   */
+  private lookForAnother(left?: string): void {
+    const read = this.read;
+    if (!read || read.taken || !(left === read.from && read.job.source !== left || takenByAnother(read))) return;
+    read.taken = true;
+    if (!this.running?.cancelled) this.deps.runner.cancel();
   }
 
   /** Makes `job`'s version into a new cache entry. */
@@ -710,7 +730,7 @@ export class Sharing {
         case "video": case "screenOnly": {
           content = "content.mp4";
           const output = path.join(pending.dir, content);
-          await this.reading(job, progress, (from, told) => this.picture(from, described, kind === "video", output, told));
+          await this.reading(job, (from) => this.picture(from, described, kind === "video", output, progress));
           break;
         }
         case "sound": {
@@ -723,7 +743,7 @@ export class Sharing {
             : (fraction: number): void => progress(SOUND_AFTER_VIDEO + (1 - SOUND_AFTER_VIDEO) * fraction);
           if (!videoIsOriginal(described.subject)) job.progress = SOUND_AFTER_VIDEO;
           if (videoIsOriginal(described.subject) || copiable(described, false)) {
-            await this.reading(job, copying, (from, told) => this.deps.runner.copyTracks({ source: from, tracks: ["sound0"], output, background: true }, told));
+            await this.reading(job, (from) => this.deps.runner.copyTracks({ source: from, tracks: ["sound0"], output, background: true }, copying));
           } else {
             let video = cache.get(this.keyOf(described, "video"));
             if (!video) {
@@ -749,7 +769,7 @@ export class Sharing {
           for (const file of sourceFiles(described.subject)) {
             if (cancelled()) throw new ExportFailure("cancelled", "paused");
             const output = path.join(dir, `${file.role}${trackExtension(file.track)}`);
-            await this.reading(job, () => undefined, (from, told) => this.deps.runner.copyTracks({ source: from, tracks: [file.track], output, background: true }, told));
+            await this.reading(job, (from) => this.deps.runner.copyTracks({ source: from, tracks: [file.track], output, background: true }, () => undefined));
           }
           break;
         }

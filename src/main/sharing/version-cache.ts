@@ -81,6 +81,8 @@ export class VersionCache {
   private readonly pinned = new Map<string, number>();
   /** Entries being put into place, which follow their recording too (`moved`). */
   private readonly committing = new Set<CacheEntry>();
+  /** Each entry's `entry.json` being updated, one write at a time (`save`). */
+  private readonly saving = new Map<string, Promise<void>>();
   private scanned: Promise<void> | undefined;
   private readonly now: () => number;
 
@@ -164,9 +166,12 @@ export class VersionCache {
    */
   async commit(pending: PendingEntry, fields: { source: string; kind: VersionKind; content: string }): Promise<CacheEntry> {
     const entry: CacheEntry = { version: 1, key: pending.key, ...fields, bytes: 0, made: this.now() };
+    /** Whose the entry says it is on disk. */
+    let written: string;
     this.committing.add(entry);
     try {
       entry.bytes = await sizeOf(path.join(pending.dir, fields.content));
+      written = entry.source;
       await writeFileAtomic(path.join(pending.dir, "entry.json"), `${JSON.stringify(entry)}\n`);
       const target = path.join(this.deps.root, pending.key);
       // Made again by another path meanwhile (it cannot be: one preparation at a time), or left by a crash: replaced.
@@ -176,7 +181,7 @@ export class VersionCache {
     this.entries.set(entry.key, entry);
     const older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind);
     // Its recording was renamed meanwhile: the entry says so on disk too.
-    if (entry.source !== fields.source) await this.rewrite(entry);
+    if (entry.source !== written) await this.save(entry.key);
     for (const other of older) if (!this.isHeld(other)) await this.remove(other.key, "its recording was edited again");
     // Never the entry just made: it was asked for and has not been handed out yet (Codex F6).
     await this.trim(entry.key);
@@ -220,8 +225,18 @@ export class VersionCache {
 
   private async rewrite(entry: CacheEntry): Promise<void> {
     this.entries.set(entry.key, entry);
-    await writeFileAtomic(path.join(this.deps.root, entry.key, "entry.json"), `${JSON.stringify(entry)}\n`)
-      .catch((cause: unknown) => this.deps.log(`versions: could not update ${entry.key}: ${String(cause)}`));
+    await this.save(entry.key);
+  }
+
+  /** Writes the entry `key` as it is once its earlier writes are done, so the last one written is the latest. */
+  private async save(key: string): Promise<void> {
+    const saving = (this.saving.get(key) ?? Promise.resolve()).then(async () => {
+      const entry = this.entries.get(key);
+      if (entry) await writeFileAtomic(path.join(this.deps.root, key, "entry.json"), `${JSON.stringify(entry)}\n`);
+    }).catch((cause: unknown) => this.deps.log(`versions: could not update ${key}: ${String(cause)}`));
+    this.saving.set(key, saving);
+    await saving;
+    if (this.saving.get(key) === saving) this.saving.delete(key);
   }
 
   /** Whether `entry` is kept whatever the limit: handed out in the last 24 hours, or held for another reason. */
@@ -231,6 +246,8 @@ export class VersionCache {
 
   async remove(key: string, why: string): Promise<void> {
     if (!this.entries.delete(key)) return;
+    // A write still under way would put its folder back.
+    await this.saving.get(key);
     await this.removeDir(path.join(this.deps.root, key), why);
   }
 
@@ -247,7 +264,9 @@ export class VersionCache {
   /** A recording renamed or moved in the Recordings tab: its entries follow it (their content is the same). */
   async moved(from: string, to: string): Promise<void> {
     for (const entry of this.committing) if (entry.source === from) entry.source = to;
-    for (const entry of [...this.entries.values()]) if (entry.source === from) await this.rewrite({ ...entry, source: to });
+    const following = [...this.entries.values()].filter((entry) => entry.source === from);
+    for (const entry of following) this.entries.set(entry.key, { ...entry, source: to });
+    for (const entry of following) await this.save(entry.key);
   }
 
   /** The cache's size: every finished entry's file. */

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CACHE_LIMIT_BYTES, HOLD_MS, VersionCache, versionKey } from "./version-cache";
 
 let root: string;
@@ -174,5 +174,39 @@ describe("the version cache (plan 100)", () => {
     expect(versions.get(b), "held for another reason stays").toBeDefined();
     expect(versions.get(c)).toBeUndefined();
     expect(fs.existsSync(path.join(root, ".copied")), "the last copy's clones go too").toBe(false);
+  });
+
+  it.each([
+    ["renamed and back while its version is put into place", ["b", "a"]],
+    ["renamed again while the version's first rename is still being written", ["b", "c"]],
+  ])("finds the version of a recording %s at the next launch (2027-01-01)", async (_what, [first, second]) => {
+    const at = (name: string): string => path.join(root, `${name}.mp4`);
+    const versions = cache();
+    const { rename, stat } = fs.promises;
+    let moves = 0;
+    let last: Promise<void> | undefined;
+    const back = second === "a";
+    const sized = vi.spyOn(fs.promises, "stat").mockImplementation((async (file: string) => {
+      if (back && path.basename(file) === "content.mp4" && !moves++) await versions.moved(at("a"), at(first!));
+      return stat(file);
+    }) as typeof stat);
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      const entry = path.basename(String(from)).startsWith(".part-");
+      if (entry && back) await versions.moved(at(first!), at(second!));
+      else if (entry) await versions.moved(at("a"), at(first!));
+      else if (!back && !String(to).includes(".part-") && !last) {
+        // The first rename's write is slow: one that does not wait for it is done before it.
+        last = versions.moved(at(first!), at(second!));
+        await Promise.race([last, new Promise((resolve) => setTimeout(resolve, 50))]);
+      }
+      return rename(from, to);
+    });
+    let key: string;
+    try { key = await made(versions, at("a"), "video", 1); await last; } finally { sized.mockRestore(); placed.mockRestore(); }
+    fs.writeFileSync(at(second!), "the recording");
+    expect(versions.get(key)?.source).toBe(at(second!));
+    const next = cache();
+    await next.scan();
+    expect(next.get(key)?.source).toBe(at(second!));
   });
 });

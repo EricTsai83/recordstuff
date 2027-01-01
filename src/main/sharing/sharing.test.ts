@@ -706,13 +706,14 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(await sharing.handOut(to, "video")).toMatchObject(made);
   });
 
-  /** The worker as it reads: the file it opens at the path asked for, `opening` awaited just before. */
-  const reads = (opening: (source: string, progress: (fraction: number) => void) => Promise<void>): void => {
+  /** The worker as it reads: the file it opens at the path asked for, `opening` awaited just before and `ending` once it is read. */
+  const reads = (opening: (source: string, progress: (fraction: number) => void) => Promise<void>, ending: () => Promise<void> = async () => undefined): void => {
     const read = async (source: string, output: string, progress: (fraction: number) => void): Promise<void> => {
       await opening(source, progress);
       if (!fs.existsSync(source)) throw new ExportFailure("read_failed", "no such file");
       const bytes = fs.readFileSync(source, "utf8");
       progress(0.5);
+      await ending();
       fs.writeFileSync(output, bytes);
     };
     runner.export = async (request, progress) => {
@@ -732,11 +733,18 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     return fs.statSync(given.file).isDirectory() ? fs.readdirSync(given.file).map((name) => fs.readFileSync(path.join(given.file, name), "utf8")) : [fs.readFileSync(given.file, "utf8")];
   };
 
-  it.each(["before the worker opens its file", "before a failed render opens it again in software"])("never holds another recording that takes the old name %s", async (when) => {
+  it.each([
+    ["before the worker opens its file", "stays"],
+    ["before the worker opens its file", "is renamed again"],
+    ["before the worker opens its file", "is deleted"],
+    // The engine says it starts again, but its word may come only after the version is made (Codex council, 2027-01-01).
+    ["before a failed render opens it again in software", "stays"],
+    ["before a failed render opens it again in software", "is renamed again"],
+  ])("never holds another recording that takes the old name %s and %s", async (when, then) => {
     const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4");
     edits.set(from, { removed: [[0, 9000]] });
     edits.set(other, { removed: [[0, 18000]] });
-    let swapped = false;
+    let swapped = false, left = false;
     reads(async (_source, progress) => {
       if (swapped) return;
       swapped = true;
@@ -744,11 +752,72 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
       await rename(from, to);
       await sharing.sweep(dir);
       await rename(other, from);
-      if (when.includes("again")) progress(0);
+    }, async () => {
+      if (left || then === "stays") return;
+      left = true;
+      if (then === "is renamed again") return rename(from, other);
+      fs.unlinkSync(from);
+      await sharing.removed(from);
     });
     sharing.prepare(from);
     await settle();
     expect(await contents(to, "video")).toEqual(["the bytes of Meeting.mp4"]);
+  });
+
+  it("is given up at once, and made again, when another recording takes the old name", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    edits.set(other, { removed: [[0, 18000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    await rename(from, to);
+    await sharing.sweep(dir);
+    expect(runner.calls.map((call) => call.type)).not.toContain("cancel");
+    await rename(other, from);
+    await sharing.sweep(dir);
+    await settle();
+    expect(runner.calls.filter((call) => call.type === "cancel")).toHaveLength(1);
+    expect(exports()).toMatchObject([{ request: { source: from } }, { request: { source: to } }]);
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+  });
+
+  it("goes on when only the case of its name changes", async () => {
+    const from = recording("meeting.mp4"), to = path.join(dir, "Meeting.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    await rename(from, to);
+    await sharing.sweep(dir);
+    runner.release();
+    await settle();
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports()).toHaveLength(1);
+  });
+
+  it("is not taken for the plain recording that takes its old name while the worker is asked what it is", async () => {
+    const from = recording("Meeting.mp4", MIXED), to = path.join(dir, "Demo.mp4"), other = recording("Plain.mp4");
+    unread.add(from);
+    unread.add(to);
+    const inspect = runner.inspect.bind(runner);
+    let swapped = false;
+    runner.inspect = async (request) => {
+      if (!swapped) {
+        swapped = true;
+        await rename(from, to);
+        fs.renameSync(other, from);
+        runner.descriptions.delete(from);
+        runner.descriptions.set(to, MIXED);
+        // It is not looked at again for now, so the hand-out below has only what was kept of this look.
+        sharing.pace({ held: "the Mac is hot", careful: false });
+      }
+      return inspect(request);
+    };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(swapped).toBe(true));
+    await settle();
+    expect(await sharing.handOut(to, "video"), "not the recording itself, with its camera and every sound apart").toEqual({ preparing: true });
   });
 
   it("copies every one of its Sources from it when another recording takes the old name between two tracks", async () => {
