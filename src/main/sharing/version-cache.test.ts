@@ -233,4 +233,32 @@ describe("the version cache (plan 100)", () => {
     try { await made(versions, "/r/a.mp4", "video", 1, "second"); } finally { for (const spy of [linked, placed, written]) spy.mockRestore(); }
     expect(fs.existsSync(await handed), "a page may still be reading it").toBe(true);
   });
+
+  it("keeps a version made again while its removal waits for an earlier write (2027-01-01)", async () => {
+    const versions = cache();
+    // Two recordings of the same bytes and edit are one version.
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { open } = fs.promises;
+    let letGo!: () => void;
+    let writing = false;
+    const released = new Promise<void>((resolve) => { letGo = resolve; });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      if (!String(args[0]).includes(".part-")) { writing = true; await released; }
+      return open(...args);
+    });
+    try {
+      const moved = versions.moved([["/r/a.mp4", "/r/b.mp4"]]);
+      await vi.waitFor(() => expect(writing).toBe(true));
+      const removed = versions.removeSource("/r/b.mp4", "deleted");
+      const pending = await versions.begin(key);
+      await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+      const again = versions.commit(pending, { source: "/r/c.mp4", kind: "video", content: "content.mp4" });
+      // One that does not wait for the removal is in place by now.
+      await Promise.race([again, new Promise((resolve) => setTimeout(resolve, 500))]);
+      letGo();
+      await Promise.all([moved, removed, again]);
+    } finally { written.mockRestore(); }
+    expect(versions.get(key)?.source).toBe("/r/c.mp4");
+    expect(fs.existsSync(await versions.handOut(versions.get(key)!, "c.mp4"))).toBe(true);
+  });
 });

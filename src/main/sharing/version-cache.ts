@@ -81,8 +81,8 @@ export class VersionCache {
   private readonly pinned = new Map<string, number>();
   /** Entries being put into place, which follow their recording (`moved`) and go with it (`removeSource`) too. */
   private readonly committing = new Set<CacheEntry>();
-  /** Each entry's `entry.json` being updated, one write at a time (`save`). */
-  private readonly saving = new Map<string, Promise<void>>();
+  /** What is being done to each entry's folder, one thing at a time (`inOrder`). */
+  private readonly working = new Map<string, Promise<unknown>>();
   private scanned: Promise<void> | undefined;
   private readonly now: () => number;
 
@@ -175,8 +175,10 @@ export class VersionCache {
       await writeFileAtomic(path.join(pending.dir, "entry.json"), `${JSON.stringify(entry)}\n`);
       const target = path.join(this.deps.root, pending.key);
       // Made again by another path meanwhile (it cannot be: one preparation at a time), or left by a crash: replaced.
-      await fs.promises.rm(target, { recursive: true, force: true });
-      await fs.promises.rename(pending.dir, target);
+      await this.inOrder(pending.key, async () => {
+        await fs.promises.rm(target, { recursive: true, force: true });
+        await fs.promises.rename(pending.dir, target);
+      });
       if (!this.committing.has(entry)) {
         // Before it is anyone's: another recording may be at the path by now, whose versions it would replace.
         await this.removeDir(target, "its recording went while it was put into place");
@@ -237,15 +239,23 @@ export class VersionCache {
     await this.save(entry.key);
   }
 
-  /** Writes the entry `key` as it is once its earlier writes are done, so the last one written is the latest. */
+  /** Writes the entry `key` as it is by its turn, so the last one written is the latest. */
   private async save(key: string): Promise<void> {
-    const saving = (this.saving.get(key) ?? Promise.resolve()).then(async () => {
+    await this.inOrder(key, async () => {
       const entry = this.entries.get(key);
       if (entry) await writeFileAtomic(path.join(this.deps.root, key, "entry.json"), `${JSON.stringify(entry)}\n`);
     }).catch((cause: unknown) => this.deps.log(`versions: could not update ${key}: ${String(cause)}`));
-    this.saving.set(key, saving);
-    await saving;
-    if (this.saving.get(key) === saving) this.saving.delete(key);
+  }
+
+  /**
+   * `work` on the folder of the entry `key` once what was asked of it before is done: a late write never puts back a
+   * folder removed, and a late removal never takes the same version made again.
+   */
+  private async inOrder(key: string, work: () => Promise<void>): Promise<void> {
+    const done = (this.working.get(key) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => undefined);
+    this.working.set(key, settled);
+    try { await done; } finally { if (this.working.get(key) === settled) this.working.delete(key); }
   }
 
   /** Whether `entry` is kept whatever the limit: handed out in the last 24 hours, or held for another reason. */
@@ -255,9 +265,7 @@ export class VersionCache {
 
   async remove(key: string, why: string): Promise<void> {
     if (!this.entries.delete(key)) return;
-    // A write still under way would put its folder back.
-    await this.saving.get(key);
-    await this.removeDir(path.join(this.deps.root, key), why);
+    await this.inOrder(key, () => this.removeDir(path.join(this.deps.root, key), why));
   }
 
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
