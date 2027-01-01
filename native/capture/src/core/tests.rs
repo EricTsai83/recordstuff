@@ -685,23 +685,27 @@ fn a_still_screen_is_encoded_again_every_second() {
 
 #[test]
 fn with_every_slot_on_a_still_screen_is_encoded_at_the_frame_rate() {
-    let mut rig = Rig::new("every-slot");
-    rig.core.encode_every_slot(true);
-    rig.shared.frame(7, Fake::now_ns());
-    let began = Instant::now();
-    rig.core.record().unwrap();
-    std::thread::sleep(Duration::from_millis(1_000));
-    let encoded = rig.encoded.lock().unwrap().clone();
-    let slots = (began.elapsed().as_secs_f64() * 30.0) as usize;
-    rig.stop();
-    // 30 fps for the time it really slept, give or take the first frame and the scheduler.
-    assert!(slots.saturating_sub(3) <= encoded.len() && encoded.len() <= slots + 2, "{} frames in {slots} slots: {encoded:?}", encoded.len());
-    assert!(encoded.iter().all(|&(frame, _, _)| frame == 7));
-    let t0 = encoded[0].1;
-    for (n, &(_, at, _)) in encoded.iter().enumerate().skip(1) {
-        assert_eq!(at, t0 + n as u64 * 33_333_333, "frame {n} on the grid");
-    }
-    assert!(encoded.windows(2).all(|w| w[1].1 > w[0].1));
+    within_one_of_three("the frame rate", |n| {
+        let mut rig = Rig::new(&format!("every-slot-{n}"));
+        rig.core.encode_every_slot(true);
+        rig.shared.frame(7, Fake::now_ns());
+        let began = Instant::now();
+        rig.core.record().unwrap();
+        std::thread::sleep(Duration::from_millis(1_000));
+        let encoded = rig.encoded.lock().unwrap().clone();
+        let slots = (began.elapsed().as_secs_f64() * 30.0) as usize;
+        rig.stop();
+        // A slot missed, doubled or off the grid fails at once, in any attempt: no slow machine causes those.
+        assert!(encoded.len() <= slots + 2, "{} frames in {slots} slots: {encoded:?}", encoded.len());
+        assert!(encoded.iter().all(|&(frame, _, _)| frame == 7));
+        let t0 = encoded[0].1;
+        for (n, &(_, at, _)) in encoded.iter().enumerate().skip(1) {
+            assert_eq!(at, t0 + n as u64 * 33_333_333, "frame {n} on the grid");
+        }
+        // 30 fps for the time it really slept, give or take the first frame and the scheduler. Only falling behind is
+        // tried again: a CI runner had 28 frames in 32 slots (2027-01-01).
+        if slots.saturating_sub(3) <= encoded.len() { Ok(()) } else { Err(format!("{} frames in {slots} slots", encoded.len())) }
+    });
 }
 
 #[test]
