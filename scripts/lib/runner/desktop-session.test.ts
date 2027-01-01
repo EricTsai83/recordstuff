@@ -30,13 +30,13 @@ it("reads the console session lock flag and treats an absent flag as unlocked", 
 it("wakes before checking, refuses a locked session and never holds an assertion for it", async () => {
   const { fake, calls } = probe([true]);
   await expect(beginDesktopRound({ probe: fake, log: vi.fn() })).rejects.toBeInstanceOf(DesktopBlockedError);
-  expect(calls).toEqual(["wake", "locked"]);
+  expect(calls).toEqual(["wake", "display", "locked"]);
 });
 
 it("keeps the display awake for the runner process and releases it once", async () => {
   const { fake, calls, stop } = probe([false]);
   const round = await beginDesktopRound({ probe: fake, log: vi.fn() });
-  expect(calls.slice(0, 4)).toEqual(["wake", "locked", "display", `keepAwake ${process.pid}`]);
+  expect(calls.slice(0, 4)).toEqual(["wake", "display", "locked", `keepAwake ${process.pid}`]);
   expect(round.summary).toContain("session stayed unlocked and the display on");
   round.end(); round.end();
   expect(stop).toHaveBeenCalledOnce();
@@ -84,18 +84,19 @@ it("reads powerd's display-on assertion by its id, and nothing when the display 
 });
 
 it("refuses a display that stays off after the wake, without holding an assertion", async () => {
-  const { fake, calls } = probe([false], "darwin", [{ on: false }]);
+  // macOS reports the session locked while the display is off.
+  const { fake, calls } = probe([true], "darwin", [{ on: false }]);
   await expect(beginDesktopRound({ probe: fake, log: vi.fn() })).rejects.toThrow("the display is off");
-  expect(calls).toEqual(["wake", "locked", "display"]);
+  expect(calls).toEqual(["wake", "display"]);
 });
 
 it.each([
-  { name: "is off when polled", later: { on: false }, how: "the display was off" },
-  { name: "went off and on again between two polls", later: { on: true, period: "0x2" }, how: "off and on again" },
-])("marks a round blocked when the display $name, though the session never locks", async ({ later, how }) => {
+  { name: "is off when polled", locked: [false, false, true, false], later: { on: false }, how: "the display was off" },
+  { name: "went off and on again between two polls", locked: [false], later: { on: true, period: "0x2" }, how: "off and on again" },
+])("marks a round blocked when the display $name, and names the display, not a lock", async ({ locked, later, how }) => {
   vi.useFakeTimers();
   const log = vi.fn();
-  const round = await beginDesktopRound({ probe: probe([false], "darwin", [ON, ON, later, ON]).fake, pollMs: 1000, log });
+  const round = await beginDesktopRound({ probe: probe([...locked], "darwin", [ON, ON, later, ON]).fake, pollMs: 1000, log });
   await vi.advanceTimersByTimeAsync(1000);
   expect(round.lostAt).toBeUndefined();
   await vi.advanceTimersByTimeAsync(1000);

@@ -6,8 +6,10 @@
  * macOS idle timer, so a long unattended round would otherwise reach display
  * sleep and, with a password policy, the lock screen. A lock is never bypassed.
  * The assertion stops idle sleep only: `pmset displaysleepnow`, from another
- * task for example, still turns the display off, which ends a capture, and
- * without a password policy no lock shows it. Either one loses the desktop and
+ * task for example, still turns the display off, which ends a capture. macOS
+ * reports the session locked while the display is off, password or not, and
+ * without one unlocks it as the display returns, so the lock alone misses a
+ * short interruption and misnames a long one. Either one loses the desktop and
  * makes the round blocked, not a pass or a failure.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -94,13 +96,13 @@ export async function beginDesktopRound(options: { probe?: DesktopProbe; pollMs?
     return { lostAt: undefined, summary: "Desktop: not macOS; no display assertion, lock or display check.", end() {} };
   }
   probe.wake();
-  const initial = probe.locked();
-  if (initial) {
-    throw new DesktopBlockedError("the screen is locked. Unlock it and run again; automated desktop tests never bypass a password.");
-  }
   const first = probe.display();
   if (first?.on === false) {
     throw new DesktopBlockedError("the display is off and did not turn on. Turn it on and run again.");
+  }
+  const initial = probe.locked();
+  if (initial) {
+    throw new DesktopBlockedError("the screen is locked. Unlock it and run again; automated desktop tests never bypass a password.");
   }
   const hold = probe.keepAwake(process.pid);
   let lost: { at: string; how: string } | undefined;
@@ -112,8 +114,8 @@ export async function beginDesktopRound(options: { probe?: DesktopProbe; pollMs?
     const display = probe.display();
     if (locked === undefined) lockUnknown = true;
     if (display === undefined) displayUnknown = true;
-    const how = locked ? "the screen was locked"
-      : display?.on === false ? "the display was off"
+    const how = display?.on === false ? "the display was off"
+      : locked ? "the screen was locked"
       : period && display?.period && display.period !== period ? "the display had been off and on again"
       : undefined;
     period = display?.period ?? period;
