@@ -824,9 +824,10 @@ export class RecordingsLibrary {
   }
 
   /**
-   * Folder actions, and recordings' renames and moves, run one at a time (review pass 1, F3): two renames to one name cannot both find it free, so the second
-   * cannot replace the folder the first just made. Another app making that name in the instant between the look and the
-   * rename can still lose an empty folder, which Node offers no exclusive rename to prevent.
+   * Folder actions, and recordings' renames and moves, run one at a time (review pass 1, F3): two renames to one name
+   * cannot both find it free, so the second cannot replace the folder the first just made. Another app making that name
+   * in the instant between the look and the rename can still lose an empty folder, which Node offers no exclusive
+   * rename to prevent.
    */
   private readonly folderQueue = new SerialQueue();
   /** Settles once a folder rename and its waiting recordings' new paths are done. */
