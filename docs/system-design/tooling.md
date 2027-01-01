@@ -275,13 +275,13 @@ Before, every chunk made during the stall was posted and queued (the page's `pen
 
 A page that keeps up, after, against 095's rows at 960 (`--fps 60 --repeat 3 --diagnostics`, reports `084-r7-after-power` and `084-r8-after-standard`): Power saving S 17.8% / 21.6% at 30 / 60 fps, 8.2 / 6.6 points over R (095: 16.8% / 20.4%, 6.8 / 5.2), L 15.2% / 14.9%; Standard S 22.0% / 24.9%, 11.6 / 10.4 points over R (095: 22.6% / 26.4%, 12.0 / 11.6), L 16.0% / 15.8%. Nothing was held and no key frame asked for (0 held, 0 requests), every frame made was drawn (0 missed, 0 gate drops; 550–551 a minute in L, 906–907 or 1,811–1,813 in S), decode and draw p95 6.7–9.2 ms. Standard, with twice Power saving's acknowledgements, is within 095's figures; Power saving's S is about a point above 095's on another day, which the acknowledgements (5 small messages a second) do not explain, so it is read as the rounds' drift.
 
-**Budgets for the open plans (085, 087).** Measured against the same workloads with `--diagnostics`, until a plan measures its own:
+**Budgets the editing plans were held to (085 and 087, both closed in October 2026).** Measured against the same workloads with `--diagnostics`:
 
 - Recording CPU stays within this section's spread of its median (and `CPU_BUDGET`); an optimization counts only when it improves the median by more than that spread and at least 10%, with the recording's integrity checks unchanged.
 - Queues stay bounded as now: no encoder drop, frames waiting for the encoder at most 4, the writer's backlog under 1 MB at Standard quality.
 - The preview delivers what it makes: 0 missed, 0 gate drops and 0 held for a page that keeps up, the port's p95 at most 1 ms, decoding and drawing p95 at most 10 ms at 960 pixels (6 ms at 640 until plan 095's D3 accepted the larger stream's 7.7–9.2 ms); a page that stalls has at most 3 chunks and 512 KiB outstanding and a current picture within two preview ticks plus decoding once it resumes (plan 084).
 - Memory: the capture process at most about 110 MB with the preview (113 MB with the camera), the Studio's renderer about 270 MB; a new cost is reported apart from any saving.
-- The editing plans' (085 and 087) budgets are provisional until each measures its own work; their cost is a new feature's, judged against these baselines rather than hidden in them.
+- Editing's own cost is a new feature's, judged against these baselines rather than hidden in them; its figures are in the [export benchmark](#export-benchmark).
 
 ### Finalization measurement
 
