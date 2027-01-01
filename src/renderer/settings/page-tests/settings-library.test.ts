@@ -2,6 +2,9 @@
 import { expect, it, vi } from "vitest";
 import { click, menu as openMenu } from "../../testing/test-interactions";
 import type { LibraryItemView, SettingsView } from "../../../shared/settings-panel";
+// Loads the page's modules before the test's clock starts. This file is the largest page test, so a run without timings
+// (CI) starts it first, and loading them cold took over half its time; `../settings` below then only mounts the page.
+import "../settings-app";
 
 const item = (id: string, day: string, title: string): LibraryItemView => ({ id, day, title, name: `${id}.mp4`, time: "2:02 PM", duration: "1:23", size: "180 MB",
   thumbnail: `recordstuff-media://thumb/${id}?v=1`, video: `recordstuff-media://video/${id}?v=1` });
