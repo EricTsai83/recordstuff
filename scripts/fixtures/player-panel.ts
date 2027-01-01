@@ -12,9 +12,11 @@
  *   the Settings window focused.
  * - N-P04: ⌘W (Ctrl+W) leaves full screen without closing the window.
  * - N-P05: closing the window while full screen leaves no backing behind.
+ * - N-P06: the edit view's full screen, by the same steps (issue #88): its preview covers the display, the same video
+ *   playing on and the timeline out of sight, and Escape puts the window and the edit view back.
  *
- * The player's controls, keys, drag, rest and wake, the time handed both ways and the 16:9 stage run in the
- * background suite (tests/ui/player.spec.ts). Never a production entry; nothing here ships with the app. Compiled
+ * The player's controls, keys, drag, rest and wake and the stage, and what the edit view plays full screen, run in the
+ * background suite (tests/ui/player.spec.ts, editor.spec.ts). Never a production entry; nothing here ships with the app. Compiled
  * by acceptance-player.mts before Electron loads it.
  */
 import { app, BrowserWindow, ipcMain, protocol, screen } from "electron";
@@ -31,6 +33,7 @@ import { DEFAULT_SETTINGS_SIZE } from "../../src/main/settings/settings-window-s
 import { WindowFullScreen } from "../../src/main/settings/window-full-screen";
 import { makeBackingWindow } from "../../src/main/settings/backing-window";
 import type { Language } from "../../src/shared/i18n";
+import type { EditorView } from "../../src/shared/editing";
 
 const [outDir, root, clips] = (() => {
   const [output, repository, folder] = process.argv.slice(-3);
@@ -117,7 +120,9 @@ async function run(): Promise<boolean> {
   const context = (): AppContext => ({ platform: process.platform, language, outputDir: clips, homeDir: os.homedir(), version: "0.0.0",
     quality: DEFAULT_QUALITY, countdown: 3, countdownSound: true, hotkey: { ...DEFAULT_HOTKEY, registered: true }, notifications: true,
     updates: { enabled: false, state: { kind: "idle" } }, display: { kind: "primary" }, displays: [], library: library.state });
-  const view = () => settingsView({ type: "idle" }, context());
+  /** The open edit as main would send it, never changed here: an 8 s recording with its second second removed. */
+  let editor: EditorView | undefined;
+  const view = () => ({ ...settingsView({ type: "idle" }, context()), ...(editor ? { editor } : {}) });
   // As SettingsWindow wires it: the page's three steps, from its own main frame only, to the app's own controller.
   const fullScreen = new WindowFullScreen({ platform: process.platform, makeBacking: makeBackingWindow,
     display: target => screen.getDisplayMatching(target.getBounds()).bounds, log: message => console.log(message) });
@@ -125,7 +130,14 @@ async function run(): Promise<boolean> {
   ipcMain.handle("settings:read", () => view());
   ipcMain.handle("settings:ready", () => {});
   ipcMain.handle("settings:capture", () => view());
-  ipcMain.handle("settings:choose", () => ({ view: view(), applied: false }));
+  ipcMain.handle("settings:choose", (_event, group: unknown, choice: unknown) => {
+    const id = typeof group === "string" && group.startsWith("recordingEdit:") ? group.slice("recordingEdit:".length) : undefined;
+    const action = (choice as { action?: unknown } | undefined)?.action;
+    if (id === undefined || (action !== "open" && action !== "close")) return { view: view(), applied: false };
+    editor = action === "close" ? undefined : { id, state: "ready", timescale: 90_000, duration: 720_000, seconds: 8, frameRate: 30, removed: [[90_000, 180_000]],
+      skipped: [[90_000, 180_000]], revision: 1, notes: [], outputSeconds: 7, exportable: false, export: { phase: "idle" } };
+    return { view: view(), applied: true };
+  });
   ipcMain.handle("settings:full-screen", async (event, step: unknown) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Invalid settings sender");
     if (step === "drawn") { fullScreen.drawn(window); return true; }
@@ -212,12 +224,48 @@ async function run(): Promise<boolean> {
     third && closeChordLeft && !window.isDestroyed() && afterChord.open, { third, closeChordLeft, destroyed: window.isDestroyed(), ...afterChord });
   const events = await read<string[]>(window, "window.fullScreenEvents");
   record("N-P01 the video was never emptied or loaded again in or out of full screen", events.length === 0, { events });
+  // The edit view, from the card's menu: full screen by its button while it plays, and Escape back.
+  await settle(1100);
+  click(window, (await box(window, "#player-close"))!.x, (await box(window, "#player-close"))!.y);
+  await until(() => read<boolean>(window, `!document.querySelector(".player[data-open]") && document.getAnimations().every(a => a.playState !== "running")`), 3000);
+  // By the page's own click: the card's menu button shows only under the pointer, and a made Enter does not press it.
+  await read(window, `(() => { document.querySelector(".clip-more").click(); return true; })()`);
+  await until(() => read<boolean>(window, `Boolean(document.getElementById("clip-menu-edit"))`), 3000);
+  await settle(300);
+  const edit = await box(window, "#clip-menu-edit");
+  if (!edit) throw new Error("The card's menu has no Edit item to press.");
+  click(window, edit.x, edit.y);
+  await until(() => read<boolean>(window, `document.querySelectorAll("#editor[data-open] .editor-part").length === 3 && document.querySelector("#editor .pc > video").readyState >= 2`), 5000);
+  await settle(400);
+  await read(window, `(() => { const v = document.querySelector("#editor .pc > video"); window.editVideo = v; window.editEvents = [];
+    for (const kind of ["emptied", "loadstart", "pause"]) v.addEventListener(kind, () => window.editEvents.push(kind)); return v.play().then(() => true); })()`);
+  const edited = (): Promise<{ full: boolean; open: boolean; same: boolean; playing: boolean; panel: boolean; box: string; viewport: string; events: string[] }> => read(window, `(() => {
+    const e = document.getElementById("editor"), s = e.querySelector(".editor-stage").getBoundingClientRect(), v = e.querySelector(".pc > video");
+    return { full: e.hasAttribute("data-full-screen"), open: e.hasAttribute("data-open"), same: v === window.editVideo, playing: !v.paused,
+      panel: e.querySelector(".editor-panel").getBoundingClientRect().height > 0, box: Math.round(s.width) + "x" + Math.round(s.height), viewport: innerWidth + "x" + innerHeight, events: window.editEvents }; })()`);
+  const editButton = await box(window, "#editor-fullscreen"), editWindowed = window.getBounds();
+  click(window, editButton!.x, editButton!.y);
+  const editEntered = await until(async () => isFull() && (await edited()).full && backedAsIt(), 3000);
+  const editFull = await edited();
+  move(window, display.width / 2, display.height - 40);
+  await settle(250);
+  await shot(window, "editor-fullscreen-playing.png");
+  press(window, "Escape");
+  const editLeft = await until(async () => !isFull() && !(await edited()).full && !backingShown(), 3000);
+  const editFocused = await until(() => window.isFocused(), 3000);
+  const editAfter = await edited();
+  await shot(window, "editor-after-fullscreen.png");
+  record("N-P06 the edit view's preview covers the display, the same video playing on and the timeline out of sight; Escape puts the window and the edit view back",
+    editEntered && editFull.same && editFull.playing && !editFull.panel && editFull.box === editFull.viewport
+      && editLeft && editFocused && editAfter.open && editAfter.panel && editAfter.same && editAfter.playing && editAfter.events.length === 0
+      && JSON.stringify(window.getBounds()) === JSON.stringify(editWindowed),
+    { editEntered, editFull, editLeft, editFocused, editAfter, bounds: window.getBounds(), editWindowed });
   record("N-P00 the pages ran without console errors", errors.length === 0, { errors });
   // Closed while full screen, its backing shown: the backing goes with it, not just hidden (review, 2026-12-08).
   await settle(1100);
-  const lastButton = await box(window, "#player-fullscreen");
+  const lastButton = await box(window, "#editor-fullscreen");
   click(window, lastButton!.x, lastButton!.y);
-  const fourth = await until(async () => isFull() && (await layout()).full && backedAsIt(), 3000);
+  const fourth = await until(async () => isFull() && (await edited()).full && backedAsIt(), 3000);
   window.close();
   const closedClean = await until(() => window.isDestroyed() && BrowserWindow.getAllWindows().length === 0, 3000);
   record("N-P05 closing the window while full screen leaves no backing window behind", fourth && closedClean, { fourth, closedClean });

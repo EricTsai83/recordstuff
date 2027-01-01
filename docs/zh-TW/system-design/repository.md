@@ -31,7 +31,7 @@
 | 目錄 | 執行於 | 內容 |
 | --- | --- | --- |
 | `src/main/` | 主程序，以及擷取 `utilityProcess` | `index.ts`：建立並接起所有模組的 composition root；其餘每個模組一個資料夾（[見下方](#主程序模組)）；`recording/native-host-process.ts` 是 main 端的第二個入口，在擷取程序中執行 |
-| `src/renderer/` | Renderer 程序 | 頂層放三個 HTML 入口（`settings.html`、`countdown.html`、`video.html`）與放共用 token 及功能排版的 `ui.css`；每個頁面一個資料夾，另有頁面共用的部分（[見下方](#renderer-頁面)） |
+| `src/renderer/` | Renderer 程序 | 頂層放 HTML 入口（`settings.html`、`countdown.html` 等）與放共用 token 及功能排版的 `ui.css`；每個頁面一個資料夾，另有頁面共用的部分（[見下方](#renderer-頁面)） |
 | `src/preload/` | Preload，sandbox | 每個 renderer 各一個：`settings.ts` 承載設定面板的 IPC 契約；`countdown.ts` 提供 overlay 的數值訂閱與取消訂閱；`video.ts` 承載全螢幕 ready／exit |
 | `src/shared/` | 兩邊共用 | 狀態（`state.ts`）、擷取 host 協定、錄影品質運算、設定面板契約、螢幕偏好、外觀、快捷鍵驗證，以及翻譯（`i18n.ts`） |
 
@@ -58,7 +58,6 @@
 | --- | --- |
 | `settings/` | 設定頁：入口、外框（`settings-app.tsx`）、`tabs/` 下每個分頁一個模組、復原與縮放提示、controller（`settings-controller.ts`，是 `controller/` 依職責分開後的唯一介面），以及這個頁面的測試 |
 | `countdown/` | 倒數數字與它專用的 `countdown.css` |
-| `video/` | 全螢幕影片頁 |
 | `player/` | 設定頁與影片頁共用的播放控制 |
 | `components/ui/` | shadcn/ui primitive；app 的差異寫成 variant 或 prop，並記在檔案開頭 |
 | `lib/` | 與頁面無關的工具：`cn`（`utils.ts`）、React 掛載與快捷鍵擷取 |

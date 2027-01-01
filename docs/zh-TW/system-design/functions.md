@@ -285,7 +285,7 @@ Rust 測試放在程式碼旁（`core/tests.rs`、`#[cfg(test)]` 模組、`pipel
 
 [shared/i18n.ts](../../../src/shared/i18n.ts)：`isLanguage(value)` 驗 en／zh-TW；`documentLanguage(language)` 是設定頁與全螢幕頁設定的 `<html lang>`（`zh-Hant` 或 `en`）；`translate(key, language, values)` 預設英文，依 ZH_TW 取得中文模板並代入所有具名 placeholder；編譯器要求 key 的每個 placeholder 都有值，標籤表使用 `PlainMessageKey`（沒有 placeholder 的文案）。`notice(body)` 包裝通知標題與內文；trayModel 的 `text`／`model` helper 產生翻譯與呈現模型。通知函式接受 optional language，預設英文。
 
-[shared/video-player.ts](../../../src/shared/video-player.ts)：`formatDuration(seconds)` 把長度或播放位置寫成 `1:23`，滿一小時為 `1:02:03`，整秒無條件捨去，讓錄影卡片上的長度與播放器的總長一致；未知長度為 `0:00`。`playbackState` 與 `isFullScreenChoice` 驗證全螢幕視窗與播放器送來的內容。
+[shared/video-player.ts](../../../src/shared/video-player.ts)：`formatDuration(seconds)` 把長度或播放位置寫成 `1:23`，滿一小時為 `1:02:03`，整秒無條件捨去，讓錄影卡片上的長度與播放器的總長一致；未知長度為 `0:00`。
 
 ## 權限 — main/permission/permission.ts
 

@@ -28,9 +28,7 @@ import { validateAccelerator, isSettingsShortcut, SETTINGS_SHORTCUT_RESERVED } f
 import { sentences, translate, type Language } from "../../shared/i18n";
 import { originalDragNote } from "../../shared/versions";
 import { ZOOM_KEYS } from "../../shared/shortcut-catalog";
-import { isFullScreenChoice, type FullScreenChoice, type PlaybackEdit } from "../../shared/video-player";
 import { isEditorChoice, type EditorChoice } from "../../shared/editing";
-import type { VideoFullScreen } from "../library/video-fullscreen";
 import type { WindowFullScreen } from "./window-full-screen";
 import type { AppAction, AppContext } from "../app/ui-model";
 
@@ -117,8 +115,6 @@ export interface SettingsWindowOptions {
   help?: (action: FailureHelpAction) => Promise<boolean>;
   /** The edit view's actions for a listed recording (plan 085): resolves whether the action took effect. */
   edit?: (id: string, choice: EditorChoice) => Promise<boolean>;
-  /** The recording's open edit as the full-screen viewer plays it, when its edit view is open (2026-10-27). */
-  editPlayback?: (id: string) => Promise<PlaybackEdit | undefined>;
   /** The Recordings tab's folder actions (recordings-library.ts): the folder made or renamed, or why not. */
   folders?: {
     create: (name: string) => Promise<{ folder: string } | { problem: FolderProblem }>;
@@ -139,8 +135,6 @@ export interface SettingsWindowOptions {
    * (plan 100); false when it is no longer listed, and why not when its Video is still being prepared or failed.
    */
   drag?: (contents: WebContents, id: string, original: boolean) => Promise<boolean | { problem: "preparing" | "failed" }>;
-  /** Plays a listed recording full screen in a window of its own (video-fullscreen.ts). */
-  fullScreen?: Pick<VideoFullScreen, "play" | "close"> & Partial<Pick<VideoFullScreen, "prepare">>;
   /** Plays a recording full screen in this window itself, the video going on (issue #88, window-full-screen.ts). */
   windowFullScreen?: Pick<WindowFullScreen, "enter" | "leave" | "drawn" | "end" | "left" | "isActive" | "blurred" | "focused" | "dispose">;
   /**
@@ -323,8 +317,6 @@ export class SettingsWindow {
       }
       // A result action waits for durable history; it must not hold preference saves or shortcut capture.
       if (typeof group === "string" && group.startsWith("recordingResult:")) return this.applyResult(group, choice, window);
-      // Full screen answers when the viewer leaves it, with where the video is then.
-      if (typeof group === "string" && group.startsWith("recordingFile:") && isFullScreenChoice(choice)) return this.playFullScreen(group, choice, window);
       if (typeof group === "string" && group.startsWith("recordingFile:") && isRenameChoice(choice)) return this.applyRename(group, choice, window);
       if (typeof group === "string" && group.startsWith("recordingFile:") && isMoveChoice(choice)) return this.applyMove(group, choice, window);
       if (group === "libraryFolder") return this.applyFolder(choice, window);
@@ -398,7 +390,6 @@ export class SettingsWindow {
    * Resolves once the window is out of sight, or false when it was opened again first.
    */
   hide(): Promise<boolean> {
-    this.options.fullScreen?.close();
     const window = this.window;
     if (!window || window.isDestroyed()) return Promise.resolve(true);
     this.endFullScreen(window);
@@ -441,8 +432,6 @@ export class SettingsWindow {
     // app forward on its own; without this the panel can open behind the
     // frontmost app, the same reason index.ts focuses before a file dialog.
     if (!inactive) this.options.opened?.();
-    // A video played full screen from this window starts from a page already loaded (video-fullscreen.ts).
-    this.options.fullScreen?.prepare?.();
     if (process.platform === "darwin" && !inactive) app.focus({ steal: true });
     this.options.activated?.();
     const existing = this.window;
@@ -551,8 +540,8 @@ export class SettingsWindow {
       const zoom = this.leaseOf(window) ? undefined : zoomRequest(input, process.platform);
       if (zoom) { event.preventDefault(); this.zoom(zoom); }
     });
-    // Zoom is this window's alone: by default Chromium shares it with every page of the same origin, the full-screen
-    // video and the countdown overlay included.
+    // Zoom is this window's alone: by default Chromium shares it with every page of the same origin, the countdown
+    // overlay included.
     window.webContents.setZoomMode("isolated");
     window.webContents.setZoomFactor(this.zoomFactor());
     window.webContents.on("did-finish-load", () => { if (!window.isDestroyed()) window.webContents.setZoomFactor(this.zoomFactor()); });
@@ -720,8 +709,6 @@ export class SettingsWindow {
   private retire(window: BrowserWindow): void {
     this.release(this.leaseOf(window));
     if (this.window !== window) return;
-    // A video playing full screen for it has nothing left to return to.
-    this.options.fullScreen?.close();
     this.options.windowFullScreen?.end(window);
     this.window = undefined; this.reveal = undefined; this.captureTimedOut = false;
     this.watched = { preview: false, levels: false, studio: false, microphoneLevel: false };
@@ -744,10 +731,7 @@ export class SettingsWindow {
       return;
     }
     if (!target || target.isDestroyed()) return;
-    // The edit view's full-screen window (video-fullscreen.ts) is in the simple full screen and takes no other: the
-    // item leaves it, as the menu role did.
-    if (process.platform === "darwin" && target.isSimpleFullScreen()) target.setSimpleFullScreen(false);
-    else if (target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
+    if (target.isFullScreenable()) target.setFullScreen(!target.isFullScreen());
   }
 
   /** A recording plays full screen in `window` itself, or is on its way in or out (issue #88). */
@@ -910,37 +894,6 @@ export class SettingsWindow {
     const applied = typeof outcome === "boolean" ? outcome : settingsChecked(this.options.state(), this.options.context(), "library", choice);
     const view = this.view();
     return this.deliver({ view, applied, ...(applied ? {} : { failure: translate("Could not complete this action. Try again.", view.language) }) }, recipient);
-  }
-
-  /**
-   * Plays a listed recording full screen over the screen this window is on (video-fullscreen.ts); this window keeps
-   * its size. The source is the listing's own URL for the id, never one the page sent. Answers once the viewer has
-   * left, with where the video was, and gives this window its focus back.
-   */
-  private async playFullScreen(group: string, choice: FullScreenChoice, recipient: BrowserWindow): Promise<SettingsChoiceResult> {
-    const id = group.slice("recordingFile:".length);
-    const item = this.view().library?.items.find(entry => entry.id === id);
-    const fullScreen = this.options.fullScreen;
-    // From the edit view, its edit as main holds it, played as the preview plays it; none open for it is refused.
-    const edit = choice.edited ? await this.options.editPlayback?.(id) : undefined;
-    // While a quit runs nothing new opens, as every other action is refused then (`settingsAction`).
-    if (!item || !fullScreen || recipient.isDestroyed() || this.quitStarted() || (choice.edited && !edit)) {
-      this.log(`settings window: refused ${JSON.stringify({ group, choice: "fullscreen" })}`);
-      const view = this.view();
-      return this.deliver({ view, applied: false }, recipient);
-    }
-    const playback = await fullScreen.play({
-      src: item.video,
-      state: choice.state,
-      display: screen.getDisplayMatching(recipient.getBounds()).bounds,
-      language: this.options.context().language,
-      title: item.title,
-      ...(edit ? { edit } : {}),
-      closed: () => { if (!recipient.isDestroyed() && this.window === recipient) recipient.focus(); },
-    });
-    this.escapeQuietUntil = Date.now() + FULLSCREEN_ESCAPE_QUIET_MS;
-    const view = this.view();
-    return this.deliver({ view, applied: playback !== undefined, ...(playback ? { playback } : {}) }, recipient);
   }
 
   private async applyResult(group: string, choice: unknown, recipient: BrowserWindow): Promise<SettingsChoiceResult> {

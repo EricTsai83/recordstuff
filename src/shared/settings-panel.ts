@@ -7,7 +7,6 @@
  * sends can describe work main did not already offer.
  */
 import type { EditorChoice, EditorView } from "./editing";
-import type { FullScreenChoice, PlaybackState } from "./video-player";
 import type { Language } from "./i18n";
 import type { ErrorCode, RecordingState } from "./state";
 import type { RecordingFailure } from "./recording-result";
@@ -496,8 +495,6 @@ export interface SettingsChoiceResult {
   refused?: true;
   /** Share…: refused only because what it gives is still being prepared (a drag), not because it failed. */
   preparing?: true;
-  /** A recording played full screen: where the video was when the viewer left (video-player.ts). */
-  playback?: PlaybackState;
   /** A renamed or moved recording's new id, so its card keeps the focus. */
   renamed?: string;
   /** The folder a folder action made or renamed, so the tab can show it. */
@@ -521,8 +518,8 @@ export interface SettingsBridge {
   zoomFactor?(): number;
   read(): Promise<SettingsView>;
   capture(armed: boolean): Promise<SettingsView>;
-  /** A choice is an offered option's id, a full-screen request for a recording (video-player.ts), its new name or folder, or a folder action. */
-  choose(group: string, choice: string | FullScreenChoice | RenameChoice | MoveChoice | FolderChoice | EditorChoice | ShareChoice): Promise<SettingsChoiceResult>;
+  /** A choice is an offered option's id, a recording's new name or folder, or a folder action. */
+  choose(group: string, choice: string | RenameChoice | MoveChoice | FolderChoice | EditorChoice | ShareChoice): Promise<SettingsChoiceResult>;
   onChanged(callback: (view: SettingsView) => void): () => void;
   /** RecordStuff was hidden (⌘H); main says so before the window goes out of sight. The preload always offers it. */
   onHidden?(callback: () => void): () => void;

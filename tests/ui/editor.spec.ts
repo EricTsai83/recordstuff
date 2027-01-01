@@ -1066,62 +1066,102 @@ test("a selection's actions float over the line above the timeline, words where 
 });
 
 /**
- * Full screen from the edit view (2026-10-27): the player's full-screen viewer plays the edit as the preview plays it,
- * main handing it the edit it holds. A removed head is skipped as it plays, and leaving hands the place back to the
- * preview.
+ * Full screen from the edit view (2026-10-27; in this window itself since 2027-01-01, issue #88): the preview fills the
+ * window production makes full screen, the same video going on, a removed head skipped as it plays.
  */
-test("full screen from the edit view plays the edit as its preview does, a removed head skipped, and hands its place back", async () => {
+const fullWindow = (): Promise<boolean> => app.evaluate(h => process.platform === "darwin"
+  ? Boolean(h.settingsWindow()?.isAlwaysOnTop()) : Boolean((h.settingsState() as { fullScreen: boolean } | undefined)?.fullScreen));
+const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+
+test("full screen from the edit view plays the same preview on, a removed head skipped, and comes back where it was", async () => {
   await openEditor();
-  const box = (await page.locator(".editor-timeline").boundingBox())!;
-  const y = box.y + box.height / 2;
-  const duration = await read<number>(page, "document.querySelector('#editor .editor-stage video').duration");
+  const line = await box(".editor-timeline");
+  const y = line.y + line.height / 2;
+  const preview = page.locator("#editor .pc > video");
+  const duration = await preview.evaluate((el) => (el as HTMLVideoElement).duration);
   // The first 40% cut: a range dragged past the start, then Delete.
-  await page.mouse.move(box.x + box.width * 0.4, y);
+  await page.mouse.move(line.x + line.width * 0.4, y);
   await page.mouse.down();
-  await page.mouse.move(box.x - 60, y, { steps: 6 });
+  await page.mouse.move(line.x - 60, y, { steps: 6 });
   await page.mouse.up();
   await page.keyboard.press("Delete");
   await expect(page.locator(".editor-part").first()).toHaveAttribute("data-removed", "true");
   await seek(0.2);
+  await preview.evaluate((el) => {
+    const events: string[] = [];
+    Object.assign(window, { fullScreenVideo: el, fullScreenEvents: events });
+    for (const kind of ["emptied", "loadstart"]) el.addEventListener(kind, () => events.push(kind));
+  });
+  const stage = await box("#editor .editor-stage");
   await expect(page.locator("#editor-fullscreen")).toHaveAccessibleName("Full screen");
-  const waiting = app.page("video.html");
   await page.locator("#editor-fullscreen").click();
-  const full = await waiting;
-  await expect(full.locator(".video-edited .edited-layer")).toHaveCount(1);
-  const viewer = full.locator(".pc > video");
-  const at = (): Promise<number> => viewer.evaluate((el) => (el as HTMLVideoElement).currentTime);
+  await expect(page.locator("#editor[data-full-screen]")).toHaveCount(1);
+  await expect.poll(fullWindow).toBe(true);
+  // The picture alone: the whole window, the timeline out of sight, the player's controls with one way back.
+  const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await expect.poll(() => box("#editor .editor-stage")).toEqual({ x: 0, y: 0, ...size });
+  await expect(page.locator("#editor .editor-panel")).toBeHidden();
+  await expect(page.locator("#editor .pc-seek")).toBeVisible();
+  await expect(page.locator("#editor-fullscreen")).toHaveAccessibleName("Exit full screen");
+  await expect(page.locator("#editor-close, #editor-enlarge")).toHaveCount(0);
+  const at = (): Promise<number> => preview.evaluate((el) => (el as HTMLVideoElement).currentTime);
   // Played from inside the removed head, it goes on where the export does, at once: played through, it would take
   // more than 2.5 s to get there.
-  await viewer.evaluate((el) => (el as HTMLVideoElement).play());
+  await preview.evaluate((el) => (el as HTMLVideoElement).play());
   await expect.poll(at, { timeout: 1500 }).toBeGreaterThan(duration * 0.4 - 0.1);
-  await viewer.evaluate((el) => (el as HTMLVideoElement).pause());
-  const there = await at();
-  await full.locator("#exit").click();
-  const preview = (): Promise<number> => page.evaluate(() => (document.querySelector("#editor .editor-stage video") as HTMLVideoElement).currentTime);
-  await expect.poll(async () => Math.abs((await preview()) - there), { timeout: 5000 }).toBeLessThan(0.1);
+  await page.keyboard.press("f");
+  await expect(page.locator("#editor[data-full-screen]")).toHaveCount(0);
+  await expect.poll(fullWindow).toBe(false);
+  // Windowed again as it was, the same video still playing, never loaded again.
+  await expect.poll(() => box("#editor .editor-stage")).toEqual(stage);
+  const after = await preview.evaluate((el) => ({ same: el === (window as unknown as { fullScreenVideo: Element }).fullScreenVideo,
+    paused: (el as HTMLVideoElement).paused, events: (window as unknown as { fullScreenEvents: string[] }).fullScreenEvents }));
+  expect(after).toEqual({ same: true, paused: false, events: [] });
   await expect(page.locator("#editor[data-open]")).toHaveCount(1);
+  await expect(page.locator("#editor .editor-panel")).toBeVisible();
 });
 
-test("full screen from an editable recording's edit view draws its camera where the scene puts it and plays its second sound", async () => {
+test("full screen from an editable recording's edit view draws its camera in the picture, where a press is the player's", async () => {
   const description = { version: 1, sounds: ["system", "microphone"], camera: { width: 0.2, height: 0.3, rounding: 0.15, x: 0.97, y: 0.05, mirror: false } };
   fs.writeFileSync(`${clip}.editable.json`, JSON.stringify(description));
   await openEditor();
   await expect(page.locator("#editor-camera video")).toHaveAttribute("src", /^recordstuff-media:\/\/preview\/\d+\/camera$/);
-  const cameraSrc = await page.locator("#editor-camera video").getAttribute("src");
+  const camera = await page.locator("#editor-camera video").elementHandle();
   // F from the timeline too, not only from the picture (Codex's review).
   await page.locator("#editor .editor-timeline").focus();
-  const waiting = app.page("video.html");
   await page.keyboard.press("f");
-  const full = await waiting;
-  await expect(full.locator(".edited-camera video")).toHaveAttribute("src", cameraSrc!);
-  await expect(full.locator(".edited-layer audio")).toHaveAttribute("src", /^recordstuff-media:\/\/preview\/\d+\/secondSound$/);
-  // Placed as the edit view places it: at the picture's top right, its own size.
+  await expect(page.locator("#editor[data-full-screen]")).toHaveCount(1);
+  await expect.poll(fullWindow).toBe(true);
+  // The same camera and second sound go on, the camera where the scene puts it in the larger picture: its width 20% of
+  // the picture's height, at the top right.
   await expect.poll(async () => {
-    const bubble = await full.locator(".edited-camera").boundingBox();
-    const picture = await full.locator(".pc > video").boundingBox();
-    return Boolean(bubble && picture && bubble.width > 20 && bubble.x + bubble.width > picture.x + picture.width * 0.7 && bubble.y < picture.y + picture.height * 0.4);
+    const bubble = await box("#editor-camera"), stage = await box("#editor .editor-stage");
+    const width = Math.min(stage.width, stage.height * 16 / 9), left = stage.x + (stage.width - width) / 2;
+    return Math.abs(bubble.width / (width * 9 / 16) - 0.2) < 0.01 && bubble.x + bubble.width > left + width * 0.9 && bubble.y < stage.y + stage.height * 0.3;
   }).toBe(true);
-  await expect(full.locator(".edited-camera")).not.toHaveAttribute("data-hidden");
-  await full.keyboard.press("Escape");
+  expect(await page.locator("#editor-camera video").evaluate((el, was) => el === was, camera)).toBe(true);
+  await expect(page.locator("#editor .editor-overlay audio")).toHaveAttribute("src", /^recordstuff-media:\/\/preview\/\d+\/secondSound$/);
+  // Part of the picture: a drag over it moves nothing and chooses nothing, and a double-click on it leaves full screen.
+  const before = await box("#editor-camera");
+  const middle = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x - 120, middle.y + 80, { steps: 4 });
+  await page.mouse.up();
+  expect(await box("#editor-camera")).toEqual(before);
+  await expect(page.locator(".editor-camera-handle")).toHaveCount(0);
+  await page.mouse.dblclick(middle.x, middle.y);
+  await expect(page.locator("#editor[data-full-screen]")).toHaveCount(0);
   await expect(page.locator("#editor[data-open]")).toHaveCount(1);
+  await expect(page.locator("#editor-camera")).toHaveAttribute("tabindex", "0");
+});
+
+test("F in a popup over the edit view does not go full screen behind it", async () => {
+  await openEditor();
+  await page.locator("#editor-keys").click();
+  const popup = page.locator("#editor-keys-popup[data-open]");
+  await expect(popup).toHaveCount(1);
+  await popup.press("f");
+  await page.waitForTimeout(300);
+  await expect(page.locator("#editor[data-full-screen]")).toHaveCount(0);
 });

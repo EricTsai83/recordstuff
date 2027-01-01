@@ -48,18 +48,14 @@ import {
 } from "./library";
 import {
   closePlayer,
-  exitFullScreen,
-  fullScreenEnded,
-  fullScreenPending,
-  markEscapeClosed,
   playFullScreen,
   playerHidden,
   playerVideo,
   playingItem,
-  settlingEscape,
 } from "./player";
+import { exitFullScreen, fullScreenEnded, fullScreenPending, markEscapeClosed, settlingEscape } from "./full-screen";
 import { disposeInfo, forgetInfo, hideInfo } from "./info";
-import { editingItem, editorVideo, forgetEditor } from "./editor";
+import { editingItem, editorVideo, forgetEditor, playEditorFullScreen } from "./editor";
 import { dismissToast, disposeToast, followToast, restoring, toastState } from "./toast";
 import { keepUnchanged } from "../../lib/keep-unchanged";
 
@@ -664,7 +660,7 @@ export function start(): () => void {
       event.preventDefault();
       return;
     }
-    // Full screen, Escape and ⌘W (Ctrl+W) leave it and the player stays, wherever focus is (review, 2026-12-08).
+    // Full screen, Escape and ⌘W (Ctrl+W) leave it and the player or the edit view stays, wherever focus is (review, 2026-12-08).
     if (fullScreenPending && (event.key === "Escape" || isCloseChord(event, platform()))) {
       event.preventDefault();
       if (!event.repeat) exitFullScreen();
@@ -723,7 +719,7 @@ export function start(): () => void {
   listen(document, "fullscreenchange", () => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
-      void playFullScreen();
+      void (editingItem ? playEditorFullScreen() : playFullScreen());
     }
   });
   listen(window, "focus", () => {
