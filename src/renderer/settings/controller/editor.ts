@@ -17,11 +17,10 @@ import {
   volumeAt, volumeStretchesOf, withCameraHidden, withVolumeStretches, type EditScene, type VolumeInput,
 } from "../../../shared/editable";
 import { EditMix, FOLLOWED_EVENTS, followMedia, mixScene, watchSkipped } from "../../player/edited-playback";
-import { playbackOf } from "../../player/player-state";
-import type { FullScreenChoice, PlaybackState } from "../../../shared/video-player";
 import { translate } from "../../../shared/i18n";
 import type { CopyForm } from "../../../shared/provenance";
 import { announce, draw, focus, render, subscribe, view } from "./core";
+import { afterFullScreen, fullScreenLayout, toggleFullScreen, type FullScreenPicture } from "./full-screen";
 import { forgetMenu } from "./library";
 import { openPlayer, playingItem } from "./player";
 
@@ -163,6 +162,8 @@ export function closeEditor(restore = true): Promise<void> {
   const item = editingItem;
   if (!item || closing === item) return Promise.resolve();
   if (editorView()?.export.phase === "exporting") return Promise.resolve();
+  // Full screen (Play on a saved copy's toast, or the recording gone from the list): the window comes back first.
+  if (fullScreenLayout("editor")) return new Promise<void>((resolve) => { afterFullScreen(PICTURE, resolve); }).then(() => closeEditor(restore));
   editorVideo?.pause();
   closing = item;
   return saved().finally(() => {
@@ -344,7 +345,7 @@ const followers: Array<[string, () => void]> = FOLLOWED_EVENTS.map(([name, exact
   if (name === "pause" || name === "seeked" || name === "volumechange") syncPreviewAudio();
 }]);
 
-/** The preview's sound (plan 087), shared with the full-screen viewer (`EditMix`). */
+/** The preview's sound (plan 087), full screen included. */
 const mix = new EditMix();
 
 /** The scene shown now: the draft being moved, or the one saved. */
@@ -474,47 +475,21 @@ export function togglePlayback(): void {
   else editorVideo.pause();
 }
 
-/** A full-screen viewer open from the edit view, until it is left. */
-export let editorFullScreenPending = false;
+/** The edit view as full-screen.ts shows it; nothing to show while it closes, or the window would stay full screen without it. */
+const PICTURE: FullScreenPicture = { name: "editor", recording: () => (editingItem === closing ? undefined : editingItem?.id), video: () => editorVideo };
 
 /**
- * Full screen from the edit view (2026-10-27, the maintainer's request), as the player's: the full-screen viewer plays
- * the edit as the preview plays it (main hands it the edit it holds, `PlaybackEdit`), from where the preview stands;
- * left, the preview takes up where the viewer was.
+ * Full screen from the edit view, or back out of it (2026-10-27, the maintainer's request): the preview itself fills the
+ * display, as the player does (issue #88), so the edit plays on as it stands, a change still saving included.
  */
-export async function playEditorFullScreen(): Promise<void> {
-  if (!editingItem || !editorVideo || editorFullScreenPending || editorView()?.state !== "ready") return;
-  // The edit as saved is what main hands the viewer: a change still saving or queued is waited for first, as Export
-  // waits (Codex's review), so the viewer plays what the preview shows.
-  editorFullScreenPending = true;
-  draw();
-  const item = editingItem;
-  await saved();
-  const video = editorVideo;
-  if (editingItem?.id !== item.id || !video || editorView()?.state !== "ready") {
-    editorFullScreenPending = false;
-    draw();
-    return;
+export function playEditorFullScreen(): Promise<void> {
+  if (!fullScreenLayout("editor")) {
+    if (editorView()?.state !== "ready") return Promise.resolve();
+    // The timeline goes out of sight under the pointer: a picture skimmed to gives way to the playhead now, not when the
+    // pointer next moves, which would pull the video back from where it had played to.
+    endSkim();
   }
-  const state = playbackOf(video);
-  video.pause();
-  let end: PlaybackState = { ...state, playing: false };
-  try {
-    const result = await window.settings.choose(`recordingFile:${item.id}`, { action: "fullscreen", state, edited: true } satisfies FullScreenChoice);
-    render(result.view);
-    end = result.playback ?? end;
-  } catch {
-    /* No viewer opened: the preview stays where it was, paused. */
-  } finally {
-    editorFullScreenPending = false;
-    draw();
-  }
-  if (editingItem?.id !== item.id || editorVideo !== video) return;
-  video.volume = end.volume;
-  video.muted = end.muted;
-  video.currentTime = end.time;
-  if (end.playing) void video.play().catch(() => undefined);
-  video.focus({ preventScroll: true });
+  return toggleFullScreen(PICTURE);
 }
 
 /** Enlarge preview on or off (T, or its button); the focus goes to the picture, or back to the timeline. */

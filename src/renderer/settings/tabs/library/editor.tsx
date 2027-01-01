@@ -11,7 +11,7 @@
  * (2026-10-26): its own volume, or a stretch's (muted, or a percent), set over the selection by the Volume popup (V).
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { Keyboard, Maximize, Merge, Mic, MicOff, PanelBottomClose, PanelBottomOpen, Pause, Play, Redo2, RotateCcw, Scissors, Trash2, Undo2, Upload, UserRound, UserRoundX, Volume2, VolumeX, X } from "lucide-react";
+import { Keyboard, Maximize, Merge, Mic, MicOff, Minimize, PanelBottomClose, PanelBottomOpen, Pause, Play, Redo2, RotateCcw, Scissors, Trash2, Undo2, Upload, UserRound, UserRoundX, Volume2, VolumeX, X } from "lucide-react";
 import type { LibraryItemView } from "../../../../shared/settings-panel";
 import type { EditorView, EditRange } from "../../../../shared/editing";
 import type { CopyForm } from "../../../../shared/provenance";
@@ -147,7 +147,7 @@ function ExportToaster() {
       <ToastViewport
         aria-live="off"
         aria-label={model.text("Notifications")}
-        className={`absolute inset-x-auto right-3 sm:right-3 w-[min(24rem,calc(100%-24px))] sm:w-[min(24rem,calc(100%-24px))] ${model.enlarged ? "bottom-21" : "bottom-14"}`}
+        className={`absolute inset-x-auto right-3 sm:right-3 w-[min(24rem,calc(100%-24px))] sm:w-[min(24rem,calc(100%-24px))] ${model.fullScreenLayout("editor") ? "bottom-28" : model.enlarged ? "bottom-21" : "bottom-14"}`}
       >
         <ExportToasts />
       </ToastViewport>
@@ -196,7 +196,8 @@ function TimelineStrip({ source }: { source: string }) {
     const target = canvas.current;
     if (!target) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = (): void => setSize(target.clientWidth > 0 ? `${target.clientWidth}×${target.clientHeight}@${window.devicePixelRatio || 1}` : undefined);
+    // Out of sight (enlarged or full screen) it has no width and keeps its pictures for when it is back at the same size.
+    const read = (): void => { if (target.clientWidth > 0) setSize(`${target.clientWidth}×${target.clientHeight}@${window.devicePixelRatio || 1}`); };
     read();
     if (typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(read, STRIP_SETTLE_MS); });
@@ -241,6 +242,8 @@ function TimelineStrip({ source }: { source: string }) {
 
 /** Keys of the edit view that are not the player's: Split, Remove or keep, Undo, Redo. */
 function editorKey(event: React.KeyboardEvent): void {
+  // Full screen, Escape leaves it and the edit view stays, what is chosen in it included (issue #88).
+  if (model.escapeFullScreen(event)) return;
   const target = event.target as HTMLElement;
   // A slider's input takes Undo and Redo as the rest of the view does (a native round of 2026-10-26: ⌘Z on a volume did
   // nothing); a field that takes text keeps its own.
@@ -253,10 +256,12 @@ function editorKey(event: React.KeyboardEvent): void {
   if (redo || (command && !event.shiftKey && !event.altKey && key === "z")) {
     event.preventDefault();
     event.stopPropagation();
-    void (redo ? model.redoEdit() : model.undoEdit());
+    // Full screen only plays: nothing out of sight changes.
+    if (!model.fullScreenPending) void (redo ? model.redoEdit() : model.undoEdit());
     return;
   }
   if (event.metaKey || event.ctrlKey || event.altKey || slider) return;
+  const full = model.fullScreenPending;
   // On the timeline, as in other editors: Space plays or pauses, and ← → step a frame (Shift, a second). A part is a
   // button, which Space would otherwise press.
   const onTimeline = target.closest(".editor-trimmer") !== null;
@@ -270,16 +275,18 @@ function editorKey(event: React.KeyboardEvent): void {
     model.stepPlayhead((event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 0 : 1), event.shiftKey ? (event.key === "ArrowLeft" ? -1 : 1) : 0);
     return;
   }
-  if (key === "t") {
+  if (key === "t" && !full) {
     event.preventDefault();
     model.toggleEnlarged();
   } else if (key === "f") {
     // Full screen from anywhere in the view, the timeline included, as the shortcuts list says (Codex's review); the
-    // player takes its own F first when it has the focus.
+    // player takes its own F first when it has the focus. A held F goes in or out once. In a popup or a dialog over the
+    // view it does nothing: the popup would be left over the picture, with what it belongs to out of sight.
+    if (target.closest('[role="dialog"]')?.id !== "editor") return;
     event.preventDefault();
-    void model.playEditorFullScreen();
-  } else if (model.enlarged) {
-    // Enlarged, the timeline's keys wait for it to come back; Space and the arrows are the player's.
+    if (!event.repeat) void model.playEditorFullScreen();
+  } else if (model.enlarged || full) {
+    // Enlarged or full screen, the timeline's keys wait for it to come back; Space and the arrows are the player's.
     return;
   } else if (key === "s") {
     event.preventDefault();
@@ -305,12 +312,15 @@ export function EditorDialog() {
   const editor = model.editorView();
   const language = model.view?.language ?? "en";
   const exporting = editor?.export.phase === "exporting";
+  // Full screen (issue #88): this dialog as the picture alone, as the player's, playing the edit as the preview does.
+  const full = model.fullScreenLayout("editor");
+  const fullScreenLabel = model.text(full ? "Exit full screen" : "Full screen");
   // Every view drawn: an editable recording's gains at its scene, any other recording's at unity (plan 087).
   useEffect(() => model.syncPreviewAudio());
-  // Enlarge preview and full screen, together where a player keeps them (2026-10-27).
+  // Enlarge preview and full screen, together where a player keeps them (2026-10-27); full screen, only the way back.
   const viewButtons = (
     <>
-      <ControlTooltip label={`${model.text(model.enlarged ? "Show the timeline" : "Enlarge preview")} (T)`}>
+      {!full && <ControlTooltip label={`${model.text(model.enlarged ? "Show the timeline" : "Enlarge preview")} (T)`}>
         <Button
           variant="media"
           size="icon-media"
@@ -321,17 +331,17 @@ export function EditorDialog() {
         >
           {model.enlarged ? <PanelBottomOpen /> : <PanelBottomClose />}
         </Button>
-      </ControlTooltip>
-      <ControlTooltip label={`${model.text("Full screen")} (F)`}>
+      </ControlTooltip>}
+      <ControlTooltip label={`${fullScreenLabel} (F)`}>
         <Button
           variant="media"
-          size="icon-media"
+          size={full ? "icon-xl" : "icon-media"}
           id="editor-fullscreen"
-          aria-label={model.text("Full screen")}
-          aria-disabled={model.editorFullScreenPending || editor?.state !== "ready" || undefined}
+          aria-label={fullScreenLabel}
+          aria-disabled={(!full && editor?.state !== "ready") || undefined}
           onClick={() => void model.playEditorFullScreen()}
         >
-          <Maximize />
+          {full ? <Minimize /> : <Maximize />}
         </Button>
       </ControlTooltip>
     </>
@@ -342,7 +352,8 @@ export function EditorDialog() {
       open={Boolean(model.editingItem)}
       onOpenChange={(open, details) => {
         // Escape never closes it (2026-10-26): it lets go of a selection instead. An open popup inside takes it first.
-        if (open) return;
+        // Full screen, Escape leaves that alone (editorKey, core.ts), and nothing else closes the view from there.
+        if (open || model.fullScreenPending) return;
         if (details.reason === "escape-key") model.escapeEditor();
         else void model.closeEditor();
       }}
@@ -353,10 +364,12 @@ export function EditorDialog() {
         overlayClassName="bg-media-backdrop supports-backdrop-filter:backdrop-blur-none"
         // The whole window but its margins, as the player's (2026-10-25, at the maintainer's request: a picture sized
         // to 16:9 over the panel left wide bands of the page either side): the panel at the foot, the stage taking the
-        // rest of the height, the picture contained in it. A window too short for both scrolls.
-        className="editor flex h-[calc(100dvh-2*var(--dialog-margin)-var(--dialog-top-reserve))] w-[calc(100vw-2*var(--dialog-margin))] max-w-none flex-col gap-0 overflow-y-auto rounded-xl p-0 shadow-player ring-0 sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)]"
+        // rest of the height, the picture contained in it. A window too short for both scrolls. Full screen it is the
+        // window's four edges, as the player's (dialogs.tsx), and nothing in it moves by transition.
+        className="editor transition-none data-full-screen:inset-0 data-full-screen:h-full data-full-screen:w-full data-full-screen:translate-x-0 data-full-screen:translate-y-0 data-full-screen:rounded-none data-full-screen:shadow-none data-full-screen:overflow-hidden flex h-[calc(100dvh-2*var(--dialog-margin)-var(--dialog-top-reserve))] w-[calc(100vw-2*var(--dialog-margin))] max-w-none flex-col gap-0 overflow-y-auto rounded-xl p-0 shadow-player ring-0 sm:max-w-none top-[calc(50%+var(--dialog-top-reserve)/2)]"
         data-id={item?.id}
         data-enlarged={model.enlarged || undefined}
+        data-full-screen={full ? "" : undefined}
         showCloseButton={false}
         initialFocus={() => model.editorVideo}
         finalFocus={false}
@@ -375,7 +388,7 @@ export function EditorDialog() {
             <Player
               id="editor-player"
               source={item.video}
-              title={translate("Edit {title}", language, { title: item.title })}
+              title={full ? item.title : translate("Edit {title}", language, { title: item.title })}
               meta={[phrases([item.day, item.time], language), item.duration, item.size].filter(Boolean).join(" · ")}
               language={language}
               videoRef={model.attachEditorVideo}
@@ -383,15 +396,16 @@ export function EditorDialog() {
               crossOrigin="anonymous"
               error={model.editorPreviewError}
               onError={model.editorPreviewFailed}
-              // The player's own controls only while the preview is enlarged, the timeline then out of sight (2026-10-27).
-              controls={model.enlarged}
+              // The player's own controls only while the timeline is out of sight, enlarged (2026-10-27) or full screen.
+              controls={model.enlarged || full}
+              large={full}
               // A double-click or F plays the edit full screen, as the player's (2026-10-27).
               onDoubleClick={() => void model.playEditorFullScreen()}
               fullScreen={() => void model.playEditorFullScreen()}
               // Enlarged, the two ways to see it larger sit at the end of the player's own controls, as its full screen
               // does; otherwise at the picture's bottom right (2026-10-27, the maintainer's review: by Close they were
               // in the wrong corner, where a player keeps them).
-              trailing={model.enlarged ? viewButtons : null}
+              trailing={model.enlarged || full ? viewButtons : null}
               close={
                 <>
                 {model.editorPreviewError && (
@@ -400,7 +414,7 @@ export function EditorDialog() {
                     {model.text("Reload preview")}
                   </Button>
                 )}
-                <ControlTooltip label={exporting ? model.text("Cancel saving the copy to close") : model.text("Close")}>
+                {!full && <ControlTooltip label={exporting ? model.text("Cancel saving the copy to close") : model.text("Close")}>
                   <Button
                     variant="media"
                     size="icon-media"
@@ -411,13 +425,13 @@ export function EditorDialog() {
                   >
                     <X />
                   </Button>
-                </ControlTooltip>
+                </ControlTooltip>}
                 </>
               }
             />
           )}
           {item && editor?.state === "ready" && editor.editable && <EditorCamera editor={editor} />}
-          {item && !model.enlarged && <div className="editor-view-buttons">{viewButtons}</div>}
+          {item && !model.enlarged && !full && <div className="editor-view-buttons">{viewButtons}</div>}
           {/* Over the stage's foot, inside the dialog, so the dialog neither covers it nor takes its clicks as outside.
               Only while the view is open, its own Base UI list. */}
           {model.editingItem && <ExportToaster />}

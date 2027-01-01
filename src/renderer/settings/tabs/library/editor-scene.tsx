@@ -163,9 +163,18 @@ export function EditorCamera({ editor }: { editor: EditorView }) {
   const now = useCameraNow(camera, editor.timescale, editor.duration);
   // A hidden bubble leaves with the focus, which no blur reports: shown again, it is not selected.
   useEffect(() => { if (!now.shown) setSelected(false); }, [now.shown]);
-  // Only an export holds the scene still: a change saving meanwhile queues (controller's changeScene), so the controls
-  // keep the keyboard's focus.
-  const busy = editor.export.phase === "exporting";
+  // Full screen (issue #88) the camera is part of the picture: neither held, selected nor reached by Tab, and a press
+  // on it is the player's.
+  const full = model.fullScreenLayout("editor");
+  // One held as full screen begins is let go: the picture under the pointer is about to change size.
+  useEffect(() => {
+    if (!full || !drag.current) return;
+    drag.current = undefined;
+    model.dropSceneDraft();
+  }, [full]);
+  // Besides, only an export holds the scene still: a change saving meanwhile queues (controller's changeScene), so the
+  // controls keep the keyboard's focus.
+  const busy = full || editor.export.phase === "exporting";
   // The second sound (with a mix, plan 098, the first too) plays beside the recording whether or not a camera is shown.
   const sound = (
     <>
@@ -277,9 +286,9 @@ export function EditorCamera({ editor }: { editor: EditorView }) {
         {sound}
         {camera.shown && (
           <>
-            {/* Hidden here, paused: its place as an outline that says so (2026-10-26), never while playing, as the
+            {/* Hidden here, paused: its place as an outline that says so (2026-10-26), never while playing or full screen, as the
                 export holds nothing there. */}
-            {!now.shown && now.paused && (
+            {!now.shown && now.paused && !full && (
               // It takes the pointer's press, so a press on it does not reach the player behind and play it (Codex's
               // computer-use round): nothing there to take hold of while the camera is hidden.
               <div className="editor-camera-ghost" style={{ ...box, borderRadius: radius }} aria-hidden="true"
@@ -293,10 +302,10 @@ export function EditorCamera({ editor }: { editor: EditorView }) {
               id="editor-camera"
               className="editor-camera"
               role="button"
-              tabIndex={now.shown ? 0 : -1}
+              tabIndex={now.shown && !full ? 0 : -1}
               aria-label={label}
               aria-disabled={busy || undefined}
-              aria-hidden={now.shown ? undefined : true}
+              aria-hidden={now.shown && !full ? undefined : true}
               data-hidden={now.shown ? undefined : true}
               data-dragging={drag.current?.moved ? true : undefined}
               data-selected={(selected && !busy) || undefined}
@@ -542,6 +551,9 @@ export function OverallVolume({ editor }: { editor: EditorView }) {
   const editable = editor.editable;
   const scene = editable && model.editorScene(editor);
   const [open, setOpen] = useState(false);
+  // Full screen (issue #88) is the picture alone: it closes, and the first Escape is then full screen's.
+  const full = model.fullScreenLayout("editor");
+  useEffect(() => { if (full) setOpen(false); }, [full]);
   // Escape closes it first, wherever the focus is in the view (a native round of 2026-10-26: with the focus moved on to
   // Play, Escape left it open), before the view's own Escape lets go of a selection.
   useEffect(() => {

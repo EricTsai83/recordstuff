@@ -971,7 +971,6 @@ describe("an editable recording (plan 087)", () => {
     expect(firstSound).toMatch(/^recordstuff-media:\/\/preview\/\d+\/firstSound$/);
     expect(await (await ctx.editing.previewResponse(new Request(firstSound!))!).text()).toBe("the sound1");
     expect(await (await ctx.editing.previewResponse(new Request(secondSound!))!).text()).toBe("the sound2");
-    expect(await ctx.editing.playback("rec")).toMatchObject({ editable: { mix: true, preview: { firstSound, secondSound } } });
     const scene = { camera: { x: 0.97, y: 0.05, width: 0.2, height: 0.3, shown: true }, volumes: { system: 100, microphone: 50 } };
     expect(await ctx.editing.choose("rec", { action: "save", removed: [], revision: 0, scene })).toBe(true);
     expect(await ctx.editing.choose("rec", { action: "export" })).toBe(true);
@@ -1099,30 +1098,6 @@ describe("an editable recording (plan 087)", () => {
       expect(ctx.editing.view()!.editable).not.toHaveProperty("camera");
       expect(ctx.editing.view()!.editable!.scene).not.toHaveProperty("camera");
     });
-  });
-
-  it("hands the full-screen viewer the open edit as its preview plays it, once the preview tracks are made, and nothing for another recording", async () => {
-    let finish!: () => void;
-    const worker = runner(undefined, DESCRIPTION);
-    const extract = worker.extract.getMockImplementation()!;
-    worker.extract.mockImplementation(async (request) => {
-      if (request.track === "camera") await new Promise<void>((resolve) => { finish = resolve; });
-      return extract(request);
-    });
-    const ctx = setup({}, worker);
-    expect(await ctx.editing.playback("rec")).toBeUndefined();
-    await ctx.editing.choose("rec", { action: "open" });
-    expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 })).toBe(true);
-    await vi.waitFor(() => expect(worker.extract).toHaveBeenCalled());
-    // Asked while the camera is still being copied: it waits for it (Codex's review), so the viewer has its URL.
-    let answered = false;
-    const asked = ctx.editing.playback("rec").then((edit) => { answered = true; return edit; });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(answered).toBe(false);
-    finish();
-    const edit = await asked;
-    expect(edit).toMatchObject({ timescale: 90_000, editable: { sounds: ["system", "microphone"], preview: { camera: expect.stringMatching(/^recordstuff-media:\/\/preview\/\d+\/camera$/) } } });
-    expect(await ctx.editing.playback("other")).toBeUndefined();
   });
 
   it("removes the preview tracks a crash left at the next launch", async () => {

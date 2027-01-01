@@ -1,9 +1,8 @@
 /**
- * An edit played as it will export, without an export (plan 085's preview, 2026-10-27 shared with the full-screen
- * viewer): the recording plays, a frame in a removed range jumps to where the export goes on, an editable recording's
+ * An edit played as it will export, without an export (plan 085's preview): the recording plays, a frame in a removed range jumps to where the export goes on, an editable recording's
  * camera and second sound (with a mix, plan 098, both inputs' own sounds) follow it, and the sounds go through Web
  * Audio at the scene's volumes and the export's soft
- * limit. The edit view's preview and the full-screen viewer play an edit with these, so both play it alike.
+ * limit. The edit view's preview plays with these, full screen too, where it is the same preview (issue #88).
  */
 import { softLimit } from "../../shared/audio-volume";
 import type { EditRange } from "../../shared/editing";

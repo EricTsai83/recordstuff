@@ -90,7 +90,6 @@ import { UpdateChecker, fetchVersion, downloadPageUrl } from "./app/updates";
 import { createActionHandler } from "./actions/actions";
 import { AppTray } from "./menus/tray";
 import { AppMenu } from "./menus/app-menu";
-import { VideoFullScreen } from "./library/video-fullscreen";
 import { SettingsWindow } from "./settings/settings-window";
 import { WindowFullScreen } from "./settings/window-full-screen";
 import { makeBackingWindow } from "./settings/backing-window";
@@ -1092,7 +1091,6 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     rename: (id, name) => sharing.during(() => library.rename(id, name)),
     move: (id, folder) => sharing.during(() => library.move(id, folder)),
     edit: (id, choice) => editing.choose(id, choice),
-    editPlayback: (id) => editing.playback(id),
     folders: {
       create: name => library.createFolder(name),
       // A category renamed or deleted here keeps or drops its favorite and the remembered choice with it (2026-10-09).
@@ -1210,14 +1208,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       if (process.platform !== "darwin") return false;
       return shell.openExternal("x-apple.systempreferences:com.apple.settings.Storage").then(() => true, () => false);
     },
-    fullScreen: new VideoFullScreen({
-      preloadPath: path.join(__dirname, "../preload/video.js"),
-      htmlPath: path.join(__dirname, "../renderer/video.html"),
-      devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? new URL("video.html", process.env["ELECTRON_RENDERER_URL"]).href : undefined,
-      platform: process.platform,
-      log,
-    }),
-    // The recordings player's full screen (issue #88): this window itself, made full screen at once.
+    // The recordings player's and the edit view's full screen (issue #88): this window itself, made full screen at once.
     windowFullScreen: new WindowFullScreen({
       platform: process.platform,
       makeBacking: makeBackingWindow,

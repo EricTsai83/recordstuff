@@ -98,7 +98,7 @@ const context: AppContext = {
 };
 
 /** A panel wired to a mutable copy of the committed settings. */
-function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: SettingsWindowOptions["levels"]; cameraPreview?: SettingsWindowOptions["cameraPreview"]; act?: (action: AppAction) => Promise<boolean | void>; state?: () => RecordingState; geometry?: SettingsWindowOptions["geometry"]; opened?: () => void; closed?: () => void; fullScreen?: SettingsWindowOptions["fullScreen"]; windowFullScreen?: SettingsWindowOptions["windowFullScreen"]; quitRequested?: () => boolean; drag?: SettingsWindowOptions["drag"]; rename?: SettingsWindowOptions["rename"]; move?: SettingsWindowOptions["move"]; folders?: SettingsWindowOptions["folders"]; share?: SettingsWindowOptions["share"] } = {}) {
+function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: SettingsWindowOptions["levels"]; cameraPreview?: SettingsWindowOptions["cameraPreview"]; act?: (action: AppAction) => Promise<boolean | void>; state?: () => RecordingState; geometry?: SettingsWindowOptions["geometry"]; opened?: () => void; closed?: () => void; windowFullScreen?: SettingsWindowOptions["windowFullScreen"]; quitRequested?: () => boolean; drag?: SettingsWindowOptions["drag"]; rename?: SettingsWindowOptions["rename"]; move?: SettingsWindowOptions["move"]; folders?: SettingsWindowOptions["folders"]; share?: SettingsWindowOptions["share"] } = {}) {
   const live = { ...context };
   let state: RecordingState = { type: "idle" };
   const act = overrides.act ?? vi.fn(async (action: AppAction) => {
@@ -110,7 +110,6 @@ function setup(overrides: { studio?: SettingsWindowOptions["studio"]; levels?: S
     ...(overrides.geometry ? { geometry: overrides.geometry } : {}),
     ...(overrides.opened ? { opened: overrides.opened } : {}),
     ...(overrides.closed ? { closed: overrides.closed } : {}),
-    ...(overrides.fullScreen ? { fullScreen: overrides.fullScreen } : {}),
     ...(overrides.windowFullScreen ? { windowFullScreen: overrides.windowFullScreen } : {}),
     ...(overrides.quitRequested ? { quitRequested: overrides.quitRequested } : {}),
     ...(overrides.drag ? { drag: overrides.drag } : {}),
@@ -158,49 +157,6 @@ beforeEach(() => {
 });
 
 describe("settings window lifecycle", () => {
-  it("plays a listed recording full screen in a window of its own and answers with where the video was (2026-10-05)", async () => {
-    const played: Array<{ src: string; display: unknown; closed?: () => void }> = [];
-    const fullScreen = { close: vi.fn(), prepare: vi.fn(), play: vi.fn(async (request: { src: string; display: unknown; closed?: () => void }) => {
-      played.push(request);
-      return { time: 42, playing: true, volume: 0.5, muted: false };
-    }) };
-    let quitRequested = false;
-    const s = setup({ fullScreen, quitRequested: () => quitRequested });
-    s.live.library = { dir: "/Users/eric/Movies/RecordStuff", loading: false, failed: false,
-      files: [{ id: "abc", path: "/Users/eric/Movies/RecordStuff/a.mp4", name: "a.mp4", size: 1, recordedAt: 0, version: "1" }] };
-    s.panel.show();
-    // Opening the window has a full-screen page loaded for it ahead of the request (video-fullscreen.ts).
-    expect(fullScreen.prepare).toHaveBeenCalledOnce();
-    const window = s.window();
-    const state = { time: 3, playing: true, volume: 0.5, muted: false };
-    const result = await s.choose(s.event(), "recordingFile:abc", { action: "fullscreen", state }) as { applied: boolean; playback?: unknown; view: any };
-    // The source is the listing's own URL for the id, over the screen this window is on; this window keeps its size.
-    const listed = result.view.library.items[0].video;
-    expect([played[0]!.src, played[0]!.display, result.applied, result.playback]).toEqual([listed, { x: 0, y: 0, width: 1440, height: 900 }, true, { time: 42, playing: true, volume: 0.5, muted: false }]);
-    expect(fullScreen.play).toHaveBeenCalledWith(expect.objectContaining({ state }));
-    // Its name over the picture is main's own, from the listing: the recording's name, as the card shows it (2026-10-06).
-    const item = result.view.library.items[0];
-    expect((played[0] as { title?: string }).title).toBe(item.title);
-    // Leaving gives this window its focus back.
-    window.focus.mockClear(); played[0]!.closed?.();
-    expect(window.focus).toHaveBeenCalledOnce();
-    // An id the listing does not have plays nothing.
-    const refused = await s.choose(s.event(), "recordingFile:gone", { action: "fullscreen", state });
-    expect([refused.applied, fullScreen.play.mock.calls.length]).toEqual([false, 1]);
-    // Nor does anything while a quit runs, as every other action is refused then.
-    s.live.quitting = true;
-    const quitting = await s.choose(s.event(), "recordingFile:abc", { action: "fullscreen", state });
-    expect([quitting.applied, fullScreen.play.mock.calls.length]).toEqual([false, 1]);
-    delete s.live.quitting;
-    // Nor in the 300 ms before the tray says a quit runs: a quit refuses at once what this window opens itself.
-    quitRequested = true;
-    const requested = await s.choose(s.event(), "recordingFile:abc", { action: "fullscreen", state });
-    expect([requested.applied, fullScreen.play.mock.calls.length]).toEqual([false, 1]);
-    quitRequested = false;
-    // Its window closing ends a video still playing for it, and the page waiting for the next.
-    window.close();
-    expect(fullScreen.close).toHaveBeenCalled();
-  });
   it("tells Share… when a drag is refused only because its files are still being prepared (review, 2026-11-01)", async () => {
     let outcome: { problem: "preparing" | "failed" } = { problem: "preparing" };
     const s = setup({ share: vi.fn(async () => outcome) });
@@ -237,16 +193,16 @@ describe("settings window lifecycle", () => {
   it("drops Escapes for a second after a video's fullscreen ended, and a held Escape's repeats always", async () => {
     vi.useFakeTimers();
     try {
-      const fullScreen = { close: vi.fn(), play: vi.fn(async () => ({ time: 0, playing: false, volume: 1, muted: false })) };
-      const s = setup({ fullScreen });
-      s.live.library = { dir: "/d", loading: false, failed: false, files: [{ id: "abc", path: "/d/a.mp4", name: "a.mp4", size: 1, recordedAt: 0, version: "1" }] };
+      const windowFullScreen = { enter: vi.fn(() => true), leave: vi.fn(() => true), drawn: vi.fn(), end: vi.fn(() => false), left: vi.fn(() => false),
+        isActive: vi.fn(() => false), blurred: vi.fn(), focused: vi.fn(), dispose: vi.fn() };
+      const s = setup({ windowFullScreen });
       s.panel.show();
       const window = s.window();
       const input = (window.webContents.on.mock.calls as Array<[string, (event: { preventDefault: () => void }, input: { type: string; key: string; isAutoRepeat: boolean }) => void]>)
         .find(([name]) => name === "before-input-event")![1];
       const press = (isAutoRepeat = false): boolean => { const event = { preventDefault: vi.fn() }; input(event, { type: "keyDown", key: "Escape", isAutoRepeat }); return event.preventDefault.mock.calls.length > 0; };
       expect([press(), press(true)]).toEqual([false, true]);
-      await s.choose(s.event(), "recordingFile:abc", { action: "fullscreen", state: { time: 0, playing: false, volume: 1, muted: false } });
+      await mock.handlers.get("settings:full-screen")!(s.event(), "leave");
       vi.advanceTimersByTime(900);
       expect(press()).toBe(true);
       vi.advanceTimersByTime(200);
@@ -332,15 +288,14 @@ describe("settings window lifecycle", () => {
   });
 
   it("hides its window as it is on Hide RecordStuff and shows it again as it was (2026-10-05)", () => {
-    const fullScreen = { close: vi.fn(), play: vi.fn() };
     const opened = vi.fn();
-    const s = setup({ fullScreen, opened });
+    const s = setup({ opened });
     s.panel.show();
     const window = s.window();
     ready(window);
     window.hide = vi.fn();
     s.panel.hide();
-    expect([window.hide.mock.calls.length, fullScreen.close.mock.calls.length, window.destroyed ?? false]).toEqual([1, 1, false]);
+    expect([window.hide.mock.calls.length, window.destroyed ?? false]).toEqual([1, false]);
     // The page hears it first, so its player stops rather than sounding from a window out of sight.
     expect(window.webContents.send).toHaveBeenCalledWith("settings:hidden");
     window.show.mockClear();
@@ -591,21 +546,12 @@ describe("settings window lifecycle", () => {
     s.panel.show();
     const window = s.window();
     window.isFullScreenable = () => true;
-    window.isSimpleFullScreen = () => false;
     s.panel.toggleFullScreen(window);
     expect(window.webContents.send).toHaveBeenCalledWith("settings:full-screen-exit");
     expect(window.setFullScreen).not.toHaveBeenCalled();
     active = false;
     s.panel.toggleFullScreen(window);
     expect(window.setFullScreen).toHaveBeenCalledWith(true);
-  });
-  it("leaves the edit view's simple full screen on View → Toggle Full Screen, as the menu role did (review, 2026-12-08)", () => {
-    const s = setup();
-    s.panel.show();
-    const viewer = { isDestroyed: () => false, isSimpleFullScreen: () => true, setSimpleFullScreen: vi.fn(), isFullScreenable: () => false, setFullScreen: vi.fn() };
-    s.panel.toggleFullScreen(viewer as never);
-    if (process.platform === "darwin") expect(viewer.setSimpleFullScreen).toHaveBeenCalledWith(false);
-    expect(viewer.setFullScreen).not.toHaveBeenCalled();
   });
   it("lets Escape through from the first frame of a new full screen, and keeps the quiet when one is refused (review, 2026-12-08)", async () => {
     let accept = true, seen: boolean | undefined;

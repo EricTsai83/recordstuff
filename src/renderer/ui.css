@@ -235,7 +235,7 @@
   --brand: #18181b;
   --brand-foreground: #fff;
   --brand-edge: rgb(255 255 255 / 0.08);
-  /* The player and the full-screen page: a black stage, white controls and track, the shades behind the title and the
+  /* The player and the edit view's picture: a black stage, white controls and track, the shades behind the title and the
      controls, the veil behind a flash, a clip's hover shade and the duration's backing. */
   --media: #000;
   --media-foreground: #fff;
@@ -3684,8 +3684,8 @@
     border-radius: var(--radius-md);
     background: color-mix(in oklab, var(--media) 45%, transparent);
   }
-  /* Enlarge preview (2026-10-27): the panel steps aside and the stage takes its room. */
-  .editor[data-enlarged] .editor-panel {
+  /* Enlarge preview (2026-10-27) and full screen (issue #88): the panel steps aside and the stage takes its room. */
+  .editor:is([data-enlarged], [data-full-screen]) .editor-panel {
     display: none;
   }
   /* The height the panel leaves, never less than a picture's worth: a shorter window scrolls the dialog instead. */
@@ -4400,6 +4400,10 @@
     visibility: hidden;
     pointer-events: none;
   }
+  /* Full screen it is part of the picture: a press on it is the player's. */
+  .editor[data-full-screen] .editor-camera {
+    pointer-events: none;
+  }
   /* Its place while paused where the camera is hidden: a dashed outline that says so, never held or dragged. */
   .editor-camera-ghost {
     position: absolute;
@@ -4634,7 +4638,7 @@
   /* The player's controls, as YouTube's full screen lays them out: the title on a shade along the top, a seek bar the
      picture's width over play, volume and the time on a shade along the bottom. White on the picture. */
   .pc {
-    /* Sized by its dialog or the full-screen page, never by its content: the frame picture over the seek bar
+    /* Sized by its dialog, never by its content: the frame picture over the seek bar
        (frame-peek.tsx) measures the stage to stay inside it. */
     container-type: size;
     position: relative;
@@ -4836,50 +4840,23 @@
     font-variant-numeric: tabular-nums;
     text-shadow: var(--media-text-shadow);
   }
-  :root[data-surface="video"],
-  :root[data-surface="video"] body {
-    background: var(--media);
-  }
-  :root[data-surface="video"] .pc {
-    width: 100vw;
-    height: 100vh;
-  }
-  /* An edit played full screen (2026-10-27): its layer over the picture, under the player's controls, taking no press. */
-  .video-edited {
-    position: relative;
-    width: 100vw;
-    height: 100vh;
-  }
-  .edited-camera {
-    position: absolute;
-    overflow: hidden;
-    background: var(--media);
-  }
-  .edited-camera[data-hidden] {
-    visibility: hidden;
-  }
-  .edited-camera video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-top {
+  :is(.player, .editor)[data-full-screen] .pc-top {
     padding: --spacing(6) --spacing(6) --spacing(18) --spacing(8);
   }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-title {
+  :is(.player, .editor)[data-full-screen] .pc-title {
     font-size: var(--text-2xl);
   }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-bottom {
+  :is(.player, .editor)[data-full-screen] .pc-bottom {
     padding: --spacing(16) --spacing(6) --spacing(2.5);
   }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-seek {
+  :is(.player, .editor)[data-full-screen] .pc-seek {
     --seek-padding: 8px;
   }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-row {
+  :is(.player, .editor)[data-full-screen] .pc-row {
     height: 60px;
     gap: --spacing(1.5);
   }
-  :is(:root[data-surface="video"], .player[data-full-screen]) .pc-time {
+  :is(.player, .editor)[data-full-screen] .pc-time {
     margin-left: --spacing(3);
     font-size: var(--text-base);
   }

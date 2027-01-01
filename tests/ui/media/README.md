@@ -1,7 +1,7 @@
 # Test clips
 
 The background player tests (`tests/ui/player.spec.ts`) play these two clips through the production library, media
-scheme, player and full-screen page. They are checked in, so neither CI platform needs FFmpeg (plan 066); a missing
+scheme, player and full screen. They are checked in, so neither CI platform needs FFmpeg (plan 066); a missing
 clip fails the run before any test starts (`tests/ui/global-setup.ts`). They are test material only and never ship.
 
 Made with FFmpeg 9.0.1 from its built-in test sources, so anyone can make them again:

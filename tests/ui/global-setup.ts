@@ -12,8 +12,8 @@ import { staleOutReason } from "../../scripts/lib/runner/runtime-inputs.mjs";
 import { treeDigest } from "../../scripts/lib/runner/verification-timing.mts";
 
 export const REQUIRED_OUTPUTS = [
-  "out/main/index.js", "out/preload/settings.js", "out/preload/video.js", "out/preload/countdown.js",
-  "out/renderer/settings.html", "out/renderer/video.html", "out/renderer/countdown.html",
+  "out/main/index.js", "out/preload/settings.js", "out/preload/countdown.js",
+  "out/renderer/settings.html", "out/renderer/countdown.html",
 ] as const;
 
 export default async function globalSetup(): Promise<() => Promise<void>> {

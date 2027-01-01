@@ -5,8 +5,9 @@
  * (tests/ui/media) plays from its card in the app's own Settings window and full screen in that window itself, made
  * full screen at once by the app's own controller (`WindowFullScreen`, issue #88), shown on the display, with real input
  * events sent to the page: full screen covers the display with the same video playing on, F, Escape and ⌘W leave it
- * with the Settings window focused, and closing the window while full screen leaves no backing. The player's controls, keys, drag, rest and
- * wake, the time handed both ways and the 16:9 stage run in the background suite (tests/ui/player.spec.ts).
+ * with the Settings window focused, the edit view's preview does the same, and closing the window while full screen
+ * leaves no backing. The player's controls, keys, drag, rest and wake and the stage run in the background suite
+ * (tests/ui/player.spec.ts, editor.spec.ts).
  *
  * Full screen covers the display it runs on, so this is a desktop round: it needs an awake, unlocked session and
  * the readiness handoff in docs/testing.md. Exit 0 when every case passed, 1 when one failed or cleanup was
@@ -123,11 +124,11 @@ const report = [
   "Built artifacts under test: `out/renderer/settings.html` and its preload, in the app's own Settings window frame, full screen",
   "made at once by the app's own controller (`WindowFullScreen`), shown on the display. Input is sent to the page (`sendInputEvent`); the IPC",
   "handlers are the fixture's, passing the page's steps to the controller as `SettingsWindow` does. Whether the sound is heard is not judged.",
-  "The player's controls, keys, drag, rest and wake, the time handed both ways and the stage: `pnpm test:ui` (tests/ui/player.spec.ts).",
+  "The player's controls, keys, drag, rest and wake and the stage, and what the edit view plays full screen: `pnpm test:ui` (tests/ui/player.spec.ts, editor.spec.ts).",
   "",
   ...cases.map(result => `- ${result.ok ? "PASS" : "FAIL"} — ${result.name}\n  - ${result.detail}`),
   "",
-  "Screenshot: `fullscreen-playing.png`. Raw cases: `results.json`. Electron output: `electron.log`.",
+  "Screenshots: `fullscreen-playing.png`, `editor-fullscreen-playing.png`, `editor-after-fullscreen.png`. Raw cases: `results.json`. Electron output: `electron.log`.",
   "",
 ].join("\n");
 fs.writeFileSync(path.join(dir, "report.md"), report);

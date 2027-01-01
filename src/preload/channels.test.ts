@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { COUNTDOWN_VALUE_CHANNEL } from "../shared/countdown";
 import { SETTINGS_CHANNELS } from "../shared/settings-panel";
-import { VIDEO_CHANNELS } from "../shared/video-player";
 import { CAMERA_PREVIEW_PORT_CHANNEL } from "../shared/camera-preview";
 import { PICKER_CANCEL_CHANNEL, PICKER_PICK_CHANNEL, PICKER_READY_CHANNEL, PICKER_SHOW_CHANNEL } from "../shared/picker";
 
@@ -47,13 +46,6 @@ it("settings preload passes the camera preview's port into the page (plan 075 st
   electron.listeners.get(SETTINGS_CHANNELS.cameraPreviewPort)?.({ ports: [port] });
   expect(posted).toEqual([[SETTINGS_CHANNELS.cameraPreviewPort, "*", [port]]]);
   vi.unstubAllGlobals();
-});
-
-it("fullscreen video preload uses exactly the channels main handles for it", async () => {
-  await import("./video");
-  const bridge = electron.exposed.video;
-  bridge.ready(); bridge.exit({ time: 1, playing: false, volume: 1, muted: false }); bridge.onLoad(() => {})();
-  expect([...electron.used].sort()).toEqual(Object.values(VIDEO_CHANNELS).sort());
 });
 
 it("countdown preload subscribes to the channel the overlay sends on", async () => {
