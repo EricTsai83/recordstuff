@@ -50,7 +50,8 @@ Inside the capture process, the Rust module (`native/capture`, built into `recor
 | `main/index.ts` | App lifecycle, composition, the engine host's wiring (entry and `.node` paths, display choice, own PIDs, the system-UI switch, Windows window exclusion), quit coordination | Capture, encoding or file bytes |
 | `main/actions/actions.ts` | What every `AppAction` does, behind the quit gate and each preference's lock | Constructing collaborators or holding state of its own |
 | `main/recording/recorder-contract.ts` | What the recorder needs from its collaborators and the events it sends; types only | Running code |
-| `main/recording/recorder.ts` | Authoritative RecordingState, session IDs, ordering, deadlines, health guards, the countdown's timing and cancel, background saves | Electron or DOM APIs |
+| `main/recording/recorder.ts` | Authoritative RecordingState, session IDs, ordering, deadlines, cancel, background saves, and what each session part below decides | Electron or DOM APIs |
+| `main/recording/recording-countdown.ts`, `recording-watch.ts`, `recorded-microphone.ts` | One session's countdown timing and overlay state; its stall and free-space guards; the microphone it records and a switch of it | The recording's phase |
 | `main/recording/countdown-overlay.ts` | The countdown window's lifetime, placement on the recorded display and the values it is sent | When to count, record or cancel |
 | `renderer/countdown/countdown.ts` / `preload/countdown.ts` | Drawing the digit and its fades / the one value subscription | Timing, state or any reply to main |
 | `main/settings/window-full-screen.ts` | The Settings window's full screen while a recording plays in it: its size, place, level and controls, put back after | What plays, and how the page lays it out |

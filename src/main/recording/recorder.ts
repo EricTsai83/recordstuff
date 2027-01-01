@@ -12,7 +12,7 @@ import type { RecordingFailure } from "../../shared/recording-result";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { HostStartError, type HostMessage } from "../../shared/protocol";
-import { COUNTDOWN_TIMING, type CountdownSeconds } from "../../shared/countdown";
+import type { CountdownSeconds } from "../../shared/countdown";
 import { describeCapture, type CaptureReport, type QualitySettings } from "../../shared/quality";
 import { isErrorCode, type ErrorCode, type RecordingState } from "../../shared/state";
 import { RECORDING_HEALTH, type RecordingHealth } from "./recording-health";
@@ -20,8 +20,11 @@ import { SessionSentinelTracker } from "./session-sentinel";
 import { EARLY_STOP_TEXT, type EarlyStop, type FailureOutcome } from "../../shared/session-record";
 import { NO_MEDIA_DETAIL } from "./file-writer";
 import { errnoCode, messageOf } from "../lib/errors";
+import { RecordedMicrophone } from "./recorded-microphone";
+import { RecordingCountdown } from "./recording-countdown";
 import { formatTimestamp, savedName } from "./recording-name";
-import type { CancelReason, CountdownPresentation, CountdownPresenter, PermissionStatus, RecorderDeps, RecorderEvent, RecorderWriter, SavingRecording, SessionCamera, SessionCapture, SessionMicrophone, SessionTrace, SessionWindow } from "./recorder-contract";
+import { RecordingWatch } from "./recording-watch";
+import type { CancelReason, PermissionStatus, RecorderDeps, RecorderEvent, RecorderWriter, SavingRecording, SessionCamera, SessionCapture, SessionMicrophone, SessionTrace, SessionWindow } from "./recorder-contract";
 
 /** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
 function sourceCapture(session: { systemAudio: boolean; window?: SessionWindow }): Pick<SessionCapture, "systemAudio" | "window"> {
@@ -53,40 +56,21 @@ const BEFORE_CAPTURE: Partial<Record<Phase, string>> = {
   arming: "starting capture",
 };
 
-interface Countdown {
-  /** Monotonic time of `prepared`; every tick is measured from it. */
-  anchor: number;
-  timers: Array<ReturnType<typeof setTimeout>>;
-  /** Capture may begin once both hold: N seconds passed and the overlay is gone. */
-  elapsed: boolean;
-  dismissed: boolean;
-}
-
 interface Session {
   id: string;
   phase: Phase;
   /** Quality snapshot taken when the session was created. */
   quality: QualitySettings;
-  /** Countdown snapshot taken when the session was created. */
-  countdownSeconds: CountdownSeconds;
-  /** Whether the countdown ticks; taken with `countdownSeconds`, and false without a countdown. */
-  countdownSound: boolean;
-  /** Said under the countdown's digit (plan 097). */
-  countdownNotice?: string;
+  /** Its countdown, by the choices read when the session was created, or again when Start took its Live preview; absent without one. */
+  countdown?: RecordingCountdown;
   /** Whether the session records the system's sound (plan 101), a snapshot taken when the session was created. */
   systemAudio: boolean;
   /** The window recorded instead of a display (plan 103), a snapshot taken with `systemAudio`. */
   window?: SessionWindow;
-  /** Microphone snapshot taken when the session was created (plan 074). */
-  microphone: SessionMicrophone;
+  /** What it records of the microphone, and a switch of it (plans 074 and 079). */
+  microphone: RecordedMicrophone;
   /** The engine told that the microphone stopped while recording. */
   microphoneLost?: boolean;
-  /** The microphones recorded in turn, by name (plan 079, D3): the one prepared, then each one switched to. */
-  microphones?: string[];
-  /** A switch sent and not yet answered: the choice the session takes when it is. */
-  microphoneSwitch?: SessionMicrophone | undefined;
-  /** A choice made while a switch was being made, sent once that one is answered: one switch in flight at a time. */
-  microphoneNext?: SessionMicrophone | undefined;
   /** Camera snapshot taken when the session was created (plan 075); absent is off. */
   camera?: SessionCamera;
   /** The engine told that the camera stopped while recording. */
@@ -113,9 +97,6 @@ interface Session {
   cancelOnPrepared?: CancelReason;
   /** What `prepared` reported; carried on `captureStarted`. */
   capture?: CaptureReport;
-  countdown?: Countdown;
-  /** The overlay may be on screen or loading; cleanup closes it. */
-  overlay: boolean;
   /** Monotonic times for the timing log. */
   requestedAt: number;
   recordSentAt?: number;
@@ -137,17 +118,14 @@ interface Session {
   writer?: RecorderWriter;
   opening?: Promise<void>;
   timer?: ReturnType<typeof setTimeout> | undefined;
-  /** Output folder, polled for free space while recording. */
+  /** Output folder. */
   dir: string;
   startedAt: string;
   /** Set when the host confirmed capture and when stop was requested; carried on the terminal event. */
   recordingAt?: string;
   stoppingAt?: string;
-  /** Guard between media reports after media began; the first-media deadline covers the time before. */
-  stall?: ReturnType<typeof setTimeout> | undefined;
-  disk?: ReturnType<typeof setTimeout> | undefined;
-  diskWarned: boolean;
-  diskPollFailed: boolean;
+  /** That media keeps arriving and its drive keeps space, while it records. */
+  watch: RecordingWatch;
   stoppedEarly?: EarlyStop;
   /** Interruption evidence, from before the temporary file exists to the terminal outcome. */
   sentinel: SessionSentinelTracker;
@@ -401,7 +379,7 @@ export class Recorder {
     const session = this.liveSession();
     if (!session) return undefined;
     return { sessionId: session.id, systemMuted: session.systemMuted === true, ...(session.systemAudio ? {} : { system: false as const }),
-      ...(session.microphone.enabled ? { microphone: { muted: session.microphoneMuted === true } } : {}),
+      ...(session.microphone.current.enabled ? { microphone: { muted: session.microphoneMuted === true } } : {}),
       ...(session.editable ? { editable: true as const } : {}) };
   }
 
@@ -454,38 +432,15 @@ export class Recorder {
    */
   updateMicrophone(): boolean {
     const session = this.session;
-    if (!session || !session.microphone.enabled || !["countdown", "arming", "recording"].includes(session.phase)) return false;
+    if (!session || !session.microphone.current.enabled || !this.microphoneChangeable(session)) return false;
     const chosen = this.deps.microphone?.();
     if (!chosen?.enabled || !this.deps.host.setMicrophone) return false;
-    // One switch in flight at a time, so each answer is the request it answers (review of plan 079): a choice made
-    // meanwhile waits for it, the latest replacing an earlier one that waits.
-    if (session.microphoneSwitch) {
-      if (chosen.deviceId === (session.microphoneNext ?? session.microphoneSwitch).deviceId) return false;
-      session.microphoneNext = chosen;
-      return true;
-    }
-    return this.sendMicrophone(session, chosen);
+    return session.microphone.choose(chosen);
   }
 
-  private sendMicrophone(session: Session, chosen: SessionMicrophone): boolean {
-    if (chosen.deviceId === session.microphone.deviceId) return false;
-    try {
-      if (!this.deps.host.setMicrophone?.(session.id, chosen.deviceId)) return false;
-    } catch (cause) {
-      this.deps.log(`recorder: session ${session.id} microphone switch not sent: ${messageOf(cause)}`);
-      return false;
-    }
-    session.microphoneSwitch = chosen;
-    this.deps.log(`recorder: session ${session.id} switching the microphone to ${chosen.label ?? chosen.deviceId ?? "the system default input"}`);
-    return true;
-  }
-
-  /** The switch in flight was answered: the choice that waited for it, if any, is sent now. */
-  private microphoneAnswered(session: Session): void {
-    session.microphoneSwitch = undefined;
-    const next = session.microphoneNext;
-    session.microphoneNext = undefined;
-    if (next && ["countdown", "arming", "recording"].includes(session.phase)) this.sendMicrophone(session, next);
+  /** From its countdown until it stops, a session can record another microphone. */
+  private microphoneChangeable(session: Session): boolean {
+    return ["countdown", "arming", "recording"].includes(session.phase);
   }
 
   private sendGains(session: Session): boolean {
@@ -556,7 +511,7 @@ export class Recorder {
     session.stoppingAt = this.deps.now().toISOString();
     session.stopRequestedAt = this.monotonic();
     this.clearTimer(session);
-    this.clearDisk(session);
+    session.watch.stopWatchingDisk();
     session.timer = setTimeout(() => {
       void this.fail(session.id, "stop_timeout", "capture host did not stop before the deadline");
     }, this.deps.stopTimeoutMs);
@@ -733,11 +688,7 @@ export class Recorder {
     session.writer?.retarget?.(session.claimedTarget);
     session.startedAt = requested.toISOString();
     session.requestedAt = this.monotonic();
-    session.countdownSeconds = this.deps.countdownSeconds?.() ?? 0;
-    session.countdownSound = session.countdownSeconds > 0 && (this.deps.countdownSound?.() ?? false);
-    const notice = session.countdownSeconds > 0 ? this.deps.countdownNotice?.() : undefined;
-    if (notice) session.countdownNotice = notice;
-    else delete session.countdownNotice;
+    this.setCountdown(session, this.countdownChoice());
     // A recording now, which a crash leaves evidence of; the preview left none (it is no recording's).
     session.sentinel = new SessionSentinelTracker(this.deps.sentinels, { id: session.id, startedAt: session.startedAt }, this.deps.log);
     const recordingPath = session.writer?.recordingPath;
@@ -752,10 +703,7 @@ export class Recorder {
   /** The taken preview's session, prepared, goes on as any prepared start: the countdown or the recording. */
   private completePromotion(session: Session): void {
     delete session.preview;
-    if (session.countdownSeconds > 0 && this.deps.countdown) {
-      session.overlay = true;
-      this.present("prepare", (presenter) => presenter.prepare?.(this.presentation(session)));
-    }
+    session.countdown?.prepare();
     this.goOn(session);
   }
 
@@ -768,8 +716,37 @@ export class Recorder {
       try { this.deps.bringForward(session.window, session.id); }
       catch (cause) { this.deps.log(`recorder: session ${session.id} window not brought forward: ${messageOf(cause)}`); }
     }
-    if (session.countdownSeconds > 0) this.beginCountdown(session);
-    else this.record(session);
+    if (session.countdown) {
+      session.phase = "countdown";
+      session.countdown.begin();
+    } else this.record(session);
+  }
+
+  /** The countdown a start made now gets, as the settings ask; undefined for none. */
+  private countdownChoice(): { seconds: CountdownSeconds; sound: boolean; notice?: string } | undefined {
+    const seconds = this.deps.countdownSeconds?.() ?? 0;
+    if (seconds === 0) return undefined;
+    const sound = this.deps.countdownSound?.() ?? false;
+    const notice = this.deps.countdownNotice?.();
+    return { seconds, sound, ...(notice ? { notice } : {}) };
+  }
+
+  /** Gives `session` the countdown chosen for its start, or none, in place of one it had. */
+  private setCountdown(session: Session, choice: ReturnType<Recorder["countdownChoice"]>): void {
+    delete session.countdown;
+    if (!choice) return;
+    const { seconds, ...presentation } = choice;
+    session.countdown = new RecordingCountdown({
+      sessionId: session.id,
+      seconds,
+      presentation: { ...presentation, ...(session.window ? { window: { ...session.window.frame } } : {}) },
+      presenter: this.deps.countdown,
+      monotonic: this.monotonic,
+      log: this.deps.log,
+      counting: () => this.session === session && session.phase === "countdown",
+      onDigit: (remaining) => this.setState({ type: "countdown", remaining }),
+      onDone: () => this.record(session),
+    });
   }
 
   /** The session's file name for a start at `requested`: a window's recording adds its app (plan 103, D17). */
@@ -809,34 +786,47 @@ export class Recorder {
     }
 
     const dir = this.deps.outputDir();
-    const countdownSeconds = this.deps.countdownSeconds?.() ?? 0;
     // One instant names the file and dates the session's sentinel, even when the folder is slow to open.
     const requested = this.deps.now();
     const id = this.deps.newSessionId(), startedAt = requested.toISOString();
+    const countdown = this.countdownChoice();
     const session: Session = {
       id,
       phase: "opening",
       quality: this.deps.quality(),
-      countdownSeconds,
-      countdownSound: countdownSeconds > 0 && (this.deps.countdownSound?.() ?? false),
-      ...(() => { const notice = countdownSeconds > 0 ? this.deps.countdownNotice?.() : undefined; return notice ? { countdownNotice: notice } : {}; })(),
       systemAudio: this.deps.systemAudio?.() ?? true,
       ...(window ? { window: { ...window, app: { ...window.app } } } : {}),
-      microphone: this.deps.microphone?.() ?? { enabled: false },
+      microphone: new RecordedMicrophone(this.deps.microphone?.() ?? { enabled: false }, {
+        sessionId: id,
+        log: this.deps.log,
+        send: (deviceId) => this.deps.host.setMicrophone?.(id, deviceId) ?? false,
+        changeable: () => this.microphoneChangeable(session),
+      }),
       ...(() => { const camera = this.deps.camera?.(); return camera ? { camera } : {}; })(),
       ...(this.deps.editable?.() ? { editable: true } : {}),
-      overlay: false,
       requestedAt: this.monotonic(),
       finalizing: false,
       hasMedia: false,
       dir,
       startedAt,
-      diskWarned: false,
-      diskPollFailed: false,
+      watch: new RecordingWatch({
+        sessionId: id,
+        dir,
+        health: this.health,
+        freeSpace: this.deps.freeSpace,
+        log: this.deps.log,
+        recording: () => this.session === session && session.phase === "recording",
+        onStalled: (detail) => void this.fail(id, "capture_failed", detail),
+        onDiskLow: () => {
+          session.stoppedEarly = "lowDisk";
+          this.stop();
+        },
+      }),
       // A preview leaves no interruption evidence until Start takes it (D20): a crash while previewing lost no recording.
       sentinel: new SessionSentinelTracker(preview ? undefined : this.deps.sentinels, { id, startedAt }, this.deps.log),
       ...(preview ? { preview: {} } : {}),
     };
+    this.setCountdown(session, countdown);
     this.session = session;
     let check: Promise<void> | undefined;
     let checked = false;
@@ -902,12 +892,9 @@ export class Recorder {
       if (this.cancelMarked(session, "capture request timed out")) return;
       void this.fail(session.id, "capture_start_failed", "screen/audio capture request timed out; complete system permission prompts and retry");
     }, this.deps.captureRequestTimeoutMs);
-    if (!session.preview && session.countdownSeconds > 0 && this.deps.countdown) {
-      session.overlay = true;
-      this.present("prepare", (presenter) => presenter.prepare?.(this.presentation(session)));
-    }
+    if (!session.preview) session.countdown?.prepare();
     try {
-      const { label: _label, ...microphone } = session.microphone;
+      const { label: _label, ...microphone } = session.microphone.current;
       const capture: SessionCapture = { ...sourceCapture(session), ...(microphone.enabled ? { microphone } : {}), ...(session.camera ? { camera: session.camera } : {}),
         ...(session.editable ? { editable: true as const } : {}) };
       await this.deps.host.start(session.id, session.quality, session.writer?.recordingPath, Object.keys(capture).length ? capture : undefined);
@@ -1000,8 +987,8 @@ export class Recorder {
         if (session.phase !== "preparing") return;
         this.clearTimer(session);
         session.capture = message.capture;
-        if (message.capture.microphone) session.microphones = [message.capture.microphone];
-        this.deps.log(`recorder: session ${session.id} prepared after ${this.elapsed(session.requestedAt)} ms; countdown ${session.countdownSeconds} s; sound ${session.countdownSound ? "on" : "off"}; mime ${message.mimeType}; ${describeMicrophone(session.microphone, message.capture.microphone)}`);
+        if (message.capture.microphone) session.microphone.opened(message.capture.microphone);
+        this.deps.log(`recorder: session ${session.id} prepared after ${this.elapsed(session.requestedAt)} ms; countdown ${session.countdown?.seconds ?? 0} s; sound ${session.countdown?.sound ? "on" : "off"}; mime ${message.mimeType}; ${describeMicrophone(session.microphone.current, message.capture.microphone)}`);
         if (session.cancelOnPrepared) {
           this.cancel(session, session.cancelOnPrepared);
           return;
@@ -1037,8 +1024,8 @@ export class Recorder {
         }
         this.deps.log(`recorder: session ${session.id} started ${session.recordSentAt === undefined ? "?" : this.elapsed(session.recordSentAt)} ms after record`);
         this.deps.log(`recorder: session ${session.id} capture: ${describeCapture(session.quality, capture)}`);
-        if (session.hasMedia) this.armStall(session);
-        this.watchDisk(session);
+        if (session.hasMedia) session.watch.mediaArrived();
+        session.watch.watchDisk();
         session.recordingAt = this.deps.now().toISOString();
         this.setState({ type: "recording", startedAt: session.recordingAt });
         if (session.stopOnStart) this.stop();
@@ -1070,22 +1057,11 @@ export class Recorder {
         if (this.acceptsMedia(session)) this.deps.log(`recorder: session ${session.id} microphone resumed: ${message.detail}`);
         return;
       case "microphoneSwitched":
-        // The user's choice while recording (plan 079, D3), from the countdown on: the log and the saved record name
-        // every device.
-        if (session.finalizing || !session.microphoneSwitch) return;
-        session.microphone = session.microphoneSwitch;
-        // The device recorded already (System default and that device by name): the choice is taken, nothing switched.
-        if (message.from === message.to) this.deps.log(`recorder: session ${session.id} microphone ${message.to} kept: it is the one chosen`);
-        else {
-          this.deps.log(`recorder: session ${session.id} microphone switched from ${message.from} to ${message.to}`);
-          session.microphones = [...(session.microphones ?? [message.from]), message.to];
-        }
-        this.microphoneAnswered(session);
+        // The user's choice while recording (plan 079, D3), from the countdown on.
+        if (!session.finalizing) session.microphone.switched(message.from, message.to);
         return;
       case "microphoneSwitchFailed":
-        if (session.finalizing || !session.microphoneSwitch) return;
-        this.deps.log(`recorder: session ${session.id} microphone not switched: ${message.detail}`);
-        this.microphoneAnswered(session);
+        if (!session.finalizing) session.microphone.switchFailed(message.detail);
         return;
       case "cameraLost":
         // The recording goes on with the screen alone, and composes the camera again if it comes back (plan 075, D12).
@@ -1135,7 +1111,7 @@ export class Recorder {
         if (session.finalizing) return;
         this.deps.log(`recorder: session ${session.id} host stopped; tracksStoppedAt=${message.tracksStoppedAt ?? "unknown"}`);
         // A normal drain after stop must never read as a stall.
-        this.clearHealth(session);
+        session.watch.end();
         if (session.phase === "stopping") {
           session.hostStoppedAt = this.monotonic();
           this.clearTimer(session);
@@ -1143,7 +1119,7 @@ export class Recorder {
           // The file is the engine's to finish now: the recording is over, and saving it goes on in the background, owned like
           // any other recording work (quit waits for it), while the next recording may already start (2026-10-09).
           this.session = undefined;
-          this.closeOverlay(session);
+          session.countdown?.end();
           // Owned before idle is told: a quit that the idle state wakes must find the save still pending.
           void this.track(() => this.finalize(session));
           this.settle({ type: "idle" });
@@ -1154,19 +1130,13 @@ export class Recorder {
     }
   }
 
-  /** Media can exist only after `record`, and not once the finalizer owns the attempt. */
-  /** What the countdown's overlay shows with each digit: the tick, and the line under it. */
-  private presentation(session: Session): CountdownPresentation {
-    return { sound: session.countdownSound, ...(session.countdownNotice ? { notice: session.countdownNotice } : {}),
-      ...(session.window ? { window: { ...session.window.frame } } : {}) };
-  }
-
   private cameraStateChanged(session: Session, state: NonNullable<Session["cameraState"]>): void {
     if (session.cameraState === state) return;
     session.cameraState = state;
     this.emit({ type: "cameraState" });
   }
 
+  /** Media can exist only after `record`, and not once the finalizer owns the attempt. */
   private acceptsMedia(session: Session): boolean {
     return !session.finalizing && (session.phase === "arming" || session.phase === "recording" || session.phase === "stopping");
   }
@@ -1185,84 +1155,7 @@ export class Recorder {
       // Only the first-chunk deadline ends here: before `started` the timer is the record → started deadline.
       if (session.phase === "recording") this.clearTimer(session);
     }
-    if (nonEmpty && session.phase !== "arming") this.armStall(session);
-  }
-
-  /**
-   * Ticks from one monotonic anchor, so timer lateness never accumulates. The
-   * overlay is asked to leave `overlayLeadMs` before N seconds; `record` goes
-   * out at N seconds, or when the dismissal settles if that is later.
-   */
-  private beginCountdown(session: Session): void {
-    const seconds = session.countdownSeconds;
-    const { tickMs, overlayLeadMs } = COUNTDOWN_TIMING;
-    const countdown: Countdown = { anchor: this.monotonic(), timers: [], elapsed: false, dismissed: false };
-    session.countdown = countdown;
-    session.phase = "countdown";
-    this.setState({ type: "countdown", remaining: seconds });
-    if (this.deps.countdown) {
-      session.overlay = true;
-      this.present("show", (presenter) => presenter.show(seconds, this.presentation(session)));
-    }
-    const at = (offsetMs: number, run: () => void): void => {
-      countdown.timers.push(setTimeout(run, Math.max(0, countdown.anchor + offsetMs - this.monotonic())));
-    };
-    for (let k = 1; k < seconds; k += 1) {
-      const remaining = seconds - k;
-      at(k * tickMs, () => {
-        if (this.session !== session || session.phase !== "countdown") return;
-        this.setState({ type: "countdown", remaining });
-        if (session.overlay) this.present("update", (presenter) => presenter.update(remaining));
-      });
-    }
-    at(seconds * tickMs - overlayLeadMs, () => this.dismissOverlay(session));
-    at(seconds * tickMs, () => {
-      countdown.elapsed = true;
-      this.recordAfterCountdown(session);
-    });
-  }
-
-  /** Waits for the overlay's confirmation within a bound; past it, the overlay is destroyed and capture proceeds. */
-  private dismissOverlay(session: Session): void {
-    const countdown = session.countdown;
-    if (this.session !== session || session.phase !== "countdown" || !countdown) return;
-    const presenter = this.deps.countdown;
-    if (!presenter || !session.overlay) {
-      countdown.dismissed = true;
-      this.recordAfterCountdown(session);
-      return;
-    }
-    const began = this.monotonic();
-    let bound: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<"timeout">((resolve) => {
-      bound = setTimeout(() => resolve("timeout"), COUNTDOWN_TIMING.dismissTimeoutMs);
-      countdown.timers.push(bound);
-    });
-    const dismissal = Promise.resolve()
-      .then(() => presenter.dismiss())
-      .then(() => "dismissed" as const, (cause: unknown) => {
-        this.deps.log(`recorder: countdown overlay dismiss failed: ${messageOf(cause)}`);
-        return "error" as const;
-      });
-    void Promise.race([dismissal, timedOut]).then((outcome) => {
-      clearTimeout(bound);
-      if (this.session !== session || session.phase !== "countdown") return;
-      if (outcome === "timeout") {
-        this.deps.log(`recorder: session ${session.id} countdown overlay did not confirm dismissal within ${COUNTDOWN_TIMING.dismissTimeoutMs} ms; destroying it`);
-      } else {
-        this.deps.log(`recorder: session ${session.id} countdown overlay ${outcome} after ${this.elapsed(began)} ms`);
-      }
-      this.closeOverlay(session);
-      countdown.dismissed = true;
-      this.recordAfterCountdown(session);
-    });
-  }
-
-  private recordAfterCountdown(session: Session): void {
-    const countdown = session.countdown;
-    if (this.session !== session || session.phase !== "countdown" || !countdown?.elapsed || !countdown.dismissed) return;
-    this.clearCountdown(session);
-    this.record(session);
+    if (nonEmpty && session.phase !== "arming") session.watch.mediaArrived();
   }
 
   /** `record → started` uses the start deadline; the state keeps its last countdown value meanwhile. */
@@ -1271,7 +1164,7 @@ export class Recorder {
     this.clearTimer(session);
     session.recordSentAt = this.monotonic();
     this.deps.log(`recorder: session ${session.id} record sent ${session.countdown
-      ? `${Math.round(session.recordSentAt - session.countdown.anchor)} ms after the ${session.countdownSeconds} s countdown began`
+      ? `${session.countdown.sinceBegan(session.recordSentAt)} ms after the ${session.countdown.seconds} s countdown began`
       : "without a countdown"}`);
     session.timer = setTimeout(() => {
       void this.fail(session.id, "capture_start_failed", "capture host did not confirm recording started before the deadline (while starting capture)");
@@ -1287,9 +1180,8 @@ export class Recorder {
   private detach(session: Session): void {
     this.session = undefined;
     this.clearTimer(session);
-    this.clearCountdown(session);
-    this.clearHealth(session);
-    this.closeOverlay(session);
+    session.watch.end();
+    session.countdown?.end();
     if (session.phase === "opening") return;
     // The session is already gone: a throw here would leave its state with nothing to settle it.
     this.requestHostStop(session.id);
@@ -1334,24 +1226,6 @@ export class Recorder {
       const { outputDirUnavailable: _usable, ...idle } = this.idleState;
       this.settle(idle);
     } else this.settle(this.idleState);
-  }
-
-  private present(what: string, act: (presenter: CountdownPresenter) => void): void {
-    const presenter = this.deps.countdown;
-    if (!presenter) return;
-    try { act(presenter); }
-    catch (cause) { this.deps.log(`recorder: countdown overlay ${what} failed: ${messageOf(cause)}`); }
-  }
-
-  private closeOverlay(session: Session): void {
-    if (!session.overlay) return;
-    session.overlay = false;
-    this.present("close", (presenter) => presenter.close());
-  }
-
-  private clearCountdown(session: Session): void {
-    for (const timer of session.countdown?.timers ?? []) clearTimeout(timer);
-    if (session.countdown) session.countdown.timers = [];
   }
 
   private elapsed(since: number): number {
@@ -1425,7 +1299,7 @@ export class Recorder {
     this.emit({ type: "saved", path: finalPath, ...(session.stoppedEarly ? { stoppedEarly: session.stoppedEarly } : {}),
       ...(session.microphoneLost ? { microphoneLost: true as const } : {}), ...(session.cameraLost ? { cameraLost: true as const } : {}),
       ...(session.cameraNotReady ? { cameraNotReady: true as const } : {}),
-      ...((session.microphones?.length ?? 0) > 1 ? { microphones: session.microphones } : {}),
+      ...(session.microphone.recorded.length > 1 ? { microphones: [...session.microphone.recorded] } : {}),
       ...(session.editable ? { editable: true as const } : {}),
       session: this.trace(session) });
     await session.sentinel.clear();
@@ -1445,62 +1319,6 @@ export class Recorder {
       `cleanup ${ms(timings?.cleanupMs)} ms${timings?.cleanupError ? ` (temporary name kept: ${timings.cleanupError})` : ""}, ` +
       `checkpoint ${ms(checkpointMs)} ms; ` +
       `${session.writer?.bytesWritten ?? "?"} bytes`);
-  }
-
-  /**
-   * One timer between media reports after media began: warn once at the first bound,
-   * fail at the second with the partial file preserved. Heartbeats only prove
-   * the capture process answers; this proves media still arrives.
-   */
-  private armStall(session: Session): void {
-    if (session.stall) clearTimeout(session.stall);
-    const { stallWarnMs, stallFailMs } = this.health;
-    session.stall = setTimeout(() => {
-      this.deps.log(`recorder: session ${session.id} no media for ${stallWarnMs} ms`);
-      session.stall = setTimeout(() => {
-        session.stall = undefined;
-        void this.fail(session.id, "capture_failed", `capture stalled: no media for ${stallFailMs} ms while the capture host still responded`);
-      }, stallFailMs - stallWarnMs);
-    }, stallWarnMs);
-  }
-
-  /** Polls on one timer, never overlapping; a failed poll is logged once and ignored. */
-  private watchDisk(session: Session): void {
-    const freeSpace = this.deps.freeSpace;
-    if (!freeSpace) return;
-    const { diskPollMs, diskWarnBytes, diskStopBytes } = this.health;
-    session.disk = setTimeout(() => {
-      void freeSpace(session.dir).then((free) => {
-        if (this.session !== session || session.phase !== "recording") return;
-        if (free < diskStopBytes) {
-          session.disk = undefined;
-          session.stoppedEarly = "lowDisk";
-          this.deps.log(`recorder: session ${session.id} ${free} bytes free in ${session.dir}, below ${diskStopBytes}; stopping early to save while space remains`);
-          this.stop();
-          return;
-        }
-        if (free < diskWarnBytes && !session.diskWarned) {
-          session.diskWarned = true;
-          this.deps.log(`recorder: session ${session.id} ${free} bytes free in ${session.dir}, below ${diskWarnBytes}`);
-        }
-        this.watchDisk(session);
-      }, (cause: unknown) => {
-        if (!session.diskPollFailed) this.deps.log(`recorder: session ${session.id} free-space check failed: ${messageOf(cause)}`);
-        session.diskPollFailed = true;
-        if (this.session === session && session.phase === "recording") this.watchDisk(session);
-      });
-    }, diskPollMs);
-  }
-
-  private clearDisk(session: Session): void {
-    if (session.disk) clearTimeout(session.disk);
-    session.disk = undefined;
-  }
-
-  private clearHealth(session: Session): void {
-    this.clearDisk(session);
-    if (session.stall) clearTimeout(session.stall);
-    session.stall = undefined;
   }
 
   /**

@@ -75,25 +75,31 @@ Process callbacks log uncaught exceptions and rejections; the first uncaught exc
 | start | Preflight (a refusal emits a failed event marked `preflight`, naming no session), quality and countdown snapshots, session, folder probe within the start deadline (a check that outlives it is remembered so later attempts on that folder wait on it), unique writer, overlay prepare, `host.start` with the temporary path under the capture-request deadline; clean late results |
 | openUniqueWriter | Name each temporary file in the session sentinel before it exists, then try temporary/final filename pairs; retry temporary EEXIST up to ten attempts |
 | handleHostMessage | Filter session; `prepared` → countdown or record; `started` → recording, first-media deadline, disk watch; `progress` → mediaArrived; `writeError` → fail; `stopped` while stopping → detach, idle and save in the background, otherwise capture_failed; `error` → fail, a pre-capture capture_failed becoming capture_start_failed with the phase; a stale `prepared`/`started`/`progress` → stop that session |
-| beginCountdown | Enter countdown N, show the overlay and schedule every tick, the dismissal and N seconds from one monotonic anchor |
-| dismissOverlay / recordAfterCountdown | Await the overlay's dismissal within its bound (then close it and log) / send `record` once N seconds passed and the overlay is gone |
 | record | Enter arming, arm the `record → started` deadline and send `record`; a refusal fails the start |
 | detach / requestHostStop | Drop the session, its timers and overlay and ask the host to stop / every stop request, logging a throw instead of propagating it |
 | cancel | Detach, return to the pre-attempt idle, abandon the writer (removing the empty file), emit `cancelled`, remove the sentinel |
-| present / closeOverlay / clearCountdown | Call the presenter, logging its errors / close the overlay once / clear countdown timers |
 | mediaArrived | The engine's nonempty `progress`: clear the first-media deadline and reset the stall guard after started |
 | finalize / save / endSaving | List the stopped recording in `saving` and mark it slow after `saveSlowMs` (never abandoned); `writer.finish` waits for the engine's outcome and publishes; then checkpoint the sentinel, emit `saved` with any early-stop reason and the session trace, and clear the sentinel; a failure is reported like any session's without touching the state; a stop that ended a cancelled start before its first frame is a cancel |
-| armStall | Timer between progress reports after media began: log once at the warning bound, fail with capture_failed at the second |
-| watchDisk | While recording, poll free space on one non-overlapping timer; log once below the warning threshold, request one normal stop (`stoppedEarly: "lowDisk"`) below the stop threshold; a failed poll logs once |
 | displayRemoved | Fail with capture_failed (capture_start_failed before `record`) and a display diagnostic; after the stop was sent, save what was recorded |
 | handleHostFailure | Fail only when a session exists and is not saving; before `record` as capture_start_failed naming the phase |
 | cancelMarked | An attempt sleep or quit marked before `prepared` is cancelled with that reason instead of failing on a host error or loss, display removal, or a timed-out or refused request |
 | fail / reportFailure | Detach, idle immediately, then publish a pending failure, abandon the writer (a nonempty partial is kept; unconfirmed preservation is `unknown`), publish the outcome, emit failed with the session trace and optional partial path, remove the sentinel; a folder that answered after its opening deadline clears the unavailable flag |
 | trace | The session's id, temporary path and recording/stop-request times carried on captureStarted, saved and failed (plan 029) |
-| clearTimer / clearDisk / clearHealth | Cancel and clear the session deadline / free-space poll / poll and stall timers |
+| clearTimer | Cancel and clear the session deadline |
 | settle / setState / emit | Return to idle or needsPermission by the latest permission / replace state and emit / notify registered listeners, logging a throwing one so the others and the recorder's own cleanup still run |
 
 [main/recording/recording-health.ts](../../src/main/recording/recording-health.ts): `RECORDING_HEALTH` holds every main-side threshold: free-space poll every 5 s, warning below 1 GiB, a normal stop below 200 MiB; a stall warning after 10 s without `progress` once media began and failure at 30 s; a save still running after 30 s is said to be slow. The engine's own bounds (the 64 MiB write backlog, 120 s to finish a file) live in the crate.
+
+Three parts of a session own their own state, one object per session, and tell the recorder what happened through callbacks; the recorder alone changes the phase.
+
+| Class/method | Contract |
+| --- | --- |
+| [RecordingCountdown](../../src/main/recording/recording-countdown.ts).prepare / begin | Build the overlay ahead of time / show the first digit and schedule every tick, the dismissal and N seconds from one monotonic anchor |
+| RecordingCountdown: overlay and end | Await the overlay's dismissal within its bound (then close it and log) and call `onDone` once N seconds passed and the overlay is gone; log what the presenter throws; `end` clears the timers and closes the overlay once |
+| [RecordingWatch](../../src/main/recording/recording-watch.ts).mediaArrived | Timer between progress reports after media began: log once at the warning bound, `onStalled` at the second, which fails the session with capture_failed |
+| RecordingWatch.watchDisk | While recording, poll free space on one non-overlapping timer; log once below the warning threshold, `onDiskLow` below the stop threshold, which requests one normal stop (`stoppedEarly: "lowDisk"`); a failed poll logs once |
+| RecordingWatch.stopWatchingDisk / end | Cancel the free-space poll / the poll and the stall timer |
+| [RecordedMicrophone](../../src/main/recording/recorded-microphone.ts) | The microphone a session records, the names of those recorded in turn, and a switch: one in flight, the latest later choice waiting for its answer |
 
 ## Capture host supervisor
 

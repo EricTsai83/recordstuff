@@ -50,7 +50,8 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 | `main/index.ts` | App 生命週期、依賴組裝、引擎 host 的接線（入口與 `.node` 路徑、螢幕選擇、自身 PID、系統介面開關、Windows 視窗排除）、退出協調 | 不擷取、不編碼、不碰檔案 bytes |
 | `main/actions/actions.ts` | 每個 `AppAction` 實際做的事，位於結束閘門與各偏好設定的鎖之後 | 不建立協作者，也不持有自己的狀態 |
 | `main/recording/recorder-contract.ts` | recorder 對合作模組的要求與它發出的事件；只有型別 | 執行期程式碼 |
-| `main/recording/recorder.ts` | 唯一 `RecordingState`、session id、順序與 timeout、健康守衛、倒數的時間與取消、背景存檔 | 不 import Electron；不接觸 DOM |
+| `main/recording/recorder.ts` | 唯一 `RecordingState`、session id、順序與 timeout、取消、背景存檔，以及下列各 session 部分的結果該怎麼處理 | 不 import Electron；不接觸 DOM |
+| `main/recording/recording-countdown.ts`、`recording-watch.ts`、`recorded-microphone.ts` | 一個 session 的倒數時間與 overlay 狀態；停滯與可用空間守衛；錄製的麥克風與切換 | 錄影的階段 |
 | `main/recording/countdown-overlay.ts` | 倒數視窗的生命週期、放在被錄影螢幕上的位置與傳給它的值 | 不決定何時倒數、錄影或取消 |
 | `renderer/countdown/countdown.ts` / `preload/countdown.ts` | 繪製數字與淡化／唯一的數值訂閱 | 不持有時間、狀態，也不回傳 main |
 | `main/settings/window-full-screen.ts` | 錄影在設定視窗裡全螢幕播放時，視窗的大小、位置、層級與按鈕，以及結束後的還原 | 不決定播放什麼，也不負責頁面排版 |
