@@ -18,7 +18,6 @@
 | `displays()` | 將 Electron 已連接螢幕轉成共用模型，不列舉擷取來源 |
 | `displayChanged()` | 把目前連線的螢幕 id 交給 DisplayMedia；使用中的螢幕移除時讓錄影失敗，並刷新 UI |
 | `main()` | 等 ready、組裝依賴、建立 Tray／watcher、註冊動作與退出；錯誤事件寫 log |
-| `quality()` | 開發記憶體 override 或已保存設定 → 平台可用的有效品質 |
 | `handleAction(action)` | 宣告提升（hoisted），讓比 handler 先建立的視窗與 tray 能持有它；每個 action 都轉交 `createActionHandler` 建立的 handler |
 | `savePreference(what, save)` | 單一偏好寫入：`locked` 的偏好需要 recorder 已 settle；等待寫入，失敗留 log 並在 tray 有對應通知時通知；之後兩個投影一起 refresh |
 | `focusApp()` | 對話框或視窗出現前先讓選單列 App 取得前景（macOS），避免開在最前面的 App 後方 |
@@ -31,7 +30,7 @@
 
 事件：uncaughtException 留 log，第一次另顯示對話框；unhandledRejection 留 log；`main()` 失敗時留 log、顯示對話框並結束程序。Recorder state／saved／captureStarted／failed／permissionRequested 分別更新 Tray、發通知、處理降級與失效授權。tray 左鍵與全域快捷鍵共用同一個 `toggle` closure。Recorder 取得 `fs.statfs` 可用空間與 `userData/recording-sessions` sentinel；啟動時經由歷史還原回報遺留 sentinel，`powerMonitor` 的 suspend／resume 連同進行中 session 寫入 log。before-quit 以結束協調器執行 `QuitSteps`，忙碌時等待；will-quit 釋放快捷鍵與其他資源。
 
-App 有四個部分擁有自己的狀態，`index.ts` 只負責接線：
+App 的這些部分擁有自己的狀態，`index.ts` 只負責接線：
 
 | 類別 | 契約與副作用 |
 | --- | --- |
@@ -39,6 +38,9 @@ App 有四個部分擁有自己的狀態，`index.ts` 只負責接線：
 | [`HandOver`](../../../src/main/sharing/hand-over.ts) | `drag` 給出影片，按住 ⌥ 則給原始檔；`share` 開啟、拖曳、拷貝或儲存所選版本。拖曳需要每個檔案都已備妥，否則一個也不開始；各自回覆未能進行的原因 |
 | [`VersionPacing`](../../../src/main/sharing/version-pacing.ts) | 把 main 得知的事交給 governor：擷取狀態、錄影健康狀況、過熱；準備版本期間立即並每 30 秒讀取低耗電模式，閒置時不讀 |
 | [`FolderUpkeep`](../../../src/main/sharing/folder-upkeep.ts) | 追蹤輸出資料夾，在變動或列出之後執行整理檢查；`chooseFolder` 詢問舊資料夾的剪輯如何處理，`folderChanged` 照答案執行 |
+| [`NextRecording`](../../../src/main/settings/next-recording.ts) | 下一個 session 使用的內容，在開始時讀取：使用者的設定，或開發用無人值守錄影自己的設定。依設定錄影時，系統拒絕的麥克風或相機會略過，最近一次列出時沒有相機也會略過；無人值守錄影不論權限都會要求麥克風，相機則要已允許才使用 |
+| [`StudioPreview`](../../../src/main/settings/studio-preview.ts) | `start` 開始所選來源的即時預覽，視窗要先找到；`follow` 在工作室開著時，若預覽所依據的設定已變更就重新準備；`reported` 記住無法開始的原因；`showPicture` 隱藏某一段錄影的畫面 |
+| [`RecordedArea`](../../../src/main/display/recorded-area.ts) | `start`：螢幕上不錄的系統部分與去掉其保留條後的裁切範圍，並保留尺寸供工作室使用；`strips`：哪些變動會改變該裁切；`centre`：Windows 用來找到螢幕的實體座標點 |
 
 [資料重設與清除](../../../src/main/app/data-cleanup.ts)：`SettingsStore.resetOlderFormat()` 在啟動時將舊設定重設為目前預設值並保留原檔；較新版本拒絕覆寫。`DataCleanupRequest.request()` 管理原生確認與前後的 settle 檢查；`prepareDataCleanup()` 在退出已允許時提交一次性清除程序，等父程序退出才刪除 App 資料並保護錄影。`waitForDataCleanup()` 防止重新啟動與清除同時寫入。
 

@@ -6,7 +6,6 @@
 // First: a packaged App started with an argument exits before any other module runs (startup-guard.ts).
 import { packaged } from "./app/startup-guard";
 import { createPreferenceActions } from "./settings/preferences";
-import { DEFAULT_AUDIO_VOLUME } from "../shared/audio-volume";
 import { DIAGNOSTICS_ENV } from "../shared/pipeline-histogram";
 import { QuitStatus } from "./app/quit-status";
 import { QuitSteps } from "./app/quit-steps";
@@ -20,10 +19,9 @@ import { SettingsWindowState } from "./settings/settings-window-state";
 import { DisplayMedia } from "./display/display-media";
 import { displayResolution } from "./display/display-source";
 import { isDisplayInfo, windowName, type DisplayInfo, type WindowInfo } from "../shared/display";
-import { SHOW_SYSTEM_UI, systemUiCrop } from "../shared/system-ui";
+import { RecordedArea } from "./display/recorded-area";
 import {
   app,
-  BaseWindow,
   BrowserWindow,
   desktopCapturer,
   dialog,
@@ -47,8 +45,11 @@ import { NativeCaptureHost } from "./recording/native-capture-host";
 import { cameraPreviewOn, cameraPrototypeOn } from "./recording/native-host-process";
 import { CameraPreview } from "./recording/camera-preview";
 import { StudioLink } from "./settings/studio-link";
+import { StudioPreview } from "./settings/studio-preview";
+import { NextRecording } from "./settings/next-recording";
 import { MicrophoneMonitor } from "./settings/microphone-monitor";
 import { captureExclusion } from "./recording/capture-exclusion";
+import { captureAnchor } from "./recording/capture-anchor";
 import { EngineFileWriter } from "./recording/engine-file-writer";
 import { CountdownOverlay } from "./recording/countdown-overlay";
 import { ensureWritableDir } from "./recording/file-writer";
@@ -70,7 +71,7 @@ import { createBringForward } from "./recording/bring-forward";
 import { PermissionWatcher, accessibilityAllowed, askAccessibility, askCameraAccess, askMicrophoneAccess, cameraAccess, openCameraSettings, microphoneAccess, openMicrophoneSettings, openNotificationSettings, openOptionalFeatures, openScreenCaptureSettings, openAccessibilitySettings, openLoginItemSettings } from "./permission/permission";
 import { missingMediaComponents } from "./recording/media-components";
 import { EditableChoice } from "./recording/editable-choice";
-import { noCameraListed, startProblems } from "./settings/model/inputs";
+import { startProblems } from "./settings/model/inputs";
 import { sourceName } from "./settings/model/recording";
 import { Recorder } from "./recording/recorder";
 import { savedName } from "./recording/recording-name";
@@ -78,7 +79,6 @@ import { SessionSentinels, reportInterruptions } from "./recording/session-senti
 import { SavedNotification } from "./recording/saved-notification";
 import { CaptureNotices } from "./recording/capture-notices";
 import { PermissionNotices } from "./permission/permission-notices";
-import { accessRefused } from "./settings/input-access";
 import { holdEarlyReopens, watchReopen, type EarlyReopens, type ReopenWatcher } from "./app/reopen";
 import { holdSessionEnd } from "./app/session-end";
 import { SettingsStore } from "./settings/settings";
@@ -96,11 +96,9 @@ import { videoThumbnail } from "./library/video-thumbnail";
 import type { AppAction, AppContext } from "./app/ui-model";
 import { APP_NAME } from "./lib/app-name";
 import { preferencesUnlocked } from "./recording/recording-lock";
-import { effectiveQuality, type QualitySettings } from "../shared/quality";
 import { AppShortcuts } from "./shortcuts/shortcuts";
 import { physicalHotkeyFeatures } from "./shortcuts/hotkey";
-import type { ErrorCode, RecordingState } from "../shared/state";
-import type { CountdownSeconds } from "../shared/countdown";
+import type { RecordingState } from "../shared/state";
 
 import { DEFAULT_LANGUAGE, translate, type Language } from "../shared/i18n";
 import { formatFileName, windowFileName } from "../shared/file-name";
@@ -116,7 +114,6 @@ import { Housekeeping } from "./sharing/housekeeping";
 import { VersionPacing } from "./sharing/version-pacing";
 import type { Conditions } from "./sharing/governor";
 import { PREPARE_AT_LAUNCH_ENV, VERSION_PACE_ENV } from "./sharing/pace-env";
-import { DEFAULT_CAMERA_LAYOUT } from "../shared/camera-layout";
 import type { EarlyStop } from "../shared/session-record";
 import { engineAddonPath } from "./lib/engine-module";
 
@@ -352,19 +349,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // never read it (`parseAutoRecord` returns undefined).
   const autoRecord = parseAutoRecord(process.env["RECORDSTUFF_AUTORECORD"], packaged);
   if (autoRecord && !autoRecord.ok) log(`autorecord: ignoring RECORDSTUFF_AUTORECORD: ${autoRecord.error}`);
-  const qualityOverride = autoRecord?.ok ? autoRecord.config.quality : undefined;
-  /** A stored 60 fps on a platform where it is not yet verified records at 30. */
-  const quality = (): QualitySettings => effectiveQuality(qualityOverride ?? settings.quality, process.platform);
-  /** Autorecord counts down only when its configuration names a countdown. */
-  const countdownSeconds = (): CountdownSeconds => autoRecord?.ok ? autoRecord.config.countdown : settings.countdown;
-  /** Autorecord never ticks, so the matrix and audio-quality recordings cannot hear it (plan 046). */
-  const countdownSound = (): boolean => autoRecord?.ok ? autoRecord.config.countdownSound : settings.countdownSound;
-  /** Autorecord always records the system's sound, whatever is stored, so the matrix's recordings stay comparable (plan 101). */
-  const systemAudioOn = (): boolean => autoRecord?.ok ? true : settings.systemAudio;
-  /** Autorecord mixes the microphone in only when its configuration says so (plan 074). */
-  const microphoneOn = (): boolean => autoRecord?.ok ? autoRecord.config.microphone : settings.microphone;
-  /** An autorecord folder, like its quality, lives in memory only. */
-  const outputDirOverride = autoRecord?.ok ? autoRecord.config.outputDir : undefined;
+  // The engine composes the camera on macOS and, since plan 075 step 6, on Windows.
+  const cameraAvailable = (): boolean => process.platform === "darwin" || process.platform === "win32";
+  const unattended = autoRecord?.ok ? autoRecord.config : undefined;
+  const nextRecording = new NextRecording({
+    platform: process.platform, settings, unattended, devices: () => devices, cameraAvailable, microphoneAccess: () => microphoneAccess(), cameraAccess: () => cameraAccess(), log,
+  });
 
   const displays = (): DisplayInfo[] => {
     const primary = screen.getPrimaryDisplay().id;
@@ -402,13 +392,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // What the engine keeps between recordings, each of which runs in a process of its own (plan 078 step 4: which of the
   // Windows adapters' hardware encoders passed their self-test or failed); the capture process inherits it.
   process.env["RECORDSTUFF_ENGINE_DATA"] = path.join(app.getPath("userData"), "engine");
-  let captureAnchor: BaseWindow | undefined;
   /** Whether the next recording is editable: the setting, or the tray's Start editable recording (2026-10-25) once. */
   const editable = new EditableChoice({
     platform: process.platform,
     setting: () => settings.editableRecording,
     preview: () => recorder.preview !== undefined,
-    stopPreview: () => { previewPrepared = undefined; recorder.stopPreview(); },
+    stopPreview: () => studio.stop(),
     log,
   });
   const cameraPreview = process.platform === "darwin" && cameraPreviewOn(process.env) ? new CameraPreview({
@@ -422,50 +411,28 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   if (process.platform === "darwin" && cameraPrototypeOn(process.env)) {
     log(`camera prototype: on (${process.env["RECORDSTUFF_CAMERA_PROTOTYPE"] ?? ""}), preview page ${cameraPreview ? "on" : "off"}, camera access ${cameraAccess() ?? "unknown"}`);
   }
-  /** What the last session started records of its display (plan 099), which the Studio's preview keeps while it shows that session. */
-  let captureArea: AppContext["captureArea"];
-  const even = (value: number): number => Math.max(2, Math.round(value / 2) * 2);
+  const recordedArea = new RecordedArea({
+    platform: process.platform,
+    displays: () => screen.getAllDisplays(),
+    toPhysical: point => screen.dipToScreenPoint(point),
+    hide: () => settings.systemUi,
+    log,
+  });
   const host = new NativeCaptureHost({
     entryPath: path.join(__dirname, "native-host-process.js"),
     addonPath: engineAddonPath(__dirname),
     resolveDisplay: (_sessionId, screenAccess) => new Promise((resolve) => displayMedia.answer(() => true, (source) => resolve(source?.display_id || undefined), screenAccess)),
     // Main first: the engine takes its bundle identifier as the prefix of RecordStuff's helpers.
     ownPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid).filter((pid) => pid !== process.pid)],
-    // macOS lists RecordStuff among the apps a recording can leave out only while it owns a window (plan 078 step 2):
-    // with no countdown and nothing open it owned none, and its windows opened later were recorded. A hidden 1-pixel
-    // BaseWindow, made once and never shown, is that window; it has no page and so no renderer process.
-    ...(process.platform === "darwin" ? { beforeCapture: () => {
-      if (!captureAnchor || captureAnchor.isDestroyed()) {
-        captureAnchor = new BaseWindow({ show: false, width: 1, height: 1, frame: false, focusable: false, hasShadow: false, skipTaskbar: true });
-      }
-    } } : {}),
-    // Only ScreenCaptureKit can leave the system's chrome out (D6 of plan 076). A hidden menu bar or Dock that keeps a
-    // strip on this display has it cut off (plan 099): the work area says which strips are kept, as the recording starts.
-    systemUi: (displayId: string) => {
-      if (process.platform !== "darwin") return { hide: SHOW_SYSTEM_UI };
-      const hide = settings.systemUi;
-      const display = screen.getAllDisplays().find((candidate) => String(candidate.id) === displayId);
-      const crop = display ? systemUiCrop(display.bounds, display.workArea, display.scaleFactor, hide) : undefined;
-      captureArea = crop ? { display: displayId, width: crop.width, height: crop.height }
-        : display ? { display: displayId, width: even(display.bounds.width * display.scaleFactor), height: even(display.bounds.height * display.scaleFactor) }
-        : undefined;
-      if (crop) log(`capture: display ${displayId} cut to ${crop.width}x${crop.height} at ${crop.x},${crop.y} without the system's strips`);
-      return { hide, ...(crop ? { crop } : {}) };
-    },
+    ...(process.platform === "darwin" ? { beforeCapture: captureAnchor() } : {}),
+    systemUi: displayId => recordedArea.start(displayId),
     // The prompt, when macOS never asked, comes as the recording starts (plan 074); a refusal is the engine's to report.
     prepareMicrophone: async () => { if (!(await askMicrophoneAccess())) log("microphone: access is not allowed"); },
     // Plan 075 step 2's prototype, only behind its development switch: the camera's access asked at launch, and each
     // attempt's capture process joined to the preview page.
     ...(cameraPreview ? { onLaunch: (child: Electron.UtilityProcess) => cameraPreview.connect(child) } : {}),
     ...(process.platform === "win32" ? {
-      // The engine finds the display by the physical point at its centre: Electron's ids name no monitor there.
-      displayPoint: (displayId: string) => {
-        const display = screen.getAllDisplays().find((candidate) => String(candidate.id) === displayId);
-        if (!display) return undefined;
-        const { x, y, width, height } = display.bounds;
-        const point = screen.dipToScreenPoint({ x: x + Math.floor(width / 2), y: y + Math.floor(height / 2) });
-        return { x: Math.round(point.x), y: Math.round(point.y) };
-      },
+      displayPoint: (displayId: string) => recordedArea.centre(displayId),
       excludeOwnWindows: excludeWindowsFromCapture,
     } : {}),
     log,
@@ -606,47 +573,21 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   const recorder = new Recorder({
     host,
     ...(mediaComponentsMissing ? { mediaComponentsMissing } : {}),
-    outputDir: () => outputDirOverride ?? settings.outputDir,
-    quality,
-    countdownSeconds,
-    countdownSound,
-    systemAudio: systemAudioOn,
-    microphone: () => {
-      // Autorecord's microphone is the system default; the user's is the one Settings chose.
-      const device = autoRecord?.ok ? undefined : settings.microphoneDevice;
-      const named = device ? devices.microphones?.find((candidate) => candidate.id === device.id)?.name ?? device.label
-        : devices.microphones?.find((candidate) => candidate.default)?.name;
-      // Refused by macOS (its switch is turned off at the next launch or press): left out, so the recording still starts.
-      const enabled = microphoneOn() && (autoRecord?.ok || !accessRefused(microphoneAccess()));
-      return { enabled, ...(device ? { deviceId: device.id } : {}), ...(named ? { label: named } : {}) };
-    },
-    // The camera (plan 075): the user's switch, shown and so honoured only where the camera is available (step 7, with
-    // the Camera group's controls, removes the development switch); autorecord never records it.
-    camera: () => {
-      // On macOS only an allowed camera (review pass 2): the engine opens no other, and one never asked, left on by a
-      // guide finished mid-recording or a reset grant, would refuse the whole recording as camera_unavailable.
-      // Autorecord records the camera only when its configuration asks (plan 100 step 4's gate): the default one, at the default layout.
-      if (autoRecord?.ok) {
-        if (!autoRecord.config.camera) return undefined;
-        if (cameraAvailable() && cameraAccess() === "granted") return { layout: DEFAULT_CAMERA_LAYOUT };
-        log(`autorecord: the camera was asked for but is ${cameraAvailable() ? `not allowed (${cameraAccess()})` : "unavailable"}`);
-        return undefined;
-      }
-      if (!settings.camera || !cameraAvailable() || (process.platform === "darwin" ? cameraAccess() !== "granted" : accessRefused(cameraAccess()))) return undefined;
-      // No camera connected, as last listed: the recording starts without it, the countdown saying so (inputs.ts).
-      if (noCameraListed(devices.cameras)) { log("camera: none connected when last listed; recording without it"); return undefined; }
-      const device = settings.cameraDevice;
-      return { ...(device ? { deviceId: device.id } : {}), layout: settings.cameraLayout };
-    },
-    // The volumes (D21): autorecord's are 0 dB, its sound as the inputs give it.
-    audioVolume: () => autoRecord?.ok ? { ...DEFAULT_AUDIO_VOLUME } : settings.audioVolume,
+    outputDir: () => nextRecording.outputDir,
+    quality: () => nextRecording.quality,
+    countdownSeconds: () => nextRecording.countdown,
+    countdownSound: () => nextRecording.countdownSound,
+    systemAudio: () => nextRecording.systemAudio,
+    microphone: () => nextRecording.microphone(),
+    camera: () => nextRecording.camera(),
+    audioVolume: () => nextRecording.audioVolume,
     // Plan 087: the engine records editable files on macOS and Windows. The tray's Start editable recording (2026-10-25) makes
     // one recording editable while the setting stays off; the session keeps what it began as (plan 097, D6).
     editable: () => editable.next(),
     // Under the countdown's digit, so a wrong start can still be cancelled: what it records (issue #53, the maintainer's
     // decision of 2026-12-05), then what it starts without (plan 097).
     countdownNotice: () => {
-      if (autoRecord?.ok) return undefined;
+      if (unattended) return undefined;
       const context = appContext();
       const source = context.source ? sourceName(context, context.source) : undefined;
       const problems = startProblems(recorder.state, context);
@@ -658,7 +599,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     bringForward: (window, sessionId) => bringForward(window, sessionId),
     // Only RecordStuff's own folders are created; a chosen one that is missing may be an offline drive.
     ensureWritableDir: dir => ensureWritableDir(dir, undefined,
-      isSameFolder(dir, settings.defaultOutputDir) || dir === outputDirOverride),
+      isSameFolder(dir, settings.defaultOutputDir) || dir === unattended?.outputDir),
     openWriter: (recordingPath, finalPath) => EngineFileWriter.open(recordingPath, finalPath, { outcome: (file) => host.fileOutcome(file) }),
     // A window's recording adds its app's name (plan 103, D17); a display's is named as before.
     fileName: (date, app) => app ? windowFileName(formatFileName(settings.fileNameTemplate, date), app) : formatFileName(settings.fileNameTemplate, date),
@@ -742,8 +683,6 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   // Loads asynchronously; background save outcomes refresh both projections.
   const recordingResults = new RecordingResults(
     new RecordingResultStore(path.join(app.getPath("userData"), "recording-history.json"), log), log, () => refreshUi());
-  // The engine composes the camera on macOS and, since plan 075 step 6, on Windows.
-  const cameraAvailable = (): boolean => process.platform === "darwin" || process.platform === "win32";
   const devices = new DeviceLists({
     listMicrophones: (allowed) => host.listMicrophones(allowed),
     listCameras: (allowed) => host.listCameras(allowed),
@@ -809,31 +748,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   /** The session's window as main hands it to the recorder: the window found, and whether the other apps' sound is taken too. */
   const sessionWindow = (window: WindowInfo) => ({ id: window.id, pid: window.pid, app: { ...window.app }, title: window.title, otherAppsAudio: settings.otherAppsAudio,
     frame: { ...window.frame } });
-  /**
-   * A Live preview of the source settings keep (plan 103, step 4): a display at once; a window once the source resolver
-   * finds it on screen, still only while the Studio is open and nothing else began meanwhile. False when none can begin.
-   */
-  const startPreview = (): boolean => {
-    // Nothing chosen (issue #53): the Studio's stage asks for a source instead.
-    if (sources.source === undefined) return false;
-    if (sources.source.kind !== "window") return recorder.startPreview();
-    if (recorder.state.type !== "idle" || recorder.preview || !pickingAllowed()) return false;
-    // A source chosen while the window is found makes this result stale (review pass 1 of step 4b-2): the preview starts
-    // again for the source settings keep now, never for the one asked about.
-    const asked = JSON.stringify(sources.chosenWindow ?? null);
-    void sources.resolve().then((resolved) => {
-      if (JSON.stringify(sources.chosenWindow ?? null) !== asked) {
-        log("studio: the source changed while the window was found; preparing the Live preview again");
-        if (studioOpen && !recorder.preview && recorder.state.type === "idle") startPreview();
-        return;
-      }
-      if (resolved.kind === "display") { if (studioOpen && !recorder.preview) recorder.startPreview(); return; }
-      if (resolved.kind !== "window") { log("studio: Live preview not started: the chosen window is not on screen"); return; }
-      if (!studioOpen || recorder.preview || recorder.state.type !== "idle") { log("studio: Live preview not started: the Studio closed or something began meanwhile"); return; }
-      recorder.startPreview(sessionWindow(resolved.window));
-    }, (cause: unknown) => log(`studio: Live preview not started: ${stackOf(cause)}`));
-    return true;
-  };
+  const studio = new StudioPreview({ recorder, sources, settings, editable, strips: () => recordedArea.strips(), sessionWindow, log });
   // Every start from idle (plan 103, step 4): the display at once, a remembered window found, or picking.
   const starts = new SourceStart({
     // The default screen needs nothing found; a source chosen for one recording is checked by the resolver.
@@ -859,7 +774,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     begin: (entry, window) => {
       // A Live preview prepared with settings since changed (Record screen's display among them) goes first, so Start
       // never takes a preview of another source (review pass 2); the recorder lets a display's preview go for a window.
-      followPreview();
+      studio.follow();
       sources.started();
       startingWindow = window ? { id: window.id, pid: window.pid } : undefined;
       if (entry === "editable") editable.chooseOnce();
@@ -867,46 +782,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     },
     log,
   });
-  /** Why the last Live preview could not start (plan 075, D20), until the next one begins. */
-  let previewFailure: ErrorCode | undefined;
-  /** Whether the Recording Studio is open in a window in sight, which a Live preview lasts as long as. */
-  let studioOpen = false;
   /**
    * The first-launch guide (2026-10-26): open at launch on macOS until finished or set aside, so it comes back after
    * macOS's Quit & Reopen for the screen's grant; General opens it again. Autorecord never shows it.
    */
-  let onboardingOpen = process.platform === "darwin" && !autoRecord?.ok && !settings.onboardingDone;
-  /** The recording whose picture Live preview was switched off for (2026-10-21); the next session shows its own again. */
-  let pictureHiddenFor: string | undefined;
-  const pictureHidden = (): boolean => pictureHiddenFor !== undefined && pictureHiddenFor === recorder.previewSessionId && !recorder.preview;
-  /** What the Live preview was prepared with: a change to any of it prepares the preview again (D20). */
-  // The window chosen this run too (review pass 2 of plan 103 step 4b-2): two windows may share the app and title settings keep.
-  const previewInputs = (): string => JSON.stringify([sources.display, sources.source?.kind ?? null, sources.chosenWindow ?? null, settings.otherAppsAudio, settings.quality, settings.systemUi, cropInputs(), settings.outputDir,
-    settings.systemAudio, settings.microphone, settings.microphoneDevice ?? null, settings.camera, settings.cameraDevice ?? null,
-    // A capture process records an editable file or not from its start: Start must not take a preview of the other kind.
-    editable.next()]);
-  /**
-   * The strips the displays keep for the menu bar and Dock, while one of them is hidden (plan 099): a Dock moved, resized
-   * or set to hide automatically changes the part of the display recorded, so the Live preview is prepared again.
-   */
-  const cropInputs = (): unknown => {
-    const hide = settings.systemUi;
-    if (process.platform !== "darwin" || !(hide.menuBar || hide.dock)) return null;
-    return screen.getAllDisplays().map((display) => [display.id, display.bounds, display.workArea, display.scaleFactor]);
-  };
-  let previewPrepared: string | undefined;
-  /** Follows the Live preview: one prepared with settings since changed is prepared again, while the Studio is open. */
-  const followPreview = (): void => {
-    const preview = recorder.preview;
-    if (!preview) { previewPrepared = undefined; return; }
-    const inputs = previewInputs();
-    if (previewPrepared === undefined) { previewPrepared = inputs; return; }
-    if (inputs === previewPrepared) return;
-    log("studio: settings changed under the Live preview; preparing it again");
-    previewPrepared = undefined;
-    recorder.stopPreview();
-    if (studioOpen) setTimeout(() => { if (studioOpen && !recorder.preview) startPreview(); }, 0);
-  };
+  let onboardingOpen = process.platform === "darwin" && !unattended && !settings.onboardingDone;
   /** Saves in the background (2026-10-09), by the name each is saved under, and whether a quit waits only for them. */
   const savingContext = (): Pick<AppContext, "saving" | "quitWithoutWaiting"> => {
     const saving = recorder.saving.map(({ recordingPath, slow }) => ({ file: path.basename(recordingPath).replace(/\.recording(\.[^.]+)$/i, "$1"), slow }));
@@ -931,7 +811,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       const since = Date.parse(recorder.state.startedAt);
       return { recordingWindow: { app: window.app.name || window.app.id, title: window.title, ...(Number.isFinite(since) ? { elapsedSeconds: (Date.now() - since) / 1000 } : {}) } };
     })(),
-    ...(captureArea && recorder.previewSessionId !== undefined ? { captureArea } : {}), editableRecording: settings.editableRecording, studioOnStart: settings.studioOnStart,
+    ...(recordedArea.last && recorder.previewSessionId !== undefined ? { captureArea: recordedArea.last } : {}), editableRecording: settings.editableRecording, studioOnStart: settings.studioOnStart,
     ...(process.platform === "darwin" ? { raiseWindow: { enabled: settings.raiseWindow, ...(() => { const allowed = accessibilityAllowed(); return allowed === undefined ? {} : { allowed }; })() } } : {}),
     ...(displayMedia.failure ? { displayFailure: displayMedia.failure } : {}),
     systemAudio: settings.systemAudio,
@@ -946,12 +826,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       return { enabled: settings.camera, available: cameraAvailable(), layout: settings.cameraLayout, ...(access ? { access } : {}),
         ...(session ? { session } : {}), ...(device ? { device } : {}), ...(devices.cameras ? { devices: devices.cameras } : {}) };
     })(),
-    studio: {
-      ...(recorder.preview ? { preview: { live: recorder.preview.live } } : {}),
-      showing: recorder.previewSessionId !== undefined && !pictureHidden(),
-      ...(pictureHidden() ? { pictureHidden: true } : {}),
-      ...(previewFailure ? { previewFailure } : {}),
-    },
+    studio: studio.context(),
     ...(() => {
       const audio = recorder.audio;
       return audio ? { audioSession: { systemMuted: audio.systemMuted, ...(audio.system === false ? { system: false as const } : {}), ...(audio.microphone ? { microphone: audio.microphone } : {}),
@@ -972,9 +847,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     shareStates: sharing.shareStates(),
     keptEdits: housekeeping.kept,
     versionCacheBytes: versionCache.size(),
-    quality: quality(),
-    countdown: countdownSeconds(),
-    countdownSound: countdownSound(),
+    quality: nextRecording.quality,
+    countdown: nextRecording.countdown,
+    countdownSound: nextRecording.countdownSound,
     language: settings.language,
     appearance: settings.appearance,
     trayClick: settings.trayClick,
@@ -1030,7 +905,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     monitor: (open) => microphoneMonitor.window(open),
     // A Live preview lasts while the Studio is open in sight (D20); a recording it became goes on.
     // The window grid is listed as the Studio comes into sight (plan 103, D4).
-    studio: (open) => { studioOpen = open; if (!open) recorder.stopPreview(); else void gallery.refresh(); },
+    studio: (open) => { studio.setOpen(open); if (open) void gallery.refresh(); },
     state: () => recorder.state,
     context: appContext,
     act: handleAction,
@@ -1164,7 +1039,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   }
   /** Context changed while the state did not (output folder, language, quality). */
   function refreshUi(): void {
-    followPreview();
+    studio.follow();
     followCapture();
     tray.refresh();
     settingsWindow.refresh();
@@ -1274,7 +1149,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     failure: code => captureNotices.hold(`recording failure ${code}`, () => tray.notifyRecordingFailure(code)),
   });
   const actionHandler = createActionHandler({
-    studioOpen: () => studioOpen,
+    studioOpen: () => studio.open,
     onboarding: {
       open: () => { onboardingOpen = true; settingsWindow.show(); refreshUi(); },
       // Saved before it closes (review F3): a guide that could not be saved stays open, and the press says it failed.
@@ -1302,7 +1177,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       log(`studio: window chosen: ${window.app.name || window.app.id} ${JSON.stringify(window.title)}`);
       return true;
     },
-    startPreview,
+    startPreview: () => studio.start(),
     showRecordedWindow: () => {
       const window = recorder.recordingWindow;
       const sessionId = recorder.previewSessionId;
@@ -1310,8 +1185,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       bringForward(window, sessionId);
     },
     studioPicture: (shown) => {
-      pictureHiddenFor = shown || recorder.preview ? undefined : recorder.previewSessionId;
-      log(`studio: the recording's picture ${pictureHidden() ? "hidden" : "shown"}`);
+      studio.showPicture(shown);
       refreshUi();
     },
     quitRequested: quitInProgress, settled, platform: process.platform, log, refresh: refreshUi,
@@ -1412,7 +1286,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         if (event.state.type === "idle" && !recorder.preview) {
           listInputsInUse();
           // The windows may have changed during the recording; the Studio's grid follows if it is in sight.
-          if (studioOpen) void gallery.refresh();
+          if (studio.open) void gallery.refresh();
         }
         if (preferencesUnlocked(event.state) && !recorder.preview) {
           displayMedia.settle();
@@ -1480,9 +1354,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         refreshUi();
         return;
       case "preview":
-        // The Studio says why a Live preview could not start until the next one begins (plan 075, D20).
-        if (event.failure) previewFailure = event.failure.code;
-        else if (recorder.preview) previewFailure = undefined;
+        studio.reported(event.failure);
         refreshUi();
         return;
       case "captureStarted":
@@ -1574,8 +1446,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     hold: ids => recordingResults.hold(ids),
   }, log).catch((cause: unknown) => log(`start: interruption check failed: ${stackOf(cause)}`));
 
-  if (autoRecord?.ok) {
-    runAutoRecord(autoRecord.config, {
+  if (unattended) {
+    runAutoRecord(unattended, {
       state: () => recorder.state,
       toggle: () => recorder.toggle(),
       stop: () => recorder.stop(),

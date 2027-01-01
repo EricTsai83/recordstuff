@@ -47,7 +47,7 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 
 | 模組 | 擁有的資料／資源 | 不負責的工作 |
 | --- | --- | --- |
-| `main/index.ts` | App 生命週期、依賴組裝、引擎 host 的接線（入口與 `.node` 路徑、螢幕選擇、自身 PID、系統介面開關、Windows 視窗排除） | 不擷取、不編碼、不碰檔案 bytes |
+| `main/index.ts` | App 生命週期、依賴組裝、引擎 host 的接線（入口與 `.node` 路徑、螢幕選擇、自身 PID、Windows 視窗排除） | 不擷取、不編碼、不碰檔案 bytes |
 | `main/app/quit-coordinator.ts`／`quit-steps.ts` | 結束何時執行、併入、延後或放行／各步驟結束什麼、寫入什麼、說明什麼 | 不負責結束錄影本身，那是 recorder 的 `shutdown` |
 | `main/actions/actions.ts` | 每個 `AppAction` 實際做的事，位於結束閘門與各偏好設定的鎖之後 | 不建立協作者，也不持有自己的狀態 |
 | `main/recording/recorder-contract.ts` | recorder 對合作模組的要求與它發出的事件；只有型別 | 執行期程式碼 |
@@ -60,6 +60,8 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 | `main/settings/window-full-screen.ts` | 錄影在設定視窗裡全螢幕播放時，視窗的大小、位置、層級與按鈕，以及結束後的還原 | 不決定播放什麼，也不負責頁面排版 |
 | `renderer/settings/controller/full-screen.ts` | 播放器與剪輯畫面共用的全螢幕進出步驟，以及各步驟的頁面排版 | 不負責視窗 |
 | `main/display/display-media.ts` | 一次嘗試錄哪個螢幕、main 的拒絕原因與螢幕診斷 | 不負責擷取 |
+| `main/display/recorded-area.ts` | 去掉系統保留條後錄下螢幕的哪個範圍，以及 Windows 在哪裡找到該螢幕 | 不決定錄哪個螢幕 |
+| `main/settings/next-recording.ts`／`studio-preview.ts` | 下一個 session 使用的內容／工作室的即時預覽何時開始、重新準備或放掉 | 不負責 session 本身，那屬於 recorder |
 | `main/recording/native-capture-host.ts` | 每次嘗試的 `utilityProcess`、ready 與 heartbeat、訊息驗證、當機與無回應偵測、每個檔案的結果、正在完成檔案的程序 | 不作檔案成功判定，也不持有錄影狀態 |
 | `main/recording/native-host-process.ts` | 載入引擎、協定的 host 端、由品質快照決定輸出尺寸與位元率、把引擎失敗對應到協定代碼 | 不管資料夾、檔名、期限或發布 |
 | `main/recording/capture-exclusion.ts` | Windows 上，嘗試期間把 RecordStuff 的視窗標為不被擷取 | 不決定嘗試何時開始或結束 |
