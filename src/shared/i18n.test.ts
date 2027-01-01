@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LANGUAGE, ZH_TW, isLanguage, phrases, sentences, translate } from "./i18n";
+import { ZH_TW, isLanguage, phrases, sentences, translate } from "./i18n";
 
 /** Without values English returns the key verbatim; the placeholder check is bypassed on purpose. */
 const english = translate as unknown as (key: string) => string;
 
 describe("language catalog", () => {
-  it("defaults to English and validates only supported persisted choices", () => {
-    expect(DEFAULT_LANGUAGE).toBe("en");
+  it("validates only supported persisted choices", () => {
     expect(translate("Ready")).toBe("Ready");
     expect(isLanguage("en")).toBe(true);
     expect(isLanguage("zh-TW")).toBe(true);

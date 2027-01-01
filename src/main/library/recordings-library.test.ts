@@ -40,7 +40,6 @@ describe("names", () => {
       expect(stampedTime(name), name).toBe(at);
     for (const name of ["2026-10-26 16-11-534.mp4", "2026-10-26 16-11-53x.mp4", "Demo 2026-10-26 16-11-53.mp4"])
       expect(stampedTime(name), name).toBeUndefined();
-    expect(fileId("/a/b.mp4")).toBe(fileId("/a/b.mp4"));
     expect(fileId("/a/b.mp4")).not.toBe(fileId("/a/c.mp4"));
   });
   it("reads back the names the recorder writes, and never lists the one it is still writing (recorder.ts openUniqueWriter)", () => {

@@ -11,6 +11,8 @@ export default defineConfig({
     // the suite (concurrent script spawns included) holds every core, which the default 5 s turned into failures. A
     // test that hangs still fails, later.
     testTimeout: 15_000,
+    // A test that runs no assertion fails: one whose only `expect` sits in a loop over an empty list would pass unseen.
+    expect: { requireAssertions: true },
     // `--changed` (pnpm test:changed) selects tests through the import graph; a change to these runs them all.
     // The engine's finish bound is read by native-capture-host.test.ts, outside the import graph.
     forceRerunTriggers: ["**/native/capture/src/core/mod.rs", "**/package.json", "**/pnpm-lock.yaml", "**/vitest.config.ts", "**/tsconfig*.json", "**/src/renderer/testing/**"],
