@@ -78,9 +78,6 @@ export const SHORTCUT_CATEGORY_LABELS: Record<ShortcutCategory, PlainMessageKey>
   editor: "Edit view",
 };
 
-/** Ids main fills in with the user's current choice and registration status. */
-export type GlobalShortcutId = "record" | "open";
-
 export interface CatalogShortcut {
   id: string;
   category: ShortcutCategory;

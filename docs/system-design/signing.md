@@ -77,7 +77,7 @@ Rules: lower-case, dots as separators, no version numbers or build variants in t
 
 Creating another certificate named `RecordStuff Dev` changes the identity. The script selects by name by default, or by `RECORDSTUFF_SIGN_IDENTITY` fingerprint. It checks the finished App against the selected certificate; it does not hardcode the historical release fingerprint. CI must separately pin and check that expected fingerprint to prevent an unnoticed identity change.
 
-[Existing verification](../verification/README.md) records a same-identity update at the same Applications path retaining screen permission and successfully recording audio. This is local evidence, not a guarantee for every macOS TCC (privacy permission system) environment. Stop recording, quit, and replace the App in place. Settings persistence is a separate mechanism from signing identity.
+In September 2026 a same-identity update at the same Applications path retained screen permission and successfully recorded audio ([results, in Git history](https://github.com/EricTsai83/recordstuff/blob/4519f4b4/docs/verification/history-2026-09.md#results)). This is local evidence, not a guarantee for every macOS TCC (privacy permission system) environment. Stop recording, quit, and replace the App in place. Settings persistence is a separate mechanism from signing identity.
 
 ## Creating a first self-signed certificate
 

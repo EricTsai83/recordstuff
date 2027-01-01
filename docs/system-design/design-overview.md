@@ -118,6 +118,6 @@ The design set has a spine, a set of specialist topics, and a delivery track. Re
 | The spine — read these to work on the app | [Product overview](overview.md) → this document → [Architecture](architecture.md) → [Recording pipeline](recording.md) → [Desktop features](desktop.md) |
 | Specialist topics — read when the change touches media | [Why recording left Chromium's WebRTC capture](webrtc.md), [Audio quality testing](audio-quality.md) |
 | Delivery — read when the change ships something | [Delivery](delivery.md), [Release automation](releases.md), [Signing](signing.md), [Tooling](tooling.md) |
-| Reference — look up rather than read through | [Function reference](functions.md), [Design decisions](decisions.md), [Verification record](../verification/README.md) |
+| Reference — look up rather than read through | [Function reference](functions.md), [Design decisions](decisions.md), [Verification index](../verification/README.md) |
 
 Scope boundaries — what is not implemented, what is unverified, and what is out of the delivery target — belong to [overview.md](overview.md#platform-and-delivery-scope), and unfinished work belongs to [GitHub issues](https://github.com/EricTsai83/recordstuff/issues). Neither is restated here.

@@ -60,12 +60,12 @@ pnpm verify -- /absolute/path/recording.mp4 --test-material --json /absolute/pat
 | 剪輯可剪輯錄影：拖曳、縮放、隱藏並恢復相機、調整音量、依時段隱藏相機與靜音、匯出 | `pnpm acceptance:editor` 開相機錄影，以 CoreGraphics 指標事件與按鍵操作剪輯畫面，判定每一步後的剪輯紀錄，以及匯出畫格與相機軌、畫面軌的比對（[剪輯畫面驗收](system-design/tooling.md#剪輯畫面驗收)） | 預覽畫出的樣子（看截圖）；聽起來如何（由維護者判斷）；第一次使用者看不看得懂各條軌與用詞（[剪輯畫面易用性](../../.agents/skills/edit-view-usability/SKILL.md)，Computer Use） |
 | 引導式實機回合中沒有 runner 涵蓋的操作：錄影中變更設定或輸入、維護者處理硬體時開始或停止錄影 | 無；由執行者透過 `pnpm native:input` 操作受測 bundle，報告標為執行者輸入（[執行者輸入](system-design/tooling.md#執行者輸入)） | 硬體與「系統設定」操作由維護者執行 |
 | 延後退出通知 | `pnpm acceptance:quit-dialog -- --language <en 或 zh-TW>` 檢查簽章 fixture 的生命週期、送達事件，並透過輔助使用確認本輪恰有一則橫幅、文字為本輪語言（[引導式通知驗收](system-design/tooling.md#引導式延期退出通知驗收)） | 橫幅是否可見、可讀、未截斷 |
-| Tray 選單：雙語的 idle、倒數與錄影選單、開始錄影、停止、取消錄影、第二次點擊、左鍵開啟選單、以鍵盤選「開啟 RecordStuff」與結束 RecordStuff | `pnpm acceptance:tray` 右鍵點擊真正的狀態列項目，把每個選單和正式 model 比對，並判讀 log 與資料夾（[Tray 驗收](system-design/tooling.md#tray-驗收)） | 截圖上的外觀、對齊與可讀性；needsPermission 選單（需撤銷權限）；狀態改變後才選的「開始錄影」，macOS 不讓腳本輸入排出這個順序。Computer Use 無法存取純 tray 的程序（`-10005 timeoutReached`，見 [033 的回合](verification/history-2026-09.md#plan-033-結案--2026-09-26)） |
+| Tray 選單：雙語的 idle、倒數與錄影選單、開始錄影、停止、取消錄影、第二次點擊、左鍵開啟選單、以鍵盤選「開啟 RecordStuff」與結束 RecordStuff | `pnpm acceptance:tray` 右鍵點擊真正的狀態列項目，把每個選單和正式 model 比對，並判讀 log 與資料夾（[Tray 驗收](system-design/tooling.md#tray-驗收)） | 截圖上的外觀、對齊與可讀性；needsPermission 選單（需撤銷權限）；狀態改變後才選的「開始錄影」，macOS 不讓腳本輸入排出這個順序。Computer Use 無法存取純 tray 的程序（`-10005 timeoutReached`，見 plan 033 的回合） |
 | 長時間 start（plan 065）：一秒寬限內與寬限後按快捷鍵、寬限後左鍵點擊、starting 選單，以及 starting 期間結束 | `pnpm acceptance:tray -- --long-start <run>`，對象是以 `prepare=hold` 讓 start 停在 starting 的[受控建置](system-design/tooling.md#受控驗收-build)，依 log、資料夾、失敗紀錄與 starting 選單判定 | starting 選單截圖的外觀；真實擷取請求造成的長時間 start，任何建置都無法隨時重現 |
 | RecordStuff 自己的權限提示（螢幕、系統音訊、麥克風、相機、私密視窗選擇器） | 刻意不提供 | 由執行者以 computer use 或輔助使用動作處理，依[下方](#依影響追加案例)的規則 |
 | VoiceOver、外觀與可讀性、主觀聽感、睡眠與喚醒 | 無 | 依各案例說明，由 Computer Use 觀察或維護者負責 |
 
-維護者於 2026-10-02 允許已提交的 runner 在[下方](#依影響追加案例)的限制內操作 RecordStuff 自己的 Tray 選單、設定視窗與選單項目。沒有 runner 涵蓋的操作留在最後一欄。維護者為單一回合授權的臨時自動化（例如 [035 重做回合](verification/history-2026-09.md#plan-035-045049-之後的重做回合--2026-09-28)），不延伸到之後的回合。Tray runner 的點擊會移動真正的游標，所以它的回合仍需要桌面交接。
+維護者於 2026-10-02 允許已提交的 runner 在[下方](#依影響追加案例)的限制內操作 RecordStuff 自己的 Tray 選單、設定視窗與選單項目。沒有 runner 涵蓋的操作留在最後一欄。維護者為單一回合授權的臨時自動化，不延伸到之後的回合。Tray runner 的點擊會移動真正的游標，所以它的回合仍需要桌面交接。
 
 ## 依影響追加案例
 
@@ -92,7 +92,7 @@ pnpm verify -- /absolute/path/recording.mp4 --test-material --json /absolute/pat
 
 Agent 執行的回合也要在交還桌面前釋放本輪的 Computer Use session、測試頁籤與 REPL worker，依[工具收尾流程](../../.agents/skills/native-acceptance/SKILL.md#computer-use-工具收尾)執行。macOS 的 `pnpm acceptance:cleanup-audit -- --owned-pid <PID> --output <本輪目錄>/tool-cleanup.json` 以唯讀方式檢查可見的 `Software Cursor` 浮層與明確指定的本輪 PID（每個 worker 重複一次旗標）。Exit 0 表示該範圍清空，1 表示殘留（含 zombie），2 表示檢查受阻；省略 PID 只檢查已知游標浮層。它不關閉 session 或終止 App。保留共享服務及其他工作階段，另外回報未解決的工具收尾與基於歸屬的排除項；REPL reset 本身不能證明游標已消失。
 
-使用 `docs/verification/measurements/` 下的獨立目錄，不覆寫前次結果。保存實際截圖、本次 log、媒體路徑及 runner 報告；工具無法存圖或聽音時如實記錄。原始資料已 gitignore，新 clone 無法取得。值得保留的結論寫進[驗證索引](verification/README.md)及其歷史／發布紀錄。團隊 review 需要證據時，透過約定且可存取的附件／artifact 位置提供去識別資料；不把本機連結當共享證據，也不自動上傳私人錄影。
+使用 `docs/verification/measurements/` 下的獨立目錄，不覆寫前次結果。保存實際截圖、本次 log、媒體路徑及 runner 報告；工具無法存圖或聽音時如實記錄。原始資料已 gitignore，新 clone 無法取得。值得保留的結論依[驗證索引](verification/README.md)寫進 pull request、發布紀錄或系統設計。團隊 review 需要證據時，透過約定且可存取的附件／artifact 位置提供去識別資料；不把本機連結當共享證據，也不自動上傳私人錄影。
 
 ## 報告範本
 

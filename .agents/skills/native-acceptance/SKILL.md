@@ -215,7 +215,7 @@ pnpm acceptance     # 全螢幕開素材 → System Events 送快捷鍵 → 錄 
 - 退出後以程序檢查確認本次 RecordStuff 與其 helper 已消失，記錄程序與 UI 證據。App 沒有視窗不代表已退出；若仍有程序、錄影未確認存妥或無法操作退出，列出 cleanup fail／blocked 與遺留原因，不能宣稱完整驗收通過，也不能直接重建或強制殺掉 App。
 - 同一輪的連續錄影、持久化等案例依測試目的重啟；`acceptance:settings-shortcut` 只是中途開啟面板，待原生驗收完成才退出。`pnpm acceptance` 現在會自行退出 App，後續播放驗收只需對保存的影片執行 `pnpm acceptance:playback`。
 - 保留測試影片與報告，不刪除使用者既有資料、不重設 TCC；報告明列 App 最終程序狀態、清理結果與未還原項目。
-- 除非指定其他位置，在專案 `docs/verification/measurements/<timestamp>-computer-use/` 寫入 `report.md` 及可保存的證據，不覆寫歷史紀錄。該目錄已 gitignore，報告只留本機；本文其他段落引用的 2026-09-19 目錄是維護者機器上的紀錄，其他機器上可能不存在，結論已摘要在 `docs/verification/README.md`。報告使用[共用範本](../../../docs/zh-TW/acceptance.md#報告範本)，包含驗收範圍、環境與產物路徑、案例結果表、影片／截圖／log 連結、失敗重現及限制。
+- 除非指定其他位置，在專案 `docs/verification/measurements/<timestamp>-computer-use/` 寫入 `report.md` 及可保存的證據，不覆寫歷史紀錄。該目錄已 gitignore，報告只留本機；本文其他段落引用的 2026-09-19 目錄是維護者機器上的紀錄，其他機器上可能不存在。報告使用[共用範本](../../../docs/zh-TW/acceptance.md#報告範本)，包含驗收範圍、環境與產物路徑、案例結果表、影片／截圖／log 連結、失敗重現及限制。
 - 最終以使用者的語言提供整體結論、通過／失敗／受阻／未執行數量與報告連結。有受阻或未測項時限定通過範圍；不能把建置成功或自動化檢查通過寫成全面驗收通過。
 
 ### Computer Use 工具收尾
