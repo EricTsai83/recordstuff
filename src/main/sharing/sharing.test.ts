@@ -617,6 +617,124 @@ describe("a recording moved while a copy starts waiting (CI on Windows, 2026-10-
   });
 });
 
+describe("a recording renamed while one of its versions is being made (2027-01-01)", () => {
+  /** Renames `from` as the Recordings tab does: the file first, then its edit, then its versions. */
+  const rename = (from: string, to: string): Promise<void> => sharing.during(async () => {
+    fs.renameSync(from, to);
+    edits.set(to, edits.get(from)!);
+    edits.delete(from);
+    await sharing.moved(from, to);
+  });
+  const exports = (): unknown[] => runner.calls.filter((call) => call.type === "export");
+  const made = { file: expect.any(String) };
+
+  it("goes on making its Video, which the check after the rename leaves alone", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    runner.hold?.progress?.(0.9);
+    await rename(from, to);
+    await sharing.sweep(dir);
+    expect(sharing.videoState(to), "its card at the new path shows how far it is").toEqual(preparing(0.9));
+    expect(sharing.videoState(from)).toBeUndefined();
+    const waiting = sharing.whenReady(to, "video");
+    await tick();
+    runner.release();
+    expect(await waiting).toMatch(/Demo \(edited\)\.mp4$/);
+    await settle();
+    await sharing.sweep(dir);
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports(), "made once, never again from the start").toHaveLength(1);
+    expect(runner.calls.map((call) => call.type)).not.toContain("cancel");
+  });
+
+  it("goes on as its category is renamed, with the Video a Sound is made from", async () => {
+    fs.mkdirSync(path.join(dir, "Talks"));
+    const from = recording("Talks/Meeting.mp4"), to = path.join(dir, "Lessons", "Meeting.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from, "sound");
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    await sharing.during(async () => {
+      fs.renameSync(path.dirname(from), path.dirname(to));
+      edits.set(to, edits.get(from)!);
+      await sharing.folderMoved(path.dirname(from), path.dirname(to));
+    });
+    await sharing.sweep(dir);
+    runner.release();
+    await settle();
+    await sharing.sweep(dir);
+    expect(await sharing.handOut(to, "sound")).toMatchObject(made);
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports()).toHaveLength(1);
+  });
+
+  it("makes it again from the new path when the rename came before the worker opened the file", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    const original = runner.export.bind(runner);
+    runner.export = async (request, progress) => {
+      if (request.source === from) {
+        await rename(from, to);
+        runner.calls.push({ type: "export", request });
+        throw new ExportFailure("read_failed", "no such file");
+      }
+      return original(request, progress);
+    };
+    sharing.prepare(from);
+    await settle();
+    expect(sharing.videoState(to), "not shown as failed").toBeUndefined();
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports()).toMatchObject([{ request: { source: from } }, { request: { source: to } }]);
+  });
+
+  it("never takes it as unedited when the rename comes while its edit is looked for", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    let open!: () => void;
+    loadGate = { entered: false, open: new Promise<void>((resolve) => { open = resolve; }), release: () => open() };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(loadGate?.entered).toBe(true));
+    await rename(from, to);
+    loadGate = undefined;
+    open();
+    await settle();
+    expect(exports()).toMatchObject([{ request: { source: to, removed: [{ from: 0, to: 9000 }] } }]);
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+  });
+
+  it("follows one renamed while its version is put into place", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    const commit = cache.commit.bind(cache);
+    cache.commit = async (pending, fields) => {
+      await rename(from, to);
+      return commit(pending, fields);
+    };
+    sharing.prepare(from);
+    await settle();
+    expect(cache.sources()).toEqual(new Set([to]));
+  });
+
+  it("keeps nothing of one deleted after it was renamed", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    await rename(from, to);
+    fs.unlinkSync(to);
+    await sharing.removed(to);
+    await settle();
+    expect(sharing.working).toBe(false);
+    expect(sharing.shareStates().size).toBe(0);
+    expect(cache.sources()).toEqual(new Set());
+    expect(exports()).toHaveLength(1);
+  });
+});
+
 describe("preparing alongside what the person does (D2)", () => {
   it("waits while something pauses it, and starts once resumed", async () => {
     const file = recording("Meeting.mp4");

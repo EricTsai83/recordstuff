@@ -76,11 +76,12 @@ export type VideoState = { state: "preparing"; progress: number; since?: number 
 export type HandOut = { file: string } | { preparing: true } | { failed: true };
 
 interface Job {
+  /** The recording's path now: it changes as the recording is renamed or moved in the Recordings tab (`moved`). */
   source: string;
   kind: VersionKind;
   progress: number;
   /** The recording's invalidation when it was asked for: one deleted since is not made again. */
-  generation?: number;
+  generation: number;
   /** When it was first asked for (epoch ms), kept when a pause makes it again: how long it has been waiting. */
   since?: number;
   /** A Sound whose Video is not made yet: the Video it is making first, with that Video's progress. */
@@ -357,10 +358,15 @@ export class Sharing {
     while (this.moving.size) await Promise.allSettled([...this.moving]);
   }
 
+  /** Every recording with a version made, waiting to be made, or being made. */
+  private sources(): Set<string> {
+    return new Set([...this.deps.cache.sources(), ...this.queue.map((job) => job.source), ...(this.running ? [this.running.job.source] : [])]);
+  }
+
   /** A category folder renamed: the versions of the recordings directly in it follow them. */
   async folderMoved(from: string, to: string): Promise<void> {
     const folder = path.resolve(from);
-    const inside = new Set([...this.queue.map((job) => job.source), ...this.deps.cache.sources()].filter((source) => path.dirname(source) === folder));
+    const inside = [...this.sources()].filter((source) => path.dirname(source) === folder);
     for (const source of inside) await this.moved(source, path.join(to, path.basename(source)));
   }
 
@@ -372,8 +378,7 @@ export class Sharing {
   async sweep(dir: string): Promise<void> {
     await this.movesSettled();
     // Versions made, waiting or being made alike: one made after its recording left would stay (Codex review).
-    const sources = new Set([...this.deps.cache.sources(), ...this.queue.map((job) => job.source), ...(this.running ? [this.running.job.source] : [])]);
-    for (const source of sources) {
+    for (const source of this.sources()) {
       const gone = await fs.promises.stat(source).then(() => false, (cause: NodeJS.ErrnoException) => cause.code === "ENOENT" || cause.code === "ENOTDIR");
       if (gone) await this.removed(source, "its recording is gone");
       else if (!inOutputFolder(dir, source)) {
@@ -385,13 +390,21 @@ export class Sharing {
     }
   }
 
-  /** A recording renamed or moved in the Recordings tab: its versions follow it. */
+  /**
+   * A recording renamed or moved in the Recordings tab: its versions follow it, the one being made too. The worker reads
+   * the file it opened, whatever its name becomes, so a long render goes on instead of being lost to the next sweep.
+   */
   async moved(from: string, to: string): Promise<void> {
     this.movedAway.set(from, (this.movedAway.get(from) ?? 0) + 1);
     this.movedTo.set(from, to);
-    for (const job of this.queue) if (job.source === from) job.source = to;
+    const running = this.running?.job;
+    for (const job of [...this.queue, ...(running ? [running, ...(running.video ? [running.video] : [])] : [])]) {
+      if (job.source !== from || !this.wanted(job)) continue;
+      job.source = to;
+      job.generation = this.invalidated.get(to) ?? 0;
+    }
     // A Copy or Save waiting for one of its versions ends now: it asked for the file at a path the recording has left,
-    // and nothing is ever given from that path again (Codex review: a running job wakes only its old id, and another
+    // and nothing is ever given from that path again (Codex review: a running job wakes only its id as it ends, and another
     // recording may come to the old path). Asked again, it is the recording at its new path.
     for (const [id, waiting] of [...this.waiters]) {
       if (!id.endsWith(`\n${from}`)) continue;
@@ -445,7 +458,7 @@ export class Sharing {
     if (!entry) {
       // A plain recording's Original is a link, made now: there is nothing to wait for.
       if (kind === "original") {
-        const made = await this.make({ source, kind, progress: 0 }, described).catch((cause: unknown) => {
+        const made = await this.make({ source, kind, progress: 0, generation: this.invalidated.get(source) ?? 0 }, described).catch((cause: unknown) => {
           this.deps.log(`versions: no link to ${source} for its Original (${String(cause)}); giving the recording itself`);
           return undefined;
         });
@@ -577,9 +590,13 @@ export class Sharing {
 
   private async run(running: { job: Job; cancelled: boolean }): Promise<void> {
     const { job } = running;
+    const { source } = job;
     const started = Date.now();
     try {
-      const described = await this.describe(job.source);
+      const described = await this.describe(source);
+      // Its edit follows a renamed recording a moment later: looked for at the path it left, it may read as unedited.
+      await this.movesSettled();
+      if (job.source !== source) throw new Error(`the recording moved from ${source} to ${job.source}`);
       if (running.cancelled) throw new ExportFailure("cancelled", "paused before it began");
       if (described.unknownEdit) throw new ExportFailure("unsupported", "its edit cannot be read or was made for another file");
       // Nothing to make: the version is the recording itself. One it does not offer (a camera-free Video of a recording
@@ -592,6 +609,12 @@ export class Sharing {
       // A Sound waiting for this Video has come as far as its Video takes it.
       if (job.kind === "video") for (const waiting of this.queue) if (waiting.source === job.source && waiting.kind === "sound") waiting.progress = SOUND_AFTER_VIDEO;
     } catch (cause) {
+      // Renamed before the worker opened its file, or between two of its tracks: made again from where it is now.
+      await this.movesSettled();
+      if (!running.cancelled && job.source !== source && this.stillWanted(job)) {
+        this.queue.unshift({ ...job, progress: 0 });
+        return;
+      }
       const cancelled = running.cancelled || (cause instanceof ExportFailure && cause.code === "cancelled");
       if (cancelled) {
         // Paused, not failed: it is made again, first, once nothing pauses it; a dropped recording's is not.
@@ -603,16 +626,20 @@ export class Sharing {
     }
   }
 
+  /** Whether `job`'s recording has not been deleted, nor left the folder, since it was asked for. */
+  private wanted(job: Job): boolean {
+    return (this.invalidated.get(job.source) ?? 0) === job.generation;
+  }
+
   /** A paused job is taken up again unless its recording was dropped meanwhile. */
   private stillWanted(job: Job): boolean {
-    return (this.invalidated.get(job.source) ?? 0) === (job.generation ?? 0) && fs.existsSync(job.source);
+    return this.wanted(job) && fs.existsSync(job.source);
   }
 
   /** Makes `job`'s version into a new cache entry. */
   private async make(job: Job, described: Described, cancelled: () => boolean = () => false): Promise<CacheEntry> {
     const { source, kind } = job;
     const cache = this.deps.cache;
-    const generation = this.invalidated.get(source) ?? 0;
     const pending = await cache.begin(this.keyOf(described, kind));
     let lastShown = 0, lastDrawn = -Infinity;
     const progress = (fraction: number): void => {
@@ -651,7 +678,7 @@ export class Sharing {
           } else {
             let video = cache.get(this.keyOf(described, "video"));
             if (!video) {
-              const making: Job = { source, kind: "video", progress: 0 };
+              const making: Job = { source: job.source, kind: "video", progress: 0, generation: job.generation };
               job.video = making;
               this.deps.changed();
               try { video = await this.make(making, described, cancelled); } finally { job.video = undefined; }
@@ -678,9 +705,10 @@ export class Sharing {
         }
       }
       if (cancelled()) throw new ExportFailure("cancelled", "paused");
-      const entry = await cache.commit(pending, { source, kind, content });
-      // Deleted while it was being put into place: what was made from it goes with it.
-      if ((this.invalidated.get(source) ?? 0) !== generation) {
+      const entry = await cache.commit(pending, { source: job.source, kind, content });
+      // Renamed or deleted while it was being put into place: what was made from it follows it, or goes with it.
+      if (entry.source !== job.source) await cache.moved(entry.source, job.source);
+      if (!this.wanted(job)) {
         await cache.remove(entry.key, "its recording was deleted while it was made");
         throw new ExportFailure("cancelled", "its recording was deleted");
       }
