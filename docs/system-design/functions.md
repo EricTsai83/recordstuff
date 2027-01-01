@@ -18,7 +18,6 @@ Named application and tool functions are grouped by source file. Follow source l
 | displayChanged | Pass connected display ids to DisplayMedia, fail a session whose active display was removed, and refresh UI |
 | main | Wait ready, compose dependencies, register events/actions, start permission polling and optional development recording |
 | renderUi / refreshUi | Move the tray and the settings panel together on a state change or a context change |
-| quality | Development override or persisted settings → platform-effective quality |
 | handleAction | Hoisted, so the windows and the tray built before the handler can hold it; forwards every action to the handler `createActionHandler` built |
 | savePreference | One preference write: a `locked` one needs a settled recorder; the write is awaited, a failure logged and, where the tray has one, notified; both projections refresh afterwards |
 | focusApp | Bring the menu-bar app forward on macOS before a dialog or window, so it does not open behind the frontmost app |
@@ -31,7 +30,7 @@ Named application and tool functions are grouped by source file. Follow source l
 
 Process callbacks log uncaught exceptions and rejections; the first uncaught exception also shows the error dialog, and a `main()` that rejects logs, shows it and exits. `savePreference` is the one place a preference write is awaited, logged and refreshed. Recorder events render state, notify saved/error/permission, and report clear frame-rate downgrades. The tray left click and the global shortcut share one `toggle` closure. Recorder receives `fs.statfs` free space and the `userData/recording-sessions` sentinels; launch reports leftover sentinels through the history restore, and `powerMonitor` suspend/resume are logged with the in-flight session. Before-quit runs the quit coordinator over `QuitSteps`; will-quit disposes the shortcut and releases resources. CurrentLanguage is updated only after a successful settings save and localizes unexpected-error dialogs.
 
-Four parts of the app own state that `index.ts` only connects:
+These parts of the app own state that `index.ts` only connects:
 
 | Class | Contract |
 | --- | --- |
@@ -39,6 +38,9 @@ Four parts of the app own state that `index.ts` only connects:
 | [HandOver](../../src/main/sharing/hand-over.ts) | `drag` the Video, or the Original with ⌥; `share` opens, drags, copies or saves the chosen versions. A drag needs every file ready and starts none otherwise; each answers why not |
 | [VersionPacing](../../src/main/sharing/version-pacing.ts) | Bring the governor what main hears: capture, the recording's health, heat; read Low Power Mode at once and every 30 s while versions are being prepared, never while idle |
 | [FolderUpkeep](../../src/main/sharing/folder-upkeep.ts) | Follow the output folder and run the housekeeping check after a change or a listing; `chooseFolder` asks what happens to the old folder's edits, `folderChanged` carries the answer out |
+| [NextRecording](../../src/main/settings/next-recording.ts) | What the next session is made with, read as it starts: the settings, or an unattended development run's own configuration. Leaves out a microphone or camera the system refuses, and a camera when none was listed |
+| [StudioPreview](../../src/main/settings/studio-preview.ts) | `start` a Live preview of the chosen source, a window once found; `follow` prepares it again when a setting it was prepared with changed, while the Studio is open; `reported` keeps why one could not start; `showPicture` hides one recording's picture |
+| [RecordedArea](../../src/main/display/recorded-area.ts) | `start`: the system's parts left out of a display and the crop without their strips, keeping the size for the Studio; `strips`: what a change of would change that crop; `centre`: the physical point Windows finds the display by |
 
 [Data reset and cleanup](../../src/main/app/data-cleanup.ts)：`SettingsStore.resetOlderFormat()` resets older settings to current defaults at startup and keeps the original; newer schemas refuse writes. `DataCleanupRequest.request()` owns native consent and settled checks before/after it. `prepareDataCleanup()` commits a one-shot helper only once exit is admitted; it waits for parent exit before removing app data and protects recordings. `waitForDataCleanup()` prevents a new launch from writing during cleanup.
 

@@ -47,7 +47,7 @@ Inside the capture process, the Rust module (`native/capture`, built into `recor
 
 | Module | Owns | Does not own |
 | --- | --- | --- |
-| `main/index.ts` | App lifecycle, composition, the engine host's wiring (entry and `.node` paths, display choice, own PIDs, the system-UI switch, Windows window exclusion) | Capture, encoding or file bytes |
+| `main/index.ts` | App lifecycle, composition, the engine host's wiring (entry and `.node` paths, display choice, own PIDs, Windows window exclusion) | Capture, encoding or file bytes |
 | `main/app/quit-coordinator.ts` / `quit-steps.ts` | When a quit runs, is joined, deferred or admitted / what each of its steps ends, writes and says | Ending the recording itself, which is the recorder's `shutdown` |
 | `main/actions/actions.ts` | What every `AppAction` does, behind the quit gate and each preference's lock | Constructing collaborators or holding state of its own |
 | `main/recording/recorder-contract.ts` | What the recorder needs from its collaborators and the events it sends; types only | Running code |
@@ -60,6 +60,8 @@ Inside the capture process, the Rust module (`native/capture`, built into `recor
 | `main/settings/window-full-screen.ts` | The Settings window's full screen while a recording plays in it: its size, place, level and controls, put back after | What plays, and how the page lays it out |
 | `renderer/settings/controller/full-screen.ts` | The steps in and out, for the player and the edit view alike, and laying the page out for each | The window |
 | `main/display/display-media.ts` | Which display an attempt records, main's refusal reason and the display diagnostic | Capturing it |
+| `main/display/recorded-area.ts` | Which part of the display is recorded without the system's strips, and where Windows finds the display | Which display |
+| `main/settings/next-recording.ts` / `studio-preview.ts` | What the next session is made with / when the Studio's Live preview starts, is prepared again or is let go | The session itself, which is the recorder's |
 | `main/recording/native-capture-host.ts` | The per-attempt `utilityProcess`, readiness and heartbeat, message validation, crash and hang detection, each file's outcome, the finishing process | File-success decisions or recording state |
 | `main/recording/native-host-process.ts` | Loading the engine, the host side of the protocol, output size and bit rate from the quality snapshot, mapping engine failures to protocol codes | Folder, name, deadlines or publication |
 | `main/recording/capture-exclusion.ts` | Marking RecordStuff's windows excluded from capture on Windows while an attempt runs | When an attempt begins or ends |
