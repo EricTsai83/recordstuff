@@ -37,8 +37,8 @@ export interface ExportHostOptions {
 /** How long a cancelled export may take to end before its process is ended. */
 export const CANCEL_BOUND_MS = 1000;
 
-/** What the worker sends back for a request it served. */
-type Answer = Extract<ExportHostMessage, { type: "inspected" | "exported" | "extracted" }>;
+/** What the worker sends back for a request it served; `copied` answers the export benchmark alone, so here it is a wrong answer. */
+type Answer = Extract<ExportHostMessage, { type: "inspected" | "exported" | "extracted" | "copied" }>;
 
 /** A request from when it is asked until it has ended, the worker's start included. */
 interface Pending {
@@ -230,7 +230,10 @@ export class ExportHost {
         pings: yield* RcRef.make({ acquire: Effect.forkScoped(Effect.suspend(() => this.ping(worker, pingIntervalMs)), { startImmediately: true }) }),
         post: (message) => child.postMessage(message),
       };
-      this.latest = worker;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => { this.latest = worker; }),
+        () => Effect.sync(() => { if (this.latest === worker) this.latest = undefined; }),
+      );
       this.listen(worker, child);
       yield* Effect.forkScoped(Deferred.await(worker.ready).pipe(Effect.timeoutOrElse({
         duration: readyTimeoutMs,
@@ -240,6 +243,8 @@ export class ExportHost {
       yield* Deferred.await(worker.ended);
     }).pipe(
       Effect.scoped,
+      // Nothing waits on this effect, so what was thrown here would otherwise leave the request that started it waiting.
+      Effect.catchDefect((cause) => Effect.fail(new ExportFailure("export_engine_missing", String(cause)))),
       // Whoever needed the worker hears the reason from `ended`, or from `forked` when there never was a worker.
       Effect.catch((reason) => Effect.sync(() => { Deferred.doneUnsafe(forked, Effect.fail(reason)); })),
     );
@@ -272,7 +277,7 @@ export class ExportHost {
         return;
       case "pong": worker.missedPongs = 0; return;
       case "progress": this.pending.get(message.id)?.progress?.(message.fraction); return;
-      case "inspected": case "exported": case "extracted": this.settle(message.id, Effect.succeed(message)); return;
+      case "inspected": case "exported": case "extracted": case "copied": this.settle(message.id, Effect.succeed(message)); return;
       case "failed": this.settle(message.id, Effect.fail(new ExportFailure(message.code, message.detail))); return;
     }
   }

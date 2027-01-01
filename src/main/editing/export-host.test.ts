@@ -327,4 +327,48 @@ describe("however a request ends, at whatever step", () => {
     await expect(host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined)).rejects.toMatchObject({ code: "export_engine_missing" });
     expect(host.exporting).toBe(false);
   });
+
+  it("the worker could not be set up: it is ended, and the request fails instead of waiting for ever", async () => {
+    const child = new Child();
+    child.on = () => { throw new Error("no listeners"); };
+    const host = new ExportHost({ entryPath: "/out/main/export-process.js", addonPath: "/engine.node", fork: () => child as unknown as UtilityProcess });
+    const exported = host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined);
+    await expect(exported).rejects.toMatchObject({ code: "export_engine_missing" });
+    expect(host.exporting).toBe(false);
+    expect(child.killed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("answered with another request's kind of answer: it fails as malformed, whatever that kind is", async () => {
+    const ctx = setup();
+    for (const wrong of [{ type: "copied", bytes: 9 }, { type: "extracted", bytes: 9 }]) {
+      const inspected = ctx.host.inspect({ source: "/a.mp4", removed: [] });
+      inspected.catch(() => undefined);
+      const child = await ready(ctx);
+      child.deliver({ ...wrong, id: child.last("inspect") });
+      await expect(inspected).rejects.toMatchObject({ code: "malformed" });
+    }
+  });
+
+  it("two cancelled one after the other: each has the whole bound from its own cancel", async () => {
+    const ctx = setup();
+    const ask = (output: string) => ctx.host.export({ source: "/a.mp4", output, removed: [] }, () => undefined);
+    const first = ask("/.a.part");
+    first.catch(() => undefined);
+    const child = await ready(ctx);
+    const id = child.last("export");
+    ctx.host.cancel();
+    await vi.advanceTimersByTimeAsync(500);
+    const second = ask("/.b.part");
+    second.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.host.cancel();
+    child.deliver({ type: "failed", id, code: "cancelled", detail: "" });
+    await expect(first).rejects.toMatchObject({ code: "cancelled" });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(child.killed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.killed).toBe(true);
+    await expect(second).rejects.toMatchObject({ code: "cancelled" });
+  });
 });
