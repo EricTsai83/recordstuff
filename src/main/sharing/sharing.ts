@@ -554,10 +554,10 @@ export class Sharing {
    * Started for this answer alone, the worker goes again once it answers and nothing is queued or running.
    */
   private inspect(source: string, identity: SourceIdentity, record: EditRecord | undefined, left: number): Promise<ExportPlan> {
-    // One question per file and edit at a time: a Share… asking for each version, and the job a hand-out queued, wait for
+    // One question per file and edit at a time (`left`: not one asked before the path changed hands): a Share… asking for each version, and the job a hand-out queued, wait for
     // the same answer instead of queueing theirs on the worker behind it.
     const removed = removedOf(record);
-    const ask = `${source}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
+    const ask = `${source}\n${left}\n${identityKey(identity)}\n${JSON.stringify(removed)}`;
     const pending = this.asking.get(ask);
     if (pending) return pending;
     const asked = this.deps.runner.inspect({ source, removed }).then(async (plan) => {
@@ -692,6 +692,8 @@ export class Sharing {
     const { source, kind, moves } = job;
     const cache = this.deps.cache;
     const pending = await cache.begin(this.keyOf(described, kind));
+    // The recording's link, in a folder of its own: one that cannot be removed never stays in the finished entry.
+    const holding = await cache.begin(pending.key);
     let lastShown = 0, lastDrawn = -Infinity;
     const progress = (fraction: number): void => {
       // Forward only, except back to the start: the engine starts a failed render again in software (Windows).
@@ -708,18 +710,25 @@ export class Sharing {
       this.deps.changed();
     };
     let held: string | undefined;
-    /** Has the worker read the recording; by its path, only while the recording stays there. */
+    /** By its path, it is the recording described only while that stays there. */
+    const stayed = async (): Promise<void> => {
+      await this.movesSettled();
+      if (job.moves !== moves) throw new Error(`the recording moved to ${job.source} while it was read by its path`);
+    };
     const reading = async (work: (from: string) => Promise<unknown>): Promise<void> => {
       if (held) { await work(held); return; }
       job.byPath = true;
       try {
         await work(job.source);
-        await this.movesSettled();
+        await stayed();
       } finally { job.byPath = false; }
-      if (job.moves !== moves) throw new Error(`the recording moved to ${job.source} while it was read by its path`);
     };
     try {
-      if (kind !== "original") held = await this.hold(source, described, pending.dir);
+      if (kind !== "original") {
+        held = await this.hold(source, described, holding.dir);
+        if (!held) await stayed();
+        if (cancelled()) throw new ExportFailure("cancelled", "paused before it began");
+      }
       let content: string;
       switch (kind) {
         case "video": case "screenOnly": {
@@ -770,9 +779,6 @@ export class Sharing {
         }
       }
       if (cancelled()) throw new ExportFailure("cancelled", "paused");
-      // The entry holds only what was made: with the link it would keep the space of a recording deleted elsewhere.
-      if (held) await fs.promises.rm(held, { recursive: true, force: true, maxRetries: 3 })
-        .catch((cause: unknown) => this.deps.log(`versions: could not remove ${held}: ${String(cause)}`));
       const entry = await cache.commit(pending, { source: job.source, kind, content });
       // Deleted while it was being put into place: what was made from it goes with it.
       if (!this.wanted(job)) {
@@ -783,7 +789,7 @@ export class Sharing {
     } catch (cause) {
       await cache.abandon(pending);
       throw cause;
-    }
+    } finally { await cache.abandon(holding); }
   }
 
   /**

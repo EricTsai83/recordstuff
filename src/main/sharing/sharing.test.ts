@@ -835,6 +835,76 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(await contents(to, "video")).toEqual(["rendered the bytes of Meeting.mp4"]);
   });
 
+  it.each([false, true])("starts nothing when the edit view opens as the cache links to it (no hard links: %s)", async (without) => {
+    noLinks = without;
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    linking = async () => {
+      linking = undefined;
+      paused = "editing";
+      sharing.yield("the edit view opened");
+    };
+    sharing.prepare(file);
+    await settle();
+    expect(exports()).toEqual([]);
+    expect(fs.readdirSync(cache.root), "nothing half-made is left").toEqual([]);
+    paused = undefined;
+    sharing.resume();
+    await settle();
+    expect(await sharing.handOut(file, "video")).toMatchObject(made);
+  });
+
+  it("is made once from its new path when it is renamed before the cache links to it", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    linking = async () => { linking = undefined; await rename(from, to); };
+    sharing.prepare(from);
+    await settle();
+    expect(await contents(to, "video")).toEqual(["rendered the bytes of Meeting.mp4"]);
+    expect(exports()).toHaveLength(1);
+  });
+
+  it("keeps the recording's link out of the finished version when it cannot be removed", async () => {
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    const rm = fs.promises.rm.bind(fs.promises);
+    const spy = vi.spyOn(fs.promises, "rm").mockImplementation(async (target, options) => {
+      if (fs.existsSync(path.join(String(target), "source.mp4"))) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      return rm(target, options);
+    });
+    try { sharing.prepare(file); await settle(); } finally { spy.mockRestore(); }
+    expect(await sharing.handOut(file, "video")).toMatchObject(made);
+    expect(fs.statSync(file).nlink).toBe(2);
+    const next = new VersionCache({ root: cache.root, log: () => undefined });
+    await next.scan();
+    expect(next.sources()).toEqual(new Set([file]));
+    expect(fs.statSync(file).nlink, "the next launch removes it").toBe(1);
+  });
+
+  it("leaves another recording's versions to it when it takes the name of one deleted as its version is put into place", async () => {
+    const file = recording("Meeting.mp4"), other = recording("Other.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    edits.set(other, { removed: [[0, 18000]] });
+    sharing.prepare(other);
+    await settle();
+    const move = fs.promises.rename.bind(fs.promises);
+    let deleted = false;
+    const spy = vi.spyOn(fs.promises, "rename").mockImplementation(async (a, b) => {
+      if (!deleted && path.basename(String(a)).startsWith(".part-")) {
+        deleted = true;
+        fs.unlinkSync(file);
+        await sharing.removed(file);
+        await rename(other, file);
+      }
+      return move(a, b);
+    });
+    try { sharing.prepare(file); await settle(); } finally { spy.mockRestore(); }
+    expect(cache.sources()).toEqual(new Set([file]));
+    expect(await contents(file, "video")).toEqual(["rendered the bytes of Other.mp4"]);
+    expect(exports(), "the other's was made once").toHaveLength(2);
+    expect(fs.readdirSync(cache.root), "and it alone is kept").toHaveLength(1);
+  });
+
   it("is found by a rename that comes while its category's is still being written", async () => {
     fs.mkdirSync(path.join(dir, "Talks"));
     const sibling = recording("Talks/Intro.mp4"), from = recording("Talks/Meeting.mp4");

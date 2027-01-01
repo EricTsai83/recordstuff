@@ -710,7 +710,13 @@ export class RecordingsLibrary {
    * Renames a listed file within its folder, keeping its extension: the page's new name, checked as a new recording's
    * name is (file-name.ts). Never replaces another file (`relocate`). Resolves to the file's new id, or why it did not.
    */
-  async rename(id: string, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
+  rename(id: string, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
+    // In the folder queue as a move is: what follows a recording (`afterMove`) hears of the moves in the order they were
+    // made, or one that takes another's old name could be taken for it.
+    return this.queued(() => this.renameListed(id, requested));
+  }
+
+  private async renameListed(id: string, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
     const file = this.find(id);
     if (!file) return { problem: "missing" };
     this.trashFailed = undefined;
@@ -822,7 +828,7 @@ export class RecordingsLibrary {
   }
 
   /**
-   * Folder actions run one at a time (review pass 1, F3): two renames to one name cannot both find it free, so the second
+   * Folder actions, and recordings' renames and moves, run one at a time (review pass 1, F3): two renames to one name cannot both find it free, so the second
    * cannot replace the folder the first just made. Another app making that name in the instant between the look and the
    * rename can still lose an empty folder, which Node offers no exclusive rename to prevent.
    */

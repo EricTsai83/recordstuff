@@ -79,7 +79,7 @@ export class VersionCache {
   private readonly entries = new Map<string, CacheEntry>();
   /** Entries being handed out now: never trimmed or cleared until they are held (Codex pass 2). */
   private readonly pinned = new Map<string, number>();
-  /** Entries being put into place, which follow their recording too (`moved`). */
+  /** Entries being put into place, which follow their recording (`moved`) and go with it (`removeSource`) too. */
   private readonly committing = new Set<CacheEntry>();
   /** Each entry's `entry.json` being updated, one write at a time (`save`). */
   private readonly saving = new Map<string, Promise<void>>();
@@ -177,6 +177,11 @@ export class VersionCache {
       // Made again by another path meanwhile (it cannot be: one preparation at a time), or left by a crash: replaced.
       await fs.promises.rm(target, { recursive: true, force: true });
       await fs.promises.rename(pending.dir, target);
+      if (!this.committing.has(entry)) {
+        // Before it is anyone's: another recording may be at the path by now, whose versions it would replace.
+        await this.removeDir(target, "its recording went while it was put into place");
+        throw new Error(`${entry.source} went while its ${entry.kind} was put into place`);
+      }
     } finally { this.committing.delete(entry); }
     this.entries.set(entry.key, entry);
     const older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind).map((other) => other.key);
@@ -257,6 +262,7 @@ export class VersionCache {
 
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
   async removeSource(source: string, why: string, keepHeld = false): Promise<void> {
+    for (const entry of this.committing) if (entry.source === source) this.committing.delete(entry);
     for (const entry of [...this.entries.values()]) if (entry.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(entry.key, why);
   }
 
