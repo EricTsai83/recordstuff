@@ -1,6 +1,5 @@
 /**
- * The Settings readability, hit-target and reach rules that plan 067 fixed (its audit ledger in
- * docs/verification/history-2026-10.md#plan-067-closure--2026-10-06): the page once inherited a 13px root, so every
+ * The Settings readability, hit-target and reach rules that plan 067 fixed: the page once inherited a 13px root, so every
  * rem-sized control drew 9.75px labels in a 22.75px box, and at the app's last zoom step a long button or the tabs ran
  * past a minimum-size window. These are the plan's acceptance floors, measured on the computed page: essential text at
  * least 12px, controls at least 24px both ways (a switch or slider counts the hit area its ::after adds), and every

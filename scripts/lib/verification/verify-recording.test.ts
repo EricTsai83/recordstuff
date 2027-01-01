@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { verifyRecording } from "./verify-recording.mts";
-import { LogPairs, parseCaptureLine } from "./verify.mts";
+import { LogPairs, type CaptureLogEntry } from "./verify.mts";
 
 vi.mock("./media-tools.mts", async importOriginal => ({
   ...await importOriginal<typeof import("./media-tools.mts")>(),
@@ -21,7 +21,8 @@ it("passes independent source dimensions through the full verifyRecording call c
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "matrix-source-")); dirs.push(dir);
   const file = path.join(dir, "recording.mp4"); fs.writeFileSync(file, "synthetic probe fixture");
   const pairs = new LogPairs();
-  const entry = parseCaptureLine("recorder: session s capture: requested video=standard cap=1080p fps=30; track size=1280x700 fps=30 sampleRate=48000 Hz channels=2; target videoBps=8100000 audioBps=256000")!;
+  const entry: CaptureLogEntry = { sessionId: "s", runId: "run", requested: { videoQuality: "standard", resolutionCap: "1080p", frameRate: 30 },
+    track: { width: 1280, height: 700, frameRate: 30, sampleRate: 48_000, channelCount: 2 }, targetVideoBps: 8_100_000, targetAudioBps: 256_000, warnings: undefined };
   pairs.claim(file, { key: "s", status: "matched", entry });
   const dimensions = (sourceSize: { width: number; height: number }) => verifyRecording(file, pairs, { sourceSize }).checks
     .find(c => c.metric === "Output dimensions");
