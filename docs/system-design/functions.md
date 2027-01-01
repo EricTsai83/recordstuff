@@ -35,7 +35,7 @@ Four parts of the app own state that `index.ts` only connects:
 
 | Class | Contract |
 | --- | --- |
-| [QuitSteps](../../src/main/app/quit-steps.ts) | The coordinator's steps: end sharing, editing and recording work, then write the settings, window size, Trash, edits and log within 5 s, then the failure history; say what a deferred quit waited on. `withoutWaiting`: refused while anything but saves is pending; else nothing new may start from then on (`QuitStatus.inProgress`), the same writes, then exit |
+| [QuitSteps](../../src/main/app/quit-steps.ts) | The coordinator's steps: end sharing, editing and recording work, then write the settings, window size, Trash, edits and log within 5 s, then the failure history; say what a deferred quit waited on. `withoutWaiting`: refused while anything but saves is pending; else nothing new may start from then on (`QuitStatus.inProgress`), the writes and the failure history share one 5 s limit, the log follows, and it exits whatever is unfinished |
 | [HandOver](../../src/main/sharing/hand-over.ts) | `drag` the Video, or the Original with ⌥; `share` opens, drags, copies or saves the chosen versions. A drag needs every file ready and starts none otherwise; each answers why not |
 | [VersionPacing](../../src/main/sharing/version-pacing.ts) | Bring the governor what main hears: capture, the recording's health, heat; read Low Power Mode at once and every 30 s while versions are being prepared, never while idle |
 | [FolderUpkeep](../../src/main/sharing/folder-upkeep.ts) | Follow the output folder and run the housekeeping check after a change or a listing; `chooseFolder` asks what happens to the old folder's edits, `folderChanged` carries the answer out |

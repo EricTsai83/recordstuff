@@ -19,7 +19,7 @@ function setup(over: Partial<QuitStepsDeps> = {}) {
     quit, clearData, log,
     sharing: { shutdown: did("sharing") }, editing: { shutdown: did("editing") },
     recorder: { shutdown: async () => { calls.push("recorder"); return true; }, whenMediaSettled: () => never, waitingOnlyForSaves: true, saving: [] },
-    results: { flush: async () => { calls.push("flush history"); return "safe"; }, unsaved: () => [], close: () => calls.push("close history"), busy: false, resume: () => calls.push("resume history") } as unknown as QuitStepsDeps["results"],
+    results: { flush: async () => { calls.push("flush history"); return "safe"; }, unsaved: () => [], close: () => { calls.push("close history"); }, busy: false, resume: () => { calls.push("resume history"); } },
     settings: { flush: did("flush settings") }, settingsWindow: { flush: did("flush window") },
     library: { flushTrash: did("flush trash") }, edits: { flush: did("flush edits") },
     language: () => "en", focus: () => calls.push("focus"), refresh: () => calls.push("refresh"), notify: () => calls.push("banner"),
@@ -86,7 +86,7 @@ describe("the steps of a quit", () => {
   it("brings the unsaved history prompt forward when quit is asked for again, and only then", async () => {
     let answer!: (value: { response: number }) => void;
     const { coordinator } = setup({
-      results: { flush: async () => "failed", unsaved: () => [], close: () => undefined, busy: false, resume: () => undefined } as unknown as QuitStepsDeps["results"],
+      results: { flush: async () => "writing", unsaved: () => [], close: () => undefined, busy: true, resume: () => undefined },
       ask: () => new Promise((resolve) => { answer = resolve; }),
     });
     coordinator.joined!();
@@ -96,9 +96,9 @@ describe("the steps of a quit", () => {
     calls.length = 0;
     coordinator.joined!();
     expect(calls).toEqual(["focus"]);
-    void history;
+    // Stay in app.
     answer({ response: 1 });
-    await vi.advanceTimersByTimeAsync(0);
+    expect(await history).toBe(false);
     calls.length = 0;
     coordinator.joined!();
     expect(calls.filter((call) => call === "focus")).toEqual([]);

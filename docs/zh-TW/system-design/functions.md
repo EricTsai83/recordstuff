@@ -35,7 +35,7 @@ App 有四個部分擁有自己的狀態，`index.ts` 只負責接線：
 
 | 類別 | 契約與副作用 |
 | --- | --- |
-| [`QuitSteps`](../../../src/main/app/quit-steps.ts) | 協調器的各步驟：先結束分享、剪輯與錄影工作，再於 5 秒內寫完設定、視窗大小、垃圾桶、剪輯與 log，最後是失敗歷史；延後結束時說明在等什麼。`withoutWaiting`：除了存檔還有其他工作時拒絕；否則從此不再開始任何新工作（`QuitStatus.inProgress`），做完同樣的寫入後結束 |
+| [`QuitSteps`](../../../src/main/app/quit-steps.ts) | 協調器的各步驟：先結束分享、剪輯與錄影工作，再於 5 秒內寫完設定、視窗大小、垃圾桶、剪輯與 log，最後是失敗歷史；延後結束時說明在等什麼。`withoutWaiting`：除了存檔還有其他工作時拒絕；否則從此不再開始任何新工作（`QuitStatus.inProgress`），各項寫入與失敗歷史共用一個 5 秒上限，接著寫 log，不論是否全部完成都會結束 |
 | [`HandOver`](../../../src/main/sharing/hand-over.ts) | `drag` 給出影片，按住 ⌥ 則給原始檔；`share` 開啟、拖曳、拷貝或儲存所選版本。拖曳需要每個檔案都已備妥，否則一個也不開始；各自回覆未能進行的原因 |
 | [`VersionPacing`](../../../src/main/sharing/version-pacing.ts) | 把 main 得知的事交給 governor：擷取狀態、錄影健康狀況、過熱；準備版本期間立即並每 30 秒讀取低耗電模式，閒置時不讀 |
 | [`FolderUpkeep`](../../../src/main/sharing/folder-upkeep.ts) | 追蹤輸出資料夾，在變動或列出之後執行整理檢查；`chooseFolder` 詢問舊資料夾的剪輯如何處理，`folderChanged` 照答案執行 |

@@ -17,7 +17,7 @@ export interface FolderUpkeepDeps {
   housekeeping: Pick<Housekeeping, "run" | "removeIn">;
   outputDir: () => string;
   /** The recordings RecordStuff keeps something for: an edit, or versions prepared for sharing. */
-  keptFor: () => Iterable<string>;
+  keptFor: () => readonly string[];
   language: () => Language;
   /** Brings RecordStuff forward before a dialog. */
   focus: () => void;
@@ -64,7 +64,7 @@ export class FolderUpkeep {
     const folder = result.canceled ? undefined : result.filePaths[0];
     if (!folder || isSameFolder(folder, this.deps.outputDir())) return folder;
     const old = this.deps.outputDir();
-    if (![...this.deps.keptFor()].some((source) => inOutputFolder(old, source))) return folder;
+    if (!this.deps.keptFor().some((source) => inOutputFolder(old, source))) return folder;
     const language = this.deps.language();
     const { response } = await this.deps.ask({
       type: "question",

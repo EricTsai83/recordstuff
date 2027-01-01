@@ -43,7 +43,8 @@ export class HandOver {
       return { problem: "failed" };
     }
     if (!("file" in given)) return { problem: "preparing" in given ? "preparing" : "failed" };
-    contents.startDrag({ file: given.file, icon: await this.dragImage(file, file.path) });
+    const icon = this.thumbnail(file) ?? await app.getFileIcon(file.path, { size: "normal" });
+    contents.startDrag({ file: given.file, icon });
     return true;
   }
 
@@ -63,7 +64,8 @@ export class HandOver {
           const given = await Promise.all(kinds.map((kind) => sharing.handOut(file.path, kind)));
           const files = given.flatMap((entry) => ("file" in entry ? [entry.file] : []));
           if (files.length !== kinds.length) return { problem: given.some((entry) => "failed" in entry) ? "failed" : "preparing" };
-          contents.startDrag({ file: files[0]!, files, icon: await this.dragImage(file, files[0]!) });
+          const icon = this.thumbnail(file) ?? await app.getFileIcon(files[0]!, { size: "normal" });
+          contents.startDrag({ file: files[0]!, files, icon });
           return true;
         }
         case "copy": {
@@ -101,11 +103,12 @@ export class HandOver {
   }
 
   /**
-   * macOS refuses a drag without an image: the recording's thumbnail if one is made, else the icon of `dragged`. Never a
-   * thumbnail made now: the drag must start while the pointer is still down.
+   * The image a drag carries, which macOS refuses to go without: the recording's thumbnail if one is made, else the
+   * caller takes the file's own icon. Never one made now, and nothing to wait for: the drag must start while the pointer
+   * is still down.
    */
-  private async dragImage(file: Parameters<RecordingsLibrary["madeThumbnail"]>[0], dragged: string): Promise<NativeImage> {
+  private thumbnail(file: Parameters<RecordingsLibrary["madeThumbnail"]>[0]): NativeImage | undefined {
     const jpeg = this.deps.library.madeThumbnail(file);
-    return jpeg ? nativeImage.createFromBuffer(jpeg).resize({ width: 160 }) : app.getFileIcon(dragged, { size: "normal" });
+    return jpeg && nativeImage.createFromBuffer(jpeg).resize({ width: 160 });
   }
 }

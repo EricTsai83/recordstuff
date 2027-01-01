@@ -2,7 +2,7 @@
  * What quitting does, step by step, for the quit coordinator that decides when (docs/system-design/desktop.md): sharing,
  * the edit view and recording work end first, then the settings, window, Trash, edits and log writes, then the failure
  * history; a quit that cannot finish says what it waits on and the app stays open. Quit Without Waiting for the Save is
- * here too: the same writes, without the recording work.
+ * here too: the writes and the history together for a bounded time, then the log, then it exits whatever is unfinished.
  */
 import type { MessageBoxOptions } from "electron";
 import { translate, type Language } from "../../shared/i18n";
