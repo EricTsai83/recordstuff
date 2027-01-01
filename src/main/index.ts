@@ -1488,7 +1488,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       log(`quit: without waiting for ${recorder.saving.length} save(s) in the background; their sentinels report them at the next launch`);
       // Each bounded: the drive the saves wait on may hold the file-system threads these writes need too.
       void (async () => {
-        await flushBeforeExit({ flush: () => Promise.all([settings.flush(), settingsWindow.flush(), library.flushTrash(),
+        // A recording that goes to the Trash takes its edit with it, so the edits are waited for after it.
+        await flushBeforeExit({ flush: () => Promise.all([settings.flush(), settingsWindow.flush(), library.flushTrash().then(() => editStore.flush()),
           recordingResults.flush(QUIT_METADATA_WAIT_MS)]).then(() => undefined) }, QUIT_METADATA_WAIT_MS);
         await flushBeforeExit(log);
         app.exit(0);
@@ -1768,8 +1769,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       if (!await recorder.shutdown()) return false;
       // Media is settled here, so a timeout names the metadata write that is still pending.
       quit.metadata();
-      const pending = new Set(["settings", "window size", "trash", "log"]);
-      const flushes = ([["settings", settings.flush()], ["window size", settingsWindow.flush()], ["trash", library.flushTrash()], ["log", log.flush()]] as const)
+      const pending = new Set(["settings", "window size", "edits", "trash", "log"]);
+      const trash = library.flushTrash();
+      // A recording that goes to the Trash takes its edit with it, so the edits are waited for after it.
+      const edits = trash.then(() => editStore.flush());
+      const flushes = ([["settings", settings.flush()], ["window size", settingsWindow.flush()], ["trash", trash], ["edits", edits], ["log", log.flush()]] as const)
         .map(([name, flush]) => flush.then(() => { pending.delete(name); }));
       metadataWritten = Promise.all(flushes.map(flush => flush.catch(() => undefined))).then(() => undefined);
       const flushed = await flushBeforeExit({ flush: () => Promise.all(flushes).then(() => undefined) }, QUIT_METADATA_WAIT_MS);

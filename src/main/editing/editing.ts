@@ -803,8 +803,10 @@ export class Editing {
       return false;
     }
     this.deps.log(`editing: discarded the edit of ${open.path}`);
+    // Closed, or another recording opened, while the record was being removed: that view stays as it is.
+    if (this.open?.id !== id) return true;
     // Opened again from nothing.
-    this.dropPreview(open);
+    this.dropPreview(this.open);
     this.open = undefined;
     return this.openEditor(id);
   }

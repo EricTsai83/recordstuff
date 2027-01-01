@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "../lib/atomic-file";
+import { retryWhileHeldOpen } from "../lib/held-open";
 import { MAX_EDIT_RANGES, normalizeRanges, type EditRange } from "../../shared/editing";
 import { isEditScene, type EditScene } from "../../shared/editable";
 import { moveTarget } from "../lib/move-target";
@@ -248,16 +249,21 @@ export class EditStore {
     const file = this.fileFor(record.source.path);
     const text = `${JSON.stringify(record, null, 2)}\n`;
     return this.queue.run(async () => {
-      await writeFileAtomic(file, text, { syncDirectory: true });
+      await writeFileAtomic(file, text, { syncDirectory: true, retryHeldOpen: true });
       this.note(record);
     });
+  }
+
+  /** Settles once every save and removal given so far is done, one waiting for a held file included (before quitting). */
+  flush(): Promise<void> {
+    return this.queue.drain();
   }
 
   /** Removes the edit for `source` (Discard): only the record, never the recording. */
   discard(source: string): Promise<void> {
     const file = this.fileFor(source);
     return this.queue.run(async () => {
-      await fs.promises.rm(file, { force: true });
+      await retryWhileHeldOpen(() => fs.promises.rm(file, { force: true }));
       this.forget(source);
     });
   }
@@ -342,7 +348,7 @@ export class EditStore {
     }
     const file = this.fileFor(to);
     await this.queue.run(async () => {
-      await writeFileAtomic(file, previous, { syncDirectory: true });
+      await writeFileAtomic(file, previous, { syncDirectory: true, retryHeldOpen: true });
       const parsed = parseRecord(previous);
       this.forget(to);
       if (!("reason" in parsed)) this.note(parsed);
