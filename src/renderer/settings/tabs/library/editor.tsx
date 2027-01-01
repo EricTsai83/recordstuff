@@ -292,7 +292,8 @@ function editorKey(event: React.KeyboardEvent): void {
     model.openVolume();
   } else if ((event.key === "Delete" || event.key === "Backspace") && target.closest(".editor-panel")) {
     event.preventDefault();
-    void model.toggleSelected();
+    // Held down, the key would remove the part, keep it, remove it… and leave whichever came last.
+    if (!event.repeat) void model.toggleSelected();
   }
 }
 

@@ -35,8 +35,12 @@ export let editorVideo: HTMLVideoElement | null = null;
 export let editorPreviewError = "";
 /** Where the timeline was split without a removal on either side, in the video's timescale. */
 let splits: number[] = [];
-/** The selected part, by where it starts. */
-export let selectedFrom: number | undefined;
+/**
+ * A place in the selected part. Its middle, not its start, once it is clicked or changed (2027-01-01): main moves a cut's
+ * ends to the recording's frames, up to a second apart over a still screen, and Undo moves them back, so a start held
+ * from before could fall in the part beside it, and the next Delete removed that one.
+ */
+let selectedAt: number | undefined;
 /** A range dragged across the timeline (2026-10-25), in the video's timescale: Remove takes it out. */
 export let rangeSelection: EditRange | undefined;
 /**
@@ -115,9 +119,11 @@ export function partAt(parts: readonly TimelinePart[], time: number): TimelinePa
   return parts.find((part) => time >= part.from && time < part.to) ?? parts.at(-1);
 }
 
+const middleOf = ([from, to]: EditRange): number => Math.round((from + to) / 2);
+
 export function selectedPart(editor: EditorView): TimelinePart | undefined {
-  if (selectedFrom === undefined) return undefined;
-  return partAt(timelineParts(editor), selectedFrom);
+  if (selectedAt === undefined) return undefined;
+  return partAt(timelineParts(editor), selectedAt);
 }
 
 /** Undo and Redo pressed while a change saves wait for it (`step`): only an empty stack makes them unavailable. */
@@ -192,9 +198,9 @@ export function escapeEditor(): boolean {
  * goes with the actions, a key would ring it though nothing is chosen any more (a native round's R20, 2026-10-27).
  */
 export function deselect(): boolean {
-  if (!rangeSelection && selectedFrom === undefined) return false;
+  if (!rangeSelection && selectedAt === undefined) return false;
   rangeSelection = undefined;
-  selectedFrom = undefined;
+  selectedAt = undefined;
   if (document.activeElement?.closest(".editor-timeline .editor-part, .editor-camera-lane, #editor-selection-actions")) {
     document.querySelector<HTMLElement>("#editor .editor-timeline")?.focus({ preventScroll: true });
   }
@@ -256,7 +262,7 @@ function resetViewState(): void {
   exportWatched = undefined;
   enlarged = false;
   splits = [];
-  selectedFrom = undefined;
+  selectedAt = undefined;
   rangeSelection = undefined;
   undoStack.length = 0;
   redoStack.length = 0;
@@ -573,7 +579,7 @@ export function stepPlayhead(frames: number, seconds: number): void {
 
 /** Selects the part at `from` (the video's timescale) and moves the playhead to its start. */
 export function selectPart(part: TimelinePart, seek = true): void {
-  selectedFrom = part.from;
+  selectedAt = middleOf([part.from, part.to]);
   rangeSelection = undefined;
   const editor = editorView();
   if (seek && editor) seekTo(part.from / editor.timescale);
@@ -602,7 +608,7 @@ function splitNow(at: number): void {
   undoStack.push(current(editor));
   redoStack.length = 0;
   splits = [...splits, at];
-  selectedFrom = at;
+  selectedAt = at;
   rangeSelection = undefined;
   announce(translate("Split at {time}", view?.language, { time: clock(at / editor.timescale) }));
   draw();
@@ -630,7 +636,7 @@ export function joinPrevious(): Promise<void> {
     redoStack.length = 0;
     splits = splits.filter((at) => at !== part.from);
     const joined = partAt(timelineParts(editor), Math.max(0, part.from - 1));
-    selectedFrom = joined?.from;
+    selectedAt = joined?.from;
     announce(translate("Joined to the part before, from {from} to {to}", view?.language, {
       from: clock((joined?.from ?? 0) / editor.timescale), to: clock((joined?.to ?? part.to) / editor.timescale),
     }));
@@ -653,19 +659,19 @@ async function toggleNow(): Promise<void> {
   const removed = part.removed ? subtractRange(editor.removed, [part.from, part.to]) : normalizeRanges([...editor.removed, [part.from, part.to]]);
   if (refuseKeepingNothing(editor, removed)) return;
   undoStack.push(current(editor));
+  // Held before the save, so a part chosen while it runs stays chosen.
+  selectedAt = middleOf([part.from, part.to]);
   const saved = await save(removed);
   if (!saved) undoStack.pop();
   else redoStack.length = 0;
-  // The part stays selected though main snapped its ends to frames: the part now holding its middle.
-  const after = saved ? editorView() : undefined;
-  if (after) selectedFrom = partAt(timelineParts(after), Math.round((part.from + part.to) / 2))?.from;
   if (saved) announce(translate(part.removed ? "Kept {from} to {to}" : "Removed {from} to {to}", view?.language, {
     from: clock(part.from / editor.timescale), to: clock(part.to / editor.timescale),
   }));
 }
 
 /** Removes a range dragged across the timeline, as one change Undo takes back; the part it leaves is selected. */
-async function removeRange(editor: EditorView, [from, to]: EditRange): Promise<void> {
+async function removeRange(editor: EditorView, range: EditRange): Promise<void> {
+  const [from, to] = range;
   const removed = normalizeRanges([...editor.removed, [from, to]]);
   if (refuseKeepingNothing(editor, removed)) return;
   undoStack.push(current(editor));
@@ -675,9 +681,11 @@ async function removeRange(editor: EditorView, [from, to]: EditRange): Promise<v
     return;
   }
   redoStack.length = 0;
-  rangeSelection = undefined;
-  const after = editorView();
-  if (after) selectedFrom = partAt(timelineParts(after), Math.round((from + to) / 2))?.from;
+  // Unless something else was chosen while it saved.
+  if (rangeSelection === range) {
+    rangeSelection = undefined;
+    selectedAt = middleOf(range);
+  }
   // A part chosen by a removal is the pictures', whatever lane chose the one before (review of 2026-10-26).
   draw();
   announce(translate("Removed {from} to {to}", view?.language, { from: clock(from / editor.timescale), to: clock(to / editor.timescale) }));
@@ -714,7 +722,7 @@ export function selectRange(a: number, b: number): void {
   const from = Math.max(0, Math.min(a, b)), to = Math.min(editor.duration, Math.max(a, b));
   const frame = editor.timescale / Math.max(1, editor.frameRate);
   rangeSelection = to - from >= frame ? [from, to] : undefined;
-  if (rangeSelection) selectedFrom = undefined;
+  if (rangeSelection) selectedAt = undefined;
   draw();
 }
 
@@ -1031,7 +1039,7 @@ export function revertToOriginal(): Promise<boolean> {
     if (!editor || editor.state !== "ready" || editor.export.phase === "exporting" || isOriginal(editor)) return false;
     const before = current(editor);
     rangeSelection = undefined;
-    selectedFrom = undefined;
+    selectedAt = undefined;
     const saved = editor.removed.length === 0 && sameScene(editorScene(editor), editor.editable?.recorded) ? true : await save([], editor.editable?.recorded);
     if (!saved) {
       draw();
