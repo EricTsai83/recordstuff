@@ -261,4 +261,45 @@ describe("the version cache (plan 100)", () => {
     expect(versions.get(key)?.source).toBe("/r/c.mp4");
     expect(fs.existsSync(await versions.handOut(versions.get(key)!, "c.mp4"))).toBe(true);
   });
+
+  it.each(["its recording is deleted", "the cache is cleared"])("keeps a version made again when the one it replaces goes meanwhile: %s (2027-01-01)", async (why) => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { rename } = fs.promises;
+    let going: Promise<void> | undefined;
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (path.basename(String(from)).startsWith(".part-")) going = why.includes("cleared") ? versions.clear() : versions.removeSource("/r/a.mp4", "deleted");
+    });
+    const pending = await versions.begin(key);
+    await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+    try { await versions.commit(pending, { source: "/r/b.mp4", kind: "video", content: "content.mp4" }); await going; } finally { placed.mockRestore(); }
+    expect(versions.get(key)?.source).toBe("/r/b.mp4");
+    expect(fs.existsSync(await versions.handOut(versions.get(key)!, "b.mp4"))).toBe(true);
+  });
+
+  it("does not put back a version removed while it is handed out (2027-01-01)", async () => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { link } = fs.promises;
+    const linked = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => { await link(from, to); await versions.removeSource("/r/a.mp4", "deleted"); });
+    try { await versions.handOut(versions.get(key)!, "a.mp4"); } finally { linked.mockRestore(); }
+    expect(versions.get(key)).toBeUndefined();
+    expect(fs.existsSync(path.join(root, key))).toBe(false);
+  });
+
+  it("lists no version whose folder went with another put into its place and given up (2027-01-01)", async () => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { rename } = fs.promises;
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      if (path.basename(String(from)).startsWith(".part-")) await versions.removeSource("/r/b.mp4", "deleted");
+      await rename(from, to);
+    });
+    const pending = await versions.begin(key);
+    await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+    try { await expect(versions.commit(pending, { source: "/r/b.mp4", kind: "video", content: "content.mp4" })).rejects.toThrow("went while"); } finally { placed.mockRestore(); }
+    expect(versions.get(key), "asked for again, it is made again").toBeUndefined();
+    expect(fs.existsSync(path.join(root, key))).toBe(false);
+  });
 });

@@ -166,29 +166,30 @@ export class VersionCache {
    */
   async commit(pending: PendingEntry, fields: { source: string; kind: VersionKind; content: string }): Promise<CacheEntry> {
     const entry: CacheEntry = { version: 1, key: pending.key, ...fields, bytes: 0, made: this.now() };
-    /** Whose the entry says it is on disk. */
-    let written: string;
+    let older: string[] = [], renamed = false;
     this.committing.add(entry);
     try {
       entry.bytes = await sizeOf(path.join(pending.dir, fields.content));
-      written = entry.source;
+      const written = entry.source;
       await writeFileAtomic(path.join(pending.dir, "entry.json"), `${JSON.stringify(entry)}\n`);
       const target = path.join(this.deps.root, pending.key);
-      // Made again by another path meanwhile (it cannot be: one preparation at a time), or left by a crash: replaced.
       await this.inOrder(pending.key, async () => {
+        // Made again by another path meanwhile (two drags of one Original), or left by a crash: replaced.
+        this.entries.delete(entry.key);
         await fs.promises.rm(target, { recursive: true, force: true });
         await fs.promises.rename(pending.dir, target);
+        if (!this.committing.delete(entry)) {
+          // Before it is anyone's: another recording may be at the path by now, whose versions it would replace.
+          await this.removeDir(target, "its recording went while it was put into place");
+          throw new Error(`${entry.source} went while its ${entry.kind} was put into place`);
+        }
+        this.entries.set(entry.key, entry);
+        older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind).map((other) => other.key);
+        renamed = entry.source !== written;
       });
-      if (!this.committing.has(entry)) {
-        // Before it is anyone's: another recording may be at the path by now, whose versions it would replace.
-        await this.removeDir(target, "its recording went while it was put into place");
-        throw new Error(`${entry.source} went while its ${entry.kind} was put into place`);
-      }
     } finally { this.committing.delete(entry); }
-    this.entries.set(entry.key, entry);
-    const older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind).map((other) => other.key);
     // Its recording was renamed meanwhile: the entry says so on disk too.
-    if (entry.source !== written) await this.save(entry.key);
+    if (renamed) await this.save(entry.key);
     for (const key of older) {
       // As it is now: it may have been handed out since.
       const other = this.entries.get(key);
@@ -229,14 +230,13 @@ export class VersionCache {
     } else {
       await link(this.contentPath(entry), target);
     }
-    const marked: CacheEntry = { ...(this.entries.get(entry.key) ?? entry), handedOut: this.now() };
-    await this.rewrite(marked);
+    // One removed meanwhile is not put back.
+    const current = this.entries.get(entry.key);
+    if (current) {
+      this.entries.set(entry.key, { ...current, handedOut: this.now() });
+      await this.save(entry.key);
+    }
     return target;
-  }
-
-  private async rewrite(entry: CacheEntry): Promise<void> {
-    this.entries.set(entry.key, entry);
-    await this.save(entry.key);
   }
 
   /** Writes the entry `key` as it is by its turn, so the last one written is the latest. */
@@ -265,7 +265,10 @@ export class VersionCache {
 
   async remove(key: string, why: string): Promise<void> {
     if (!this.entries.delete(key)) return;
-    await this.inOrder(key, () => this.removeDir(path.join(this.deps.root, key), why));
+    await this.inOrder(key, async () => {
+      // Made again before its turn: the folder is the new one's.
+      if (!this.entries.has(key)) await this.removeDir(path.join(this.deps.root, key), why);
+    });
   }
 
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
