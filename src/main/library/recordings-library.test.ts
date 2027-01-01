@@ -697,6 +697,44 @@ describe("RecordingsLibrary", () => {
     expect(await library.rename(fileId(path.join(dir, "Demo.mp4")), "Again")).toEqual({ problem: "editFailed" });
   });
 
+  it("tells what follows a recording of each rename in the order they were made (2027-01-01)", async () => {
+    touch("Talk.mp4");
+    touch("Other.mp4");
+    const said: string[] = [];
+    const { library } = setup({ afterMove: async (from, to) => { said.push(`${path.basename(from)} → ${path.basename(to)}`); } });
+    await library.refresh();
+    const id = (name: string): string => fileId(path.join(dir, name));
+    const unlink = fsPromises.unlink.bind(fsPromises);
+    let second: Promise<unknown> | undefined;
+    const spy = vi.spyOn(fsPromises, "unlink").mockImplementation(async (file) => {
+      await unlink(file);
+      // The old name is free, but the first rename hears of it late: another recording is given that name meanwhile.
+      if (!second) await Promise.race([second = library.rename(id("Other.mp4"), "Talk"), new Promise((resolve) => setTimeout(resolve, 100))]);
+    });
+    try {
+      expect(await library.rename(id("Talk.mp4"), "Demo")).toEqual({ id: id("Demo.mp4") });
+      expect(await second).toEqual({ id: id("Talk.mp4") });
+    } finally { spy.mockRestore(); }
+    expect(said).toEqual(["Talk.mp4 → Demo.mp4", "Other.mp4 → Talk.mp4"]);
+  });
+
+  it.each(["rename", "move"])("never makes a %s asked for one recording on another that took its name while it waited (2027-01-01)", async (action) => {
+    fs.writeFileSync(path.join(dir, "Talk.mp4"), "the talk");
+    fs.writeFileSync(path.join(dir, "Other.mp4"), "the other recording");
+    fs.mkdirSync(path.join(dir, "Lessons"));
+    const { library } = setup();
+    await library.refresh();
+    const id = (name: string): string => fileId(path.join(dir, name));
+    const outcomes = await Promise.all([
+      library.rename(id("Talk.mp4"), "Demo"),
+      library.rename(id("Other.mp4"), "Talk"),
+      action === "rename" ? library.rename(id("Talk.mp4"), "Final") : library.move(id("Talk.mp4"), "Lessons"),
+    ]);
+    expect(outcomes).toEqual([{ id: id("Demo.mp4") }, { id: id("Talk.mp4") }, { problem: "missing" }]);
+    expect(fs.readFileSync(path.join(dir, "Demo.mp4"), "utf8")).toBe("the talk");
+    expect(fs.readFileSync(path.join(dir, "Talk.mp4"), "utf8")).toBe("the other recording");
+  });
+
   it("names why an edit could not be written by the system's code", () => {
     const of = (code: string) => MoveFailure.of(Object.assign(new Error(code), { code }), "/data/edits", 99);
     expect(of("ENOSPC")).toMatchObject({ problem: "editDiskFull", free: 99, folder: "/data/edits" });

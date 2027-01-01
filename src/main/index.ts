@@ -324,9 +324,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       }
     },
     afterMove: async (from, to, moved, folder) => {
+      // The versions' paths change before anything is awaited, so moves follow each other in the order they were made.
+      const followed = moved ? (folder ? sharing.folderMoved(from, to) : sharing.moved(from, to)) : undefined;
       await (folder ? editStore.finishFolderMove(from, to, moved) : editStore.finishMove(from, to, moved))
         .catch((cause: unknown) => log(`editing: the edit left at ${moved ? from : to} was not removed: ${String(cause)}`));
-      if (moved) await (folder ? sharing.folderMoved(from, to) : sharing.moved(from, to));
+      await followed;
       settingsWindow.refresh();
     },
     log,

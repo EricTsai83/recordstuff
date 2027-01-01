@@ -79,6 +79,10 @@ export class VersionCache {
   private readonly entries = new Map<string, CacheEntry>();
   /** Entries being handed out now: never trimmed or cleared until they are held (Codex pass 2). */
   private readonly pinned = new Map<string, number>();
+  /** Entries being put into place, which follow their recording (`moved`) and go with it (`removeSource`) too. */
+  private readonly committing = new Set<CacheEntry>();
+  /** What is being done to each entry's folder, one thing at a time (`inOrder`). */
+  private readonly working = new Map<string, Promise<unknown>>();
   private scanned: Promise<void> | undefined;
   private readonly now: () => number;
 
@@ -161,16 +165,35 @@ export class VersionCache {
    * they are not held, and keeps the cache within its limit.
    */
   async commit(pending: PendingEntry, fields: { source: string; kind: VersionKind; content: string }): Promise<CacheEntry> {
-    const bytes = await sizeOf(path.join(pending.dir, fields.content));
-    const entry: CacheEntry = { version: 1, key: pending.key, ...fields, bytes, made: this.now() };
-    await writeFileAtomic(path.join(pending.dir, "entry.json"), `${JSON.stringify(entry)}\n`);
-    const target = path.join(this.deps.root, pending.key);
-    // Made again by another path meanwhile (it cannot be: one preparation at a time), or left by a crash: replaced.
-    await fs.promises.rm(target, { recursive: true, force: true });
-    await fs.promises.rename(pending.dir, target);
-    this.entries.set(entry.key, entry);
-    for (const other of [...this.entries.values()]) {
-      if (other.key !== entry.key && other.source === entry.source && other.kind === entry.kind && !this.isHeld(other)) await this.remove(other.key, "its recording was edited again");
+    const entry: CacheEntry = { version: 1, key: pending.key, ...fields, bytes: 0, made: this.now() };
+    let older: string[] = [], renamed = false;
+    this.committing.add(entry);
+    try {
+      entry.bytes = await sizeOf(path.join(pending.dir, fields.content));
+      const written = entry.source;
+      await writeFileAtomic(path.join(pending.dir, "entry.json"), `${JSON.stringify(entry)}\n`);
+      const target = path.join(this.deps.root, pending.key);
+      await this.inOrder(pending.key, async () => {
+        // Made again by another path meanwhile (two drags of one Original), or left by a crash: replaced.
+        this.entries.delete(entry.key);
+        await fs.promises.rm(target, { recursive: true, force: true });
+        await fs.promises.rename(pending.dir, target);
+        if (!this.committing.delete(entry)) {
+          // Before it is anyone's: another recording may be at the path by now, whose versions it would replace.
+          await this.removeDir(target, "its recording went while it was put into place");
+          throw new Error(`${entry.source} went while its ${entry.kind} was put into place`);
+        }
+        this.entries.set(entry.key, entry);
+        older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind).map((other) => other.key);
+        renamed = entry.source !== written;
+      });
+    } finally { this.committing.delete(entry); }
+    // Its recording was renamed meanwhile: the entry says so on disk too.
+    if (renamed) await this.save(entry.key);
+    for (const key of older) {
+      // As it is now: it may have been handed out since.
+      const other = this.entries.get(key);
+      if (other && !this.isHeld(other)) await this.remove(key, "its recording was edited again");
     }
     // Never the entry just made: it was asked for and has not been handed out yet (Codex F6).
     await this.trim(entry.key);
@@ -207,15 +230,32 @@ export class VersionCache {
     } else {
       await link(this.contentPath(entry), target);
     }
-    const marked: CacheEntry = { ...(this.entries.get(entry.key) ?? entry), handedOut: this.now() };
-    await this.rewrite(marked);
+    // One removed meanwhile is not put back.
+    const current = this.entries.get(entry.key);
+    if (current) {
+      this.entries.set(entry.key, { ...current, handedOut: this.now() });
+      await this.save(entry.key);
+    }
     return target;
   }
 
-  private async rewrite(entry: CacheEntry): Promise<void> {
-    this.entries.set(entry.key, entry);
-    await writeFileAtomic(path.join(this.deps.root, entry.key, "entry.json"), `${JSON.stringify(entry)}\n`)
-      .catch((cause: unknown) => this.deps.log(`versions: could not update ${entry.key}: ${String(cause)}`));
+  /** Writes the entry `key` as it is by its turn, so the last one written is the latest. */
+  private async save(key: string): Promise<void> {
+    await this.inOrder(key, async () => {
+      const entry = this.entries.get(key);
+      if (entry) await writeFileAtomic(path.join(this.deps.root, key, "entry.json"), `${JSON.stringify(entry)}\n`);
+    }).catch((cause: unknown) => this.deps.log(`versions: could not update ${key}: ${String(cause)}`));
+  }
+
+  /**
+   * `work` on the folder of the entry `key` once what was asked of it before is done: a late write never puts back a
+   * folder removed, and a late removal never takes the same version made again.
+   */
+  private async inOrder(key: string, work: () => Promise<void>): Promise<void> {
+    const done = (this.working.get(key) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => undefined);
+    this.working.set(key, settled);
+    try { await done; } finally { if (this.working.get(key) === settled) this.working.delete(key); }
   }
 
   /** Whether `entry` is kept whatever the limit: handed out in the last 24 hours, or held for another reason. */
@@ -225,11 +265,15 @@ export class VersionCache {
 
   async remove(key: string, why: string): Promise<void> {
     if (!this.entries.delete(key)) return;
-    await this.removeDir(path.join(this.deps.root, key), why);
+    await this.inOrder(key, async () => {
+      // Made again before its turn: the folder is the new one's.
+      if (!this.entries.has(key)) await this.removeDir(path.join(this.deps.root, key), why);
+    });
   }
 
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
   async removeSource(source: string, why: string, keepHeld = false): Promise<void> {
+    for (const entry of this.committing) if (entry.source === source) this.committing.delete(entry);
     for (const entry of [...this.entries.values()]) if (entry.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(entry.key, why);
   }
 
@@ -238,9 +282,21 @@ export class VersionCache {
     return new Set([...this.entries.values()].map((entry) => entry.source));
   }
 
-  /** A recording renamed or moved in the Recordings tab: its entries follow it (their content is the same). */
-  async moved(from: string, to: string): Promise<void> {
-    for (const entry of [...this.entries.values()]) if (entry.source === from) await this.rewrite({ ...entry, source: to });
+  /**
+   * Recordings renamed or moved in the Recordings tab: their entries follow them (their content is the same), every one
+   * before any is written.
+   */
+  async moved(moves: ReadonlyArray<readonly [from: string, to: string]>): Promise<void> {
+    const paths = new Map(moves);
+    for (const entry of this.committing) entry.source = paths.get(entry.source) ?? entry.source;
+    const following: string[] = [];
+    for (const entry of this.entries.values()) {
+      const to = paths.get(entry.source);
+      if (to === undefined) continue;
+      this.entries.set(entry.key, { ...entry, source: to });
+      following.push(entry.key);
+    }
+    for (const key of following) await this.save(key);
   }
 
   /** The cache's size: every finished entry's file. */

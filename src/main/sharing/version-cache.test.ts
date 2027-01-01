@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CACHE_LIMIT_BYTES, HOLD_MS, VersionCache, versionKey } from "./version-cache";
 
 let root: string;
@@ -164,7 +164,7 @@ describe("the version cache (plan 100)", () => {
     const c = await made(versions, "/r/c.mp4", "video", 1);
     await versions.handOut(versions.get(a)!, "a.mp4");
     held.add(b);
-    await versions.moved("/r/a.mp4", "/r/x/a.mp4");
+    await versions.moved([["/r/a.mp4", "/r/x/a.mp4"]]);
     expect(versions.get(a)?.source).toBe("/r/x/a.mp4");
     expect(JSON.parse(fs.readFileSync(path.join(root, a, "entry.json"), "utf8"))).toMatchObject({ source: "/r/x/a.mp4" });
     fs.mkdirSync(path.join(root, ".copied", "abc"), { recursive: true });
@@ -174,5 +174,132 @@ describe("the version cache (plan 100)", () => {
     expect(versions.get(b), "held for another reason stays").toBeDefined();
     expect(versions.get(c)).toBeUndefined();
     expect(fs.existsSync(path.join(root, ".copied")), "the last copy's clones go too").toBe(false);
+  });
+
+  it.each([
+    ["renamed and back while its version is put into place", ["b", "a"]],
+    ["renamed again while the version's first rename is still being written", ["b", "c"]],
+  ])("finds the version of a recording %s at the next launch (2027-01-01)", async (_what, [first, second]) => {
+    const at = (name: string): string => path.join(root, `${name}.mp4`);
+    const versions = cache();
+    const { open, rename, stat } = fs.promises;
+    let moves = 0;
+    let last: Promise<void> | undefined;
+    const back = second === "a";
+    const sized = vi.spyOn(fs.promises, "stat").mockImplementation((async (file: string) => {
+      if (back && path.basename(file) === "content.mp4" && !moves++) await versions.moved([[at("a"), at(first!)]]);
+      return stat(file);
+    }) as typeof stat);
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      const entry = path.basename(String(from)).startsWith(".part-");
+      if (entry && back) await versions.moved([[at(first!), at(second!)]]);
+      else if (entry) await versions.moved([[at("a"), at(first!)]]);
+      return rename(from, to);
+    });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      if (!back && !String(args[0]).includes(".part-") && !last) {
+        // The first rename's write is slow to start: a later one that does not wait for it is done before it.
+        last = versions.moved([[at(first!), at(second!)]]);
+        await Promise.race([last, new Promise((resolve) => setTimeout(resolve, 200))]);
+      }
+      return open(...args);
+    });
+    let key: string;
+    try { key = await made(versions, at("a"), "video", 1); await last; } finally { for (const spy of [sized, placed, written]) spy.mockRestore(); }
+    fs.writeFileSync(at(second!), "the recording");
+    expect(versions.get(key)?.source).toBe(at(second!));
+    const next = cache();
+    await next.scan();
+    expect(next.get(key)?.source).toBe(at(second!));
+  });
+
+  it("keeps an older version handed out while the newer one's rename is being written (2027-01-01)", async () => {
+    const versions = cache();
+    const old = await made(versions, "/r/a.mp4", "video", 1, "first");
+    const { link, open, rename } = fs.promises;
+    let letGo!: () => void;
+    const released = new Promise<void>((resolve) => { letGo = resolve; });
+    const linked = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => { await released; return link(from, to); });
+    const handed = versions.handOut(versions.get(old)!, "a.mp4");
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      if (path.basename(String(from)).startsWith(".part-")) await versions.moved([["/r/a.mp4", "/r/b.mp4"]]);
+      return rename(from, to);
+    });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      // The drag ends as the new version's entry is written for its new name.
+      if (!String(args[0]).includes(".part-") && !String(args[0]).includes(old)) { letGo(); await handed; }
+      return open(...args);
+    });
+    try { await made(versions, "/r/a.mp4", "video", 1, "second"); } finally { for (const spy of [linked, placed, written]) spy.mockRestore(); }
+    expect(fs.existsSync(await handed), "a page may still be reading it").toBe(true);
+  });
+
+  it("keeps a version made again while its removal waits for an earlier write (2027-01-01)", async () => {
+    const versions = cache();
+    // Two recordings of the same bytes and edit are one version.
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { open } = fs.promises;
+    let letGo!: () => void;
+    let writing = false;
+    const released = new Promise<void>((resolve) => { letGo = resolve; });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      if (!String(args[0]).includes(".part-")) { writing = true; await released; }
+      return open(...args);
+    });
+    try {
+      const moved = versions.moved([["/r/a.mp4", "/r/b.mp4"]]);
+      await vi.waitFor(() => expect(writing).toBe(true));
+      const removed = versions.removeSource("/r/b.mp4", "deleted");
+      const pending = await versions.begin(key);
+      await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+      const again = versions.commit(pending, { source: "/r/c.mp4", kind: "video", content: "content.mp4" });
+      // One that does not wait for the removal is in place by now.
+      await Promise.race([again, new Promise((resolve) => setTimeout(resolve, 500))]);
+      letGo();
+      await Promise.all([moved, removed, again]);
+    } finally { written.mockRestore(); }
+    expect(versions.get(key)?.source).toBe("/r/c.mp4");
+    expect(fs.existsSync(await versions.handOut(versions.get(key)!, "c.mp4"))).toBe(true);
+  });
+
+  it.each(["its recording is deleted", "the cache is cleared"])("keeps a version made again when the one it replaces goes meanwhile: %s (2027-01-01)", async (why) => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { rename } = fs.promises;
+    let going: Promise<void> | undefined;
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (path.basename(String(from)).startsWith(".part-")) going = why.includes("cleared") ? versions.clear() : versions.removeSource("/r/a.mp4", "deleted");
+    });
+    const pending = await versions.begin(key);
+    await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+    try { await versions.commit(pending, { source: "/r/b.mp4", kind: "video", content: "content.mp4" }); await going; } finally { placed.mockRestore(); }
+    expect(versions.get(key)?.source).toBe("/r/b.mp4");
+    expect(fs.existsSync(await versions.handOut(versions.get(key)!, "b.mp4"))).toBe(true);
+  });
+
+  it("does not put back a version removed while it is handed out (2027-01-01)", async () => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { link } = fs.promises;
+    const linked = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => { await link(from, to); await versions.removeSource("/r/a.mp4", "deleted"); });
+    try { await versions.handOut(versions.get(key)!, "a.mp4"); } finally { linked.mockRestore(); }
+    expect(versions.get(key)).toBeUndefined();
+    expect(fs.existsSync(path.join(root, key))).toBe(false);
+  });
+
+  it("lists no version whose folder went with another put into its place and given up (2027-01-01)", async () => {
+    const versions = cache();
+    const key = await made(versions, "/r/a.mp4", "video", 1);
+    const { rename } = fs.promises;
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      if (path.basename(String(from)).startsWith(".part-")) await versions.removeSource("/r/b.mp4", "deleted");
+      await rename(from, to);
+    });
+    const pending = await versions.begin(key);
+    await fs.promises.writeFile(path.join(pending.dir, "content.mp4"), "x");
+    try { await expect(versions.commit(pending, { source: "/r/b.mp4", kind: "video", content: "content.mp4" })).rejects.toThrow("went while"); } finally { placed.mockRestore(); }
+    expect(versions.get(key), "asked for again, it is made again").toBeUndefined();
+    expect(fs.existsSync(path.join(root, key))).toBe(false);
   });
 });

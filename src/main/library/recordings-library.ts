@@ -710,9 +710,13 @@ export class RecordingsLibrary {
    * Renames a listed file within its folder, keeping its extension: the page's new name, checked as a new recording's
    * name is (file-name.ts). Never replaces another file (`relocate`). Resolves to the file's new id, or why it did not.
    */
-  async rename(id: string, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
-    const file = this.find(id);
-    if (!file) return { problem: "missing" };
+  rename(id: string, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
+    // In the folder queue as a move is: what follows a recording (`afterMove`) hears of the moves in the order they were
+    // made, or one that takes another's old name could be taken for it.
+    return this.queuedFor(id, (file) => this.renameListed(file, requested));
+  }
+
+  private async renameListed(file: RecordingFile, requested: string): Promise<{ id: string } | { problem: RenameProblem; failure?: MoveFailure }> {
     this.trashFailed = undefined;
     const name = requested.trim();
     const problem = fileNameProblem(name);
@@ -720,7 +724,7 @@ export class RecordingsLibrary {
     // The page shows an editable recording's title without its marker (plan 100, D3), and the rename keeps it.
     const marker = hasEditableMarker(file.name) ? file.name.slice(recordingTitle(file.name).length, -path.extname(file.name).length) : "";
     const target = path.join(path.dirname(file.path), `${name}${marker}${path.extname(file.name)}`);
-    if (target === file.path) return { id };
+    if (target === file.path) return { id: file.id };
     return this.relocate(file, target);
   }
 
@@ -731,16 +735,14 @@ export class RecordingsLibrary {
   move(id: string, folder: string | null): Promise<{ id: string } | { problem: MoveProblem; failure?: MoveFailure }> {
     // In the folder queue (review pass 2, F1): a recording moved into a folder while it is being deleted would go to the
     // Trash with it.
-    return this.queued(() => this.moveListed(id, folder));
+    return this.queuedFor(id, (file) => this.moveListed(file, folder));
   }
 
-  private async moveListed(id: string, folder: string | null): Promise<{ id: string } | { problem: MoveProblem; failure?: MoveFailure }> {
-    const file = this.find(id);
-    if (!file) return { problem: "missing" };
+  private async moveListed(file: RecordingFile, folder: string | null): Promise<{ id: string } | { problem: MoveProblem; failure?: MoveFailure }> {
     this.trashFailed = undefined;
     if (folder !== null && !this.current.folders?.some(entry => entry.name === folder)) return { problem: "folderMissing" };
     const target = path.join(folder === null ? this.current.dir : path.join(this.current.dir, folder), file.name);
-    if (target === file.path) return { id };
+    if (target === file.path) return { id: file.id };
     return this.relocate(file, target);
   }
 
@@ -822,15 +824,27 @@ export class RecordingsLibrary {
   }
 
   /**
-   * Folder actions run one at a time (review pass 1, F3): two renames to one name cannot both find it free, so the second
-   * cannot replace the folder the first just made. Another app making that name in the instant between the look and the
-   * rename can still lose an empty folder, which Node offers no exclusive rename to prevent.
+   * Folder actions, and recordings' renames and moves, run one at a time (review pass 1, F3): two renames to one name
+   * cannot both find it free, so the second cannot replace the folder the first just made. Another app making that name
+   * in the instant between the look and the rename can still lose an empty folder, which Node offers no exclusive
+   * rename to prevent.
    */
   private readonly folderQueue = new SerialQueue();
   /** Settles once a folder rename and its waiting recordings' new paths are done. */
   private folderRenaming: Promise<void> | undefined;
   private queued<T>(run: () => Promise<T>): Promise<T> {
     return this.folderQueue.run(run);
+  }
+  /**
+   * `run` in the folder queue with the recording listed as `id` now. An id names a path, so one that another recording
+   * took while this waited is missing: the person asked for the one listed there then.
+   */
+  private queuedFor<T>(id: string, run: (file: RecordingFile) => Promise<T>): Promise<T | { problem: "missing" }> {
+    const asked = this.find(id)?.version;
+    return this.queued(async () => {
+      const file = this.find(id);
+      return file && file.version === asked ? run(file) : { problem: "missing" };
+    });
   }
 
   /** Makes a new, empty subfolder of the output folder (plan 071); never one that is already there. */
