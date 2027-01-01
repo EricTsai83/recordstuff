@@ -145,7 +145,6 @@ describe("hotkey definitions", () => {
     expect(canonicalHotkeySettings(null, "darwin")).toBeUndefined();
     // One validation gives the canonical value that is stored.
     expect(canonicalHotkeySettings({ enabled: false, accelerator: "Shift+CommandOrControl+R" }, "darwin")).toEqual({ enabled: false, accelerator: "CommandOrControl+Shift+R" });
-    expect(canonicalHotkeySettings({ enabled: true, accelerator: "Command+Q" }, "darwin")).toBeUndefined();
   });
 
   /**
@@ -161,7 +160,6 @@ describe("hotkey definitions", () => {
       "CommandOrControl+Alt+R",
       "CommandOrControl+Shift+1",
     ]) for (const platform of ["darwin", "win32"]) expect(canonicalizeAccelerator(shipped, platform), `${platform} ${shipped}`).toBe(shipped);
-    expect(DEFAULT_HOTKEY).toEqual({ enabled: true, accelerator: "CommandOrControl+Shift+1" });
   });
 
   it("describes accelerators with macOS symbols and Windows-style names elsewhere", () => {

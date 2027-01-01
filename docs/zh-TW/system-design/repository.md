@@ -170,7 +170,7 @@ App 的更新檢查讀取本網站的 `release.json`，因此 `scripts/lib/relea
 | --- | --- |
 | `tsconfig.node.json`／`tsconfig.web.json` | 哪些目錄以 Node／Electron 或 DOM 函式庫檢查型別；`src/shared/` 同時出現在兩者 |
 | `tsconfig.tests.json` | `tests/` 同時以 DOM 與 Node 函式庫檢查型別，與 renderer 分開 |
-| `vitest.config.ts` | 測試只在 `src/`、`scripts/` 與 `tests/` 下以 `*.test.ts` 尋找 |
+| `vitest.config.ts` | 測試只在 `src/`、`scripts/` 與 `tests/` 下以 `*.test.ts` 尋找；沒有執行任何斷言的測試會失敗 |
 | `electron.vite.config.ts` | main 入口（`index.ts` 與原生引擎的 `native-host-process.ts`）、四個 preload 入口（`settings`、`countdown`、`picker`、`camera-preview`）、對應的四個 renderer HTML 入口，以及建置 `native/capture` 並複製到 `out/native/` 的 Cargo 步驟 |
 | `native/capture/Cargo.toml` | crate 類型（`cdylib`、`rlib`）、napi-rs，以及依平台區分的 macOS 與 Windows 綁定 |
 | `tests/source-boundaries.test.ts` | `src/` 與 `scripts/` 中哪些模組資料夾可以匯入哪些（[模組邊界](#模組邊界)） |
