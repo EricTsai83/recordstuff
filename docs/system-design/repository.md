@@ -125,7 +125,7 @@ Tools use `.mts`/`.mjs` because they run under Node directly rather than through
 | Path | Purpose |
 | --- | --- |
 | `docs/system-design/` | What the code does now, with the decisions and limits that outlast a change |
-| `docs/verification/README.md` | Curated evidence: what was measured, with numbers and limitations |
+| `docs/verification/README.md` | Where recorded evidence is kept |
 | `docs/verification/releases/<version>.md` | Per-release verification facts |
 | `docs/verification/measurements/` | Raw local runs written by `pnpm verify`, `matrix`, `acceptance*` and `audio:quality`. Gitignored; never a link target from committed documentation |
 | `docs/learning/` | Standalone HTML articles that teach transferable design patterns with this project as the worked example; design rationale, not current behavior. Written in the language they were requested in and not mirrored; indexed by `docs/learning/README.md` |
@@ -188,5 +188,5 @@ The structure is enforced by configuration, not convention alone:
 - A renderer style ([three layers](desktop.md#settings-window)): a colour is a token in `ui.css` (`:root` and `.dark`); a change to a primitive is a variant or prop in `components/ui/`; a page's own layout is utilities at the call site or a rule in `ui.css`'s `@layer components`. A size is a token too: spacing `--spacing(n)` (Tailwind's numeric names in TSX), type `var(--text-*)`, corners `var(--radius-*)` ([scale](desktop.md#settings-window), plan 102). `tests/style-guard.test.ts` keeps colours, pixel sizes outside its listed geometry and `[data-slot]` selectors out of the rest.
 - A tool you run by hand or from CI: `scripts/` as an entry point, with the logic in the `scripts/lib/` group it belongs to so it can be tested.
 - A durable conclusion about behavior: `docs/system-design/`, with the Traditional Chinese mirror updated in the same change.
-- Evidence from a run: summarize in `docs/verification/README.md`; the raw output stays in the ignored `measurements/` directory.
+- Evidence from a run: summarize it in the pull request, or the release record for a release; the raw output stays in the ignored `measurements/` directory.
 - Work not yet finished: no file here. Most work goes straight to a pull request, and work that needs a maintainer decision or several pull requests has a GitHub issue; the merged pull request is the record of a change ([AGENTS.md](../../AGENTS.md#issues-skills-and-delivery)).

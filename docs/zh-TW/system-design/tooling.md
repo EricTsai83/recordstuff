@@ -110,7 +110,7 @@ pnpm measure:thumbnails                                  # 在隱藏的 view hos
 
 matrix 在每次錄影前取得獨立的來源尺寸：所選螢幕的 AppKit frame、visible frame 與像素倍率，依儲存的「隱藏選單列／Dock」設定，套用與 App 相同的 `systemUiCrop` 計算，再依要求的解析度上限判定預期輸出像素。這個預期值不取自編碼器的 track 回報；無法取得幾何資料會將該案例列為受阻並停止回合，保留已完成的結果，也列出尚未執行的案例。設定遷移與無效檔案的預設值依照 App 的規則。明確指定 `--screen WxH` 時保留手動比例覆寫（請填裁切後的有效來源尺寸）。這不會修改錄影或儲存設定。
 
-verify 支援多檔、log、來源尺寸、同步標記、Markdown／JSON 與指定 JSON 輸出。聲道能量是必要證據，帶 `--sync` 時閃光／短音標記也是；有檢查 fail、必要證據 incomplete 或檔案無法讀取時 exit 1，缺少必要工具（blocked）時 exit 2，其餘 exit 0（見[判定](#驗收門檻)）。結果預設存至 docs/verification/measurements（已 gitignore，原始執行只留本機，解讀後的結論才寫進驗證紀錄）；會讀所有保留的檔案（active log 與 `.1`～`.3`，由舊到新），並依身分配對錄影與 session（plan 029）：使用 [session record](desktop.md#log-與診斷) 的 run 與 session id，以檔案完整路徑查找；只有 log 中恰好一個 session 指名同名檔案時才退回用檔名（複製出去的檔案）。同一筆 record 記兩次仍是一個結果；同一 session 出現不同結果則是 conflict。沒有留下檔案的失敗不宣告任何路徑，因為同一秒的重試可能重用它的暫存檔名。session record 之前版本的啟動使用保守的舊版關聯：只有沒有其他可能擁有者時才接受（`file finalized` 行、唯一仍在錄影的 session，或文字相符且唯一未解決的失敗），因此兩個未解決的失敗絕不依印出順序分配。其餘情況報告會標出 metadata 為 ambiguous、conflict 或 unknown，不判定任何需要要求設定的檢查；媒體量測不依賴 metadata。`pnpm acceptance` 與 `pnpm matrix` 在 metadata 沒有配到自己 session 時判該案例失敗。2026-09-25 以 244 個保留 log 重播，舊的依順序讀法配到的 628 個檔案全部得到相同關聯；保留 log 中沒有舊讀法會出錯的「收尾順序顛倒」交錯。
+verify 支援多檔、log、來源尺寸、同步標記、Markdown／JSON 與指定 JSON 輸出。聲道能量是必要證據，帶 `--sync` 時閃光／短音標記也是；有檢查 fail、必要證據 incomplete 或檔案無法讀取時 exit 1，缺少必要工具（blocked）時 exit 2，其餘 exit 0（見[判定](#驗收門檻)）。結果預設存至 docs/verification/measurements（已 gitignore，原始執行只留本機，解讀後的結論才寫進驗證紀錄）；會讀所有保留的檔案（active log 與 `.1`～`.3`，由舊到新），並依身分配對錄影與 session（plan 029）：使用 [session record](desktop.md#log-與診斷) 的 run 與 session id，以檔案完整路徑查找；只有 log 中恰好一個 session 指名同名檔案時才退回用檔名（複製出去的檔案）。同一筆 record 記兩次仍是一個結果；同一 session 出現不同結果則是 conflict。沒有留下檔案的失敗不宣告任何路徑，因為同一秒的重試可能重用它的暫存檔名。log 中給人看的文字行不用來配對。配不到時報告會標出 metadata 為 ambiguous、conflict 或 unknown，不判定任何需要要求設定的檢查；媒體量測不依賴 metadata。`pnpm acceptance` 與 `pnpm matrix` 在 metadata 沒有配到自己 session 時判該案例失敗。
 
 ### 測試素材
 
@@ -274,7 +274,7 @@ Plan 083 在 2026-10-23 的量測回合（M1 Pro 參考機，macOS 26.6.2，闔�
 
 改動後跟得上的頁面，對照 095 在 960 的數據（`--fps 60 --repeat 3 --diagnostics`，報告 `084-r7-after-power` 與 `084-r8-after-standard`）：省電 S 在 30／60 fps 為 17.8%／21.6%，高於 R 8.2／6.6 點（095：16.8%／20.4%，6.8／5.2），L 為 15.2%／14.9%；標準 S 為 22.0%／24.9%，高於 R 11.6／10.4 點（095：22.6%／26.4%，12.0／11.6），L 為 16.0%／15.8%。沒有擋下任何 chunk，也沒有要求 key frame（0 held、0 次要求），產生的每個影格都畫出（0 缺漏、0 閘門丟棄；L 每分鐘 550–551 張，S 906–907 或 1,811–1,813 張），解碼加繪製 p95 為 6.7–9.2 ms。確認訊息是省電兩倍的標準落在 095 的數據內；省電的 S 比另一天量的 095 高約 1 點，確認訊息（每秒 5 則小訊息）無法解釋，因此視為輪次之間的漂移。
 
-**未完成計畫（085、087）使用的預算。** 在各計畫量測自己的工作之前，以 `--diagnostics` 在相同負載下對照；哪些計畫在何時重量這份 baseline 的哪些部分，列在計畫索引的 [baseline](../verification/plan-index-archive.md#baseline)：
+**未完成計畫（085、087）使用的預算。** 在各計畫量測自己的工作之前，以 `--diagnostics` 在相同負載下對照：
 
 - 錄影 CPU 維持在本節的中位數加上其範圍內（以及 `CPU_BUDGET`）；優化只有在中位數改善超過該範圍且至少 10%、錄影完整性檢查不變時才算數。
 - 佇列維持現在的上限：編碼器不丟幀，等待編碼器的影格最多 4 個，Standard 品質下 writer 積壓低於 1 MB。
@@ -296,7 +296,7 @@ Plan 083 在 2026-10-23 的量測回合（M1 Pro 參考機，macOS 26.6.2，闔�
 
 `pnpm bench:editable [-- --pair direct|mix] [--seconds 60] [--repeat 3] [--label name] [--app-r 12.2]`（[runner](../../../scripts/bench-editable.mts)、[判定](../../../scripts/lib/verification/editable-bench.mts)、[錄影](../../../native/capture/src/mac/editable_bench.rs)；plan 087 第一步）不用桌面即可量測可剪輯錄影原型比現在的錄影多花多少：不開螢幕、相機或麥克風，也不錄螢幕上的任何東西，所以量測時可以照常使用電腦（重度負載仍會影響數字）。每次錄影都以實際時間的節奏，讓引擎自己的核心、VideoToolbox 與 AAC 編碼器和 writer 處理合成的擷取內容：預先產生的 1920×1080 畫面以 60 Hz 送入、1280×720 的相機畫面每秒 30 張，以及兩路各 10 ms 一段的聲音，以 30 fps、12 Mbps 錄影。`direct` 是現在的錄影：相機在 GPU 上合成、各輸入混成一軌；`editable` 只錄螢幕本身，相機一軌，各輸入在混音軌之後各自一軌（plan 098）。兩種模式交替，各錄 `--repeat` 次（奇數），共用的 CPU sampler 跟著每次錄影的程序與 VTEncoderXPCService，從錄影第 5 秒量到結束前 5 秒。檔案仍是 fragmented、相機被判定遺失、軌道不符合該模式、影片軌每秒不到 30 張的 95%，或各軌長度相差超過 0.1 秒的錄影，結果不可用，整次量測判定失敗。以中位數對照 087 的暫定預算：App 的 CPU 不超過直接模式的 1.5 倍，估算方式為已記錄的含相機 R（`--app-r`，plan 090 在 30 fps 的 12.2%）加上引擎的增量；常駐記憶體增加不超過 256 MiB；編碼服務與各軌每分鐘的磁碟用量只回報。這個估算不是 App 的實測：只有錄製打包後 App 的量測能確認，087 結案時必須做。需要 Rust 與 Command Line Tools；證據寫到 `docs/verification/measurements/<timestamp>-editable-<label>/`。
 
-`--pair mix`（plan 098）改為交替 `editable-unmixed`（同樣的錄影但沒有混音軌；這個開關只存在於 benchmark 的測試建置，出貨的引擎無法省略混音軌）與 `editable`，以中位數判定混音軌本身的成本：引擎 CPU 最多多 1.0 個核心百分點、檔案每分鐘最多多 2.5 MB、常駐記憶體最多多 16 MiB；編碼服務只回報。基準值（2026-10-28，參考機 M1 Pro，電腦閒置）：+0.84 個百分點（11.53% → 12.37%）、每分鐘 +1.92 MB、+1.2 MiB（[紀錄](../verification/history-2026-10.md#plan-098-結案--2026-10-28)）。重度負載下的量測不算證據：第一次在負載平均 25–29 時量到 +4.11 個百分點，閒置時各回合也會差約兩個百分點，所以以五次的中位數判定。
+`--pair mix`（plan 098）改為交替 `editable-unmixed`（同樣的錄影但沒有混音軌；這個開關只存在於 benchmark 的測試建置，出貨的引擎無法省略混音軌）與 `editable`，以中位數判定混音軌本身的成本：引擎 CPU 最多多 1.0 個核心百分點、檔案每分鐘最多多 2.5 MB、常駐記憶體最多多 16 MiB；編碼服務只回報。基準值（2026-10-28，參考機 M1 Pro，電腦閒置）：+0.84 個百分點（11.53% → 12.37%）、每分鐘 +1.92 MB、+1.2 MiB。重度負載下的量測不算證據：第一次在負載平均 25–29 時量到 +4.11 個百分點，閒置時各回合也會差約兩個百分點，所以以五次的中位數判定。
 
 ### CPU 預算
 
@@ -317,7 +317,7 @@ Plan 083 在 2026-10-23 的量測回合（M1 Pro 參考機，macOS 26.6.2，闔�
 
 `--skip-recording` 省略 R、B 與 P，`--skip-settings` 省略 C，`--skip-playback` 省略 P，`--hover-card` 在游標停在卡片上時量 C，`--camera` 與 `--studio` 加入相機與錄影工作室（見下方），`--profile` 對 App 的程序取樣（見下方），`--diagnostics` 加入[管線數據](#管線數據)，`--material still` 改錄靜態文字（`scripts/still-material.html`，擷取送來的畫面很少的靜止螢幕）而非動態素材，`--out` 指定報告資料夾。沒有 `--camera` 時，這一輪會把「相機」開關寫成關閉，讓其中的錄影與錄影工作室都不會開啟相機。報告是 `docs/verification/measurements/<time>-cpu/`（git 忽略）下的 `report.md` 與 `report.json`，包含每個情境對照預算的檢查、判定與捨棄的區間、合計與逐程序的 CPU、喚醒、能耗與記憶體、儲存的檔案，以及機器、macOS、Electron、螢幕、電源與產物時間。結束時 runner 會正常結束 App（中斷時，若已要求啟動 App，會先等最多 10 秒讓它出現），確認它已退出，關閉素材瀏覽器並確認它也已結束，在沒有任何 RecordStuff 程序後，把 `countdown`、`display` 與 `quality` 設回執行前的值，並保留 App 在這段時間存下的其他設定；原始檔案另存在報告旁的 `settings-before.json`。錄影檔留在輸出資料夾。和其他桌面 runner 一樣，它會宣告使用者活動，並在整個執行期間持有螢幕與閒置睡眠的 assertion。每項判定都通過時 exit 0；任一失敗、執行出錯或收尾不完整時 exit 1；blocked（沒有 Command Line Tools、沒有輔助使用權限、螢幕鎖定）時 exit 2；收到 SIGINT 或 SIGTERM 時，會先收尾進行中的錄影（只有在這段錄影正在倒數或錄影、且尚未送出停止時才送出快捷鍵，因此絕不會開始新的錄影），再關閉素材、結束 App 並還原設定，再寫出標記為 INTERRUPTED 的部分報告，exit 130 或 143。
 
-**預算。**plan 049 的初始目標，已由參考機 M1 Pro 經舊 Chromium 路徑的 [2026-09-28 baseline](../verification/history-2026-09.md#plan-049-cpu-baseline-結案--2026-09-28) 確認，原生引擎則以更大的餘裕符合（plan 076 第 7 步，2026-10-16：30 fps 10.4%、60 fps 14.0%）；數值放在 cpu-sampler.mts 的 `CPU_BUDGET`。
+**預算。**plan 049 的初始目標，已由參考機 M1 Pro 經舊 Chromium 路徑的 2026-09-28 baseline 確認，原生引擎則以更大的餘裕符合（plan 076 第 7 步，2026-10-16：30 fps 10.4%、60 fps 14.0%）；數值放在 cpu-sampler.mts 的 `CPU_BUDGET`。
 
 | 狀態 | 門檻 | 理由 |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ Updates 使用插樁副本，matrix 使用 autorecord，兩者都不能代替正
 
 驗收現在分別要求：與實際觀察到的通知文字相符的 `clicked` 事件（缺少文字時才用本次儲存的預期語言／檔名），以及（2026-10-04 起）完整路徑相符的 `show last recording: Recordings with <path>` 這一行，取代以前的 reveal 要求。兩者各自判定，不會只因缺少入口紀錄就宣稱 callback 未送達。沒有 click 日誌的舊版無法通過此較嚴格的 runner；歷史報告保留原判定。
 
-通知時序診斷包含 `tracksStoppedAt`（擷取程序回報 tracks 已停止時的 wall-clock 毫秒）、主程序 `host stopped`、`file finalized`，以及 `saved scheduled`、`saved cancelled`、`saved request failed`。JS 時間戳不代表 OS 已就緒；需與既有 request／show／click 日誌、AX 觀察及可取得的窄範圍 macOS 紀錄對照。App 不要求系統日誌存取。macOS 的儲存通知延遲 500 ms，runner 仍只在存檔後搜尋 5 秒。歷史 Plan 017 結案門檻與結果保留於[驗證歷史](../verification/history-2026-09.md#儲存通知時序2026-09-20)，不作為每次修改的預設門檻。
+通知時序診斷包含 `tracksStoppedAt`（擷取程序回報 tracks 已停止時的 wall-clock 毫秒）、主程序 `host stopped`、`file finalized`，以及 `saved scheduled`、`saved cancelled`、`saved request failed`。JS 時間戳不代表 OS 已就緒；需與既有 request／show／click 日誌、AX 觀察及可取得的窄範圍 macOS 紀錄對照。App 不要求系統日誌存取。macOS 的儲存通知延遲 500 ms，runner 仍只在存檔後搜尋 5 秒。
 
 每個案例另外保存 `<language>-<finder>-<click>-diagnostics.json`：帶時間的搜尋嘗試、有限長度的 Accessibility 結構文字／錯誤，以及 App 通知生命週期事件。未通過案例會再取一份只觀察、不點擊的快照（最多 5 秒，因此失敗案例可能較久）。App 分別記錄請求顯示、shown、clicked、closed、failed；shown 事件本身不代表腳本找到可見橫幅。這些本地檔案可能包含通知文字，不會提交。
 
@@ -379,7 +379,7 @@ Updates 使用插樁副本，matrix 使用 autorecord，兩者都不能代替正
 
 Ctrl-C 或 SIGTERM 會取消命令與等待。命令上限為 10 秒（程序查詢 5 秒，App 複製 60 秒）；快捷鍵送出與 Finder 建立視窗會先完成其最多 5 秒的命令，再處理取消。清理有獨立的 120 秒期限，給本段錄影最多 30 秒完成停止／存檔，停止只送一次，不會用前段紀錄判定本段已停止。若無法確認錄影停止，保留執行中的 App 與備份，不結束或替換它。App 停止後才還原語言設定；即使原先在執行，收尾後也保持關閉。未完成、取消或清理失敗都讓報告失敗。期限涵蓋非同步操作，不保證能處理無回應的檔案系統或 OS。
 
-未涵蓋其他 Spaces、橫幅消失後從通知中心清單點擊。歷史耗時、失敗及後續完成證據保留於[通知歷史](../verification/history-2026-09.md#通知點擊後-finder-置前--2026-09-20)，不要把舊失敗狀態當成本次結果。
+未涵蓋其他 Spaces、橫幅消失後從通知中心清單點擊。
 
 ### 播放檢查
 
@@ -487,7 +487,7 @@ Runner 將原始碼與建置資源複製至專用報告目錄，只修改該副�
 
 ## 背景 UI 套件
 
-`pnpm test:ui`（plan 066）不使用桌面，執行例行的 renderer 與 Electron 整合檢查：不會出現視窗、不會搶焦點、沒有按鍵或指標事件送到系統、不註冊全域快捷鍵、不播放聲音、不送出通知、不在 Finder 或瀏覽器開啟任何東西，也不擷取任何畫面。執行時維護者可以繼續工作。它取代了先前 `acceptance:settings` 與 `acceptance:shortcut` fixture 的桌面回合，以及 `acceptance:player` 的大部分；每個舊案例都有 ledger ID 與去向，見[遷移帳本](../verification/playwright-migration-066.md)。
+`pnpm test:ui`（plan 066）不使用桌面，執行例行的 renderer 與 Electron 整合檢查：不會出現視窗、不會搶焦點、沒有按鍵或指標事件送到系統、不註冊全域快捷鍵、不播放聲音、不送出通知、不在 Finder 或瀏覽器開啟任何東西，也不擷取任何畫面。執行時維護者可以繼續工作。它取代了先前 `acceptance:settings` 與 `acceptance:shortcut` fixture 的桌面回合，以及 `acceptance:player` 的大部分。
 
 - **Host。** [global-setup.ts](../../../tests/ui/global-setup.ts) 在沒有 `out/`、測試片段或 Electron 執行檔時拒絕執行（blocked，exit 2），編譯三個 Electron host 一次，並記錄 `out/` digest。App host（[app-host.ts](../../../tests/ui/hosts/app-host.ts)）以預先寫入、隔離的 userData、logs 與 videos 載入建置好的 `out/main/index.js`：正式的 `SettingsWindow`、actions、`AppShortcuts`、`AppTray`、`VideoFullScreen`、settings.json 與頁面。View host（[view-host.ts](../../../tests/ui/hosts/view-host.ts)）以真正的 `settingsView`、`RecordingResults` 與 `RecordingsLibrary` 提供正式頁面與 preload，但 IPC handler 是自己的，和先前的設定 fixture 一樣；它的 `components` 模式是元件檢查用的合成 view。Countdown host（[countdown-host.ts](../../../tests/ui/hosts/countdown-host.ts)）驅動正式的 `CountdownOverlay` 與倒數頁面。測試經由 `globalThis.__recordstuff` 進入 host 的 main 程序；沒有測試用 IPC 到達頁面，也沒有東西隨 App 發布。
 - **邊界。** [boundary.ts](../../../tests/ui/hosts/boundary.ts) 就是正式程式 `require("electron")` 拿到的模組。每個 `BrowserWindow` 都以隱藏、離屏（`webPreferences.offscreen`）、靜音且不節流的方式建立；`show`、`showInactive`、`focus`、`blur`、`minimize`、`restore`、`setFullScreen`、`setSimpleFullScreen` 與 `setVisibleOnAllWorkspaces` 會被記錄，並由虛擬視窗狀態回答（焦點在視窗間移動並送出 `focus`／`blur`，如同 OS）。`app.focus`、`app.dock.show` 與 `setMenu`、Tray、通知、全域快捷鍵（註冊 adapter，測試決定哪些被拒、由測試呼叫 callback）、對話框（預先寫好的回答；錯誤對話框會使測試失敗）、`shell`（移到垃圾桶會把檔案移到測試自己的資料夾）、`desktopCapturer`、`systemPreferences` 與 `powerSaveBlocker` 都是會記錄每個要求的 adapter。IPC、儲存、媒體協定、頁面與 preload 仍是正式的。
@@ -661,7 +661,7 @@ pnpm acceptance:regression
 
 各階段依序執行，遇到第一個未通過的就停止，並沿用配方 runner 的 process group 與清理：`pnpm typecheck`（三個專案都跑，因為檔案的 import 會延伸到檔案之外；`--no-typecheck` 會省略並註明）、對過濾條件執行 `vitest run`、任一 scope 指定原生 filter 時對其執行 `cargo test --lib` 並加跑 `pnpm lint:native` 與 `pnpm fmt:native:check`、只有選到 UI 案例且 `out/` 不是目前原始碼的建置時才 `pnpm build`，接著對選到的檔案執行 `playwright test --project=background`。dry run 以 `vitest list --filesOnly` 與 `playwright test --list` 列出，兩者都不載入 App，也不執行套件的 global setup。執行時印出每個階段與總時間；聚焦執行不寫報告檔。Exit 0 通過、1 失敗、2 為用法錯誤或套件 blocked（global setup 拒絕缺少或過期的 `out/`），中斷後為 130/143。
 
-Tag 寫在案例上（`{ tag: "@general" }`）；scope 目錄測試（[test-scopes.test.ts](../../../scripts/lib/runner/test-scopes.test.ts)）會在 scope 指向不存在的檔案、該 spec 沒有任何案例帶的 tag、比對不到任何測試的單元過濾條件、指不到引擎模組的原生 filter，或有單元測試檔、含測試的引擎模組或背景 spec 不屬於任何 scope 時失敗。混合型 spec（`settings-panel`、`settings-layout`、`components`）新增案例時，要加上它負責的每個 scope 的 tag；新增 spec 時要在目錄中為它找位置。設定矩陣是每種語言、外觀、尺寸與分頁各一個案例，另加最小尺寸下的播放器與卡片選單（[覆蓋紀錄](../verification/history-2026-10.md#plan-070-結案--2026-10-10)）。
+Tag 寫在案例上（`{ tag: "@general" }`）；scope 目錄測試（[test-scopes.test.ts](../../../scripts/lib/runner/test-scopes.test.ts)）會在 scope 指向不存在的檔案、該 spec 沒有任何案例帶的 tag、比對不到任何測試的單元過濾條件、指不到引擎模組的原生 filter，或有單元測試檔、含測試的引擎模組或背景 spec 不屬於任何 scope 時失敗。混合型 spec（`settings-panel`、`settings-layout`、`components`）新增案例時，要加上它負責的每個 scope 的 tag；新增 spec 時要在目錄中為它找位置。設定矩陣是每種語言、外觀、尺寸與分頁各一個案例，另加最小尺寸下的播放器與卡片選單。
 
 ### 驗證配方與計時
 

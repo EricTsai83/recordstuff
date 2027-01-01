@@ -277,7 +277,7 @@ Plan 076 step 7, round 1, on the reference M1 Pro (macOS 26.6, Electron 44.3.0),
 | Residual/signal, worst probe | −51.6 dB | −58.6 dB | ≤−25 dB |
 | Minimum 10 ms level, worst probe | −0.008 dB | −0.007 dB | ≥−15 dB |
 
-Each engine had one valid run; this is a single-run comparison on one machine and route, not a repeated baseline. Separation figures this large sit near the analyzer's numerical floor and are not a calibrated dynamic range. Gains and residuals are alike within what one run can distinguish; the native clock offset is smaller. Raw reports are local (`docs/verification/measurements/`); the conclusion is recorded in [plan 076](../verification/history-2026-10.md#plan-076-closure--2026-10-16) step 7.
+Each engine had one valid run; this is a single-run comparison on one machine and route, not a repeated baseline. Separation figures this large sit near the analyzer's numerical floor and are not a calibrated dynamic range. Gains and residuals are alike within what one run can distinguish; the native clock offset is smaller. Raw reports are local (`docs/verification/measurements/`).
 
 ## 18. Microphone results — 2026-10-16
 
@@ -297,7 +297,7 @@ Plan 074 step 6, on a MacBook Pro (arm64, macOS 26) with the packaged bundle fro
 - **Sync.** A black page that turns white on a key press, recorded with the microphone on, and five hard space-bar taps: the sound's onset minus the white frame's time was −30, −40, −30, −30 and −20 ms (10 ms resolution; median −30 ms, the sound earlier). The picture also passes through Chrome's drawing, compositing and capture, one or two frames at 60 Hz, so the microphone shows no lag. Limit: key-to-photon latency is not separated out.
 - **CPU.** `pnpm measure:cpu -- --minutes 2 --skip-settings --skip-playback`: recording at 30 fps averaged 13.3% of a core (14.2% p95, encoder 2.7%) with the microphone, 9.9% (10.6%, 2.8%) without it the same day; idle 0.048% and 0.041% before and after, and the capture process was gone afterwards. About 3.4 points, all in the capture process, likely AVCaptureSession's threads and AVFoundation's format conversion: inside the 30% budget, above the recorded baseline's +25% warning line (13.0%), and a follow-up candidate.
 
-Listening by ear was not part of these runs, and the Windows microphone is untested beyond CI. Raw reports are local (`docs/verification/measurements/`); the conclusion is recorded in the [plan 074 closure](../verification/history-2026-10.md#plan-074-closure--2026-10-16).
+Listening by ear was not part of these runs, and the Windows microphone is untested beyond CI. Raw reports are local (`docs/verification/measurements/`).
 
 On the changed engine (2026-10-16, later the same day, macOS):
 
@@ -320,4 +320,4 @@ Plan 078 step 6 replaced the macOS microphone's `AVCaptureSession` with an AUHAL
 - **CPU.** `pnpm measure:cpu -- --minutes 1 --skip-settings --skip-playback`: recording at 30 fps averaged 10.0% of a core (10.7% p95, encoder 2.6%) with the microphone on and 10.1% (10.8%, 2.9%) with it off the same day; idle 0.040 to 0.050% around both. §18's 3.4-point cost of the microphone, 13.3% against 9.9% on AVFoundation, is gone, which places it in `AVCaptureSession` and its format conversion; the microphone now costs nothing measurable.
 - **Reconnection.** A FreeClip 2 headset put in its case and taken out again was closed at once, told lost, reopened and resumed, with silence and no other microphone's sound in between ([recording](recording.md#audio)).
 
-Listening by ear was not part of these runs; the Windows microphone is checked by CI only. Raw reports are local (`docs/verification/measurements/2026-10-17-078-microphone/`); the conclusion is recorded in the [plan 078 closure](../verification/history-2026-10.md#plan-078-closure--2026-10-17).
+Listening by ear was not part of these runs; the Windows microphone is checked by CI only. Raw reports are local (`docs/verification/measurements/2026-10-17-078-microphone/`).

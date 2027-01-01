@@ -183,7 +183,7 @@ Plan 098 之前錄的 version 1 錄影維持原樣：任何播放器都只播它
 
 ## 版本與分享
 
-Plan 100（2026-10-30 結案；[紀錄](../verification/history-2026-10.md#plan-100-結案--2026-10-30)）讓離開 App 的東西就是 App 顯示的樣子。來源：[versions.ts](../../../src/shared/versions.ts)、[sharing.ts](../../../src/main/sharing/sharing.ts)、[version-cache.ts](../../../src/main/sharing/version-cache.ts)、[give.ts](../../../src/main/sharing/give.ts)、[governor.ts](../../../src/main/sharing/governor.ts)、[provenance.ts](../../../src/shared/provenance.ts)。
+Plan 100（2026-10-30 結案）讓離開 App 的東西就是 App 顯示的樣子。來源：[versions.ts](../../../src/shared/versions.ts)、[sharing.ts](../../../src/main/sharing/sharing.ts)、[version-cache.ts](../../../src/main/sharing/version-cache.ts)、[give.ts](../../../src/main/sharing/give.ts)、[governor.ts](../../../src/main/sharing/governor.ts)、[provenance.ts](../../../src/shared/provenance.ts)。
 
 ### 模型
 
@@ -219,13 +219,13 @@ Plan 100（2026-10-30 結案；[紀錄](../verification/history-2026-10.md#plan-
 
 ## 量測
 
-`pnpm bench:export`（plan 085 的 gate，2026-10-24，M1 Pro，APFS，來源在 page cache 中；[紀錄](../verification/history-2026-10.md#plan-085-結案--2026-10-24)）：在 64 MiB、2 GiB 與兩小時 60 fps 的來源上，切點落在 key frame 的 remux 速率分別是同一個 worker 串流複製的 0.60、0.80 與 0.83 倍（gate ≥ 0.5）；兩個位於 GOP 中間的接點在全新 worker 中增加 330–430 ms；取消後 p95 2 ms 內結束（gate 1 秒）。匯出期間 worker 自身的記憶體比載入引擎後閒置的 utilityProcess（65 MiB）多 26–38 MiB（絕對峰值 92–104 MiB）；plan 的 64 MiB gate 以這個增量計算，因為閒置程序本身就已超過（維護者 2026-10-24 的決定）。一段真實的 60 秒 1080p60 錄影，含兩個 smart cut 接點時匯出需 575 ms，切點在 key frame 時需 73 ms，複製同一檔案為 60 ms。
+`pnpm bench:export`（plan 085 的 gate，2026-10-24，M1 Pro，APFS，來源在 page cache 中）：在 64 MiB、2 GiB 與兩小時 60 fps 的來源上，切點落在 key frame 的 remux 速率分別是同一個 worker 串流複製的 0.60、0.80 與 0.83 倍（gate ≥ 0.5）；兩個位於 GOP 中間的接點在全新 worker 中增加 330–430 ms；取消後 p95 2 ms 內結束（gate 1 秒）。匯出期間 worker 自身的記憶體比載入引擎後閒置的 utilityProcess（65 MiB）多 26–38 MiB（絕對峰值 92–104 MiB）；plan 的 64 MiB gate 以這個增量計算，因為閒置程序本身就已超過（維護者 2026-10-24 的決定）。一段真實的 60 秒 1080p60 錄影，含兩個 smart cut 接點時匯出需 575 ms，切點在 key frame 時需 73 ms，複製同一檔案為 60 ms。
 
-Plan 087 的算繪匯出（被 ignore 的 `render_bench` 測試，2026-10-25，合成的 20 秒 1080p30 可剪輯錄影，含 720p 相機與兩個音調，release build）：合成相機並混合兩條聲音時為即時的 6.3 倍，取消在 30–34 ms 內結束（gate：至少即時，取消 p95 在 2 秒內）。在 App 中，一段真實的 10 秒 1080×1920 60 fps 可剪輯錄影，相機移動、麥克風 50%，約 3.5 秒算繪完成；匯出檔在 QuickTime 中播放正常，聲音與畫面相差 10 ms 內。可剪輯錄影本身的成本見[工具指南](tooling.md#匯出基準測試)與 plan 087 的[紀錄](../verification/history-2026-10.md#plan-087-第一步可剪輯錄影的成本--2026-10-24)。
+Plan 087 的算繪匯出（被 ignore 的 `render_bench` 測試，2026-10-25，合成的 20 秒 1080p30 可剪輯錄影，含 720p 相機與兩個音調，release build）：合成相機並混合兩條聲音時為即時的 6.3 倍，取消在 30–34 ms 內結束（gate：至少即時，取消 p95 在 2 秒內）。在 App 中，一段真實的 10 秒 1080×1920 60 fps 可剪輯錄影，相機移動、麥克風 50%，約 3.5 秒算繪完成；匯出檔在 QuickTime 中播放正常，聲音與畫面相差 10 ms 內。可剪輯錄影本身的成本見[工具指南](tooling.md#匯出基準測試)。
 
-Plan 098 的混音軌（2026-10-28，[紀錄](../verification/history-2026-10.md#plan-098-結案--2026-10-28)）：`pnpm bench:editable -- --pair mix` 在電腦閒置時量到引擎 CPU 增加 0.84 個核心百分點（11.53% → 12.37%，gate +1.0）；第一次量測在負載平均 25–29 下讀到 +4.11。直接計時混音的工作，AAC 編碼約 0.67 個百分點，mixer 的加總為 0.04。檔案每分鐘多 1.92 MB（gate 2.5），引擎記憶體多 1.2 MiB（gate 16），編碼服務的變化在雜訊範圍內。在 App 中，開啟相機與麥克風、30 fps 時，可剪輯錄影佔一個核心的 20.1%，直接模式為 13.6%，是 1.48 倍（087 的預算為 1.5 倍；087 量到 19.2%）。在真實錄影上，啟用的軌等於系統軌加上麥克風軌，誤差在 −105 dB；含混音的檔案，其匯出與不含混音的同樣輸入的匯出逐樣本相同。
+Plan 098 的混音軌（2026-10-28）：`pnpm bench:editable -- --pair mix` 在電腦閒置時量到引擎 CPU 增加 0.84 個核心百分點（11.53% → 12.37%，gate +1.0）；第一次量測在負載平均 25–29 下讀到 +4.11。直接計時混音的工作，AAC 編碼約 0.67 個百分點，mixer 的加總為 0.04。檔案每分鐘多 1.92 MB（gate 2.5），引擎記憶體多 1.2 MiB（gate 16），編碼服務的變化在雜訊範圍內。在 App 中，開啟相機與麥克風、30 fps 時，可剪輯錄影佔一個核心的 20.1%，直接模式為 13.6%，是 1.48 倍（087 的預算為 1.5 倍；087 量到 19.2%）。在真實錄影上，啟用的軌等於系統軌加上麥克風軌，誤差在 −105 dB；含混音的檔案，其匯出與不含混音的同樣輸入的匯出逐樣本相同。
 
-Plan 100 的版本（2026-10-30，參考機 M1 Pro，簽章 bundle；[紀錄](../verification/history-2026-10.md#plan-100-結案--2026-10-30)）：合成的 1080p30 可編輯錄影、顯示相機，以背景優先權算繪影片，1 分鐘 14.0 秒、10 分鐘 176 秒、30 分鐘 522 秒，約為即時的 3.4 到 4.3 倍（以一般優先權單獨算繪為 6.3 倍）；不需算繪、直接複製的影片 0.2 秒，只有聲音 0.05 秒。
+Plan 100 的版本（2026-10-30，參考機 M1 Pro，簽章 bundle）：合成的 1080p30 可編輯錄影、顯示相機，以背景優先權算繪影片，1 分鐘 14.0 秒、10 分鐘 176 秒、30 分鐘 522 秒，約為即時的 3.4 到 4.3 倍（以一般優先權單獨算繪為 6.3 倍）；不需算繪、直接複製的影片 0.2 秒，只有聲音 0.05 秒。
 
 ## 限制
 

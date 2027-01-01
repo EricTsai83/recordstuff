@@ -1,9 +1,9 @@
 /**
  * The former `pnpm acceptance:settings` cases that are not the snapshot matrix, the failures tab or the focus rings
- * (plan 066 ledger, docs/verification/playwright-migration-066.md): the shipped page under the shipped CSP, the
+ * (plan 066): the shipped page under the shipped CSP, the
  * preload boundary, real IPC round trips with held replies, the notification card, countdown sound, status card,
  * ⓘ explanations, update checks, the scroll cue, the footer and the shortcut editor's keyboard paths. View host
- * (hosts/view-host.ts, `panel`); input is Playwright's. Test titles carry the ledger's IDs.
+ * (hosts/view-host.ts, `panel`); input is Playwright's. Test titles carry each case's stable ID.
  */
 import { test, expect, type Launched } from "./fixtures";
 import type { Page } from "@playwright/test";

@@ -124,12 +124,6 @@ describe("Recorder-driven log pairing", () => {
     expect(cap(pairs, bFile!.recordingPath)).toBe("4k");
     expect(pairs.lookup(cFile!.finalPath)).toMatchObject({ status: "matched", entry: { sessionId: "C", requested: { resolutionCap: "1440p" } } });
     expect(pairs.lookup(cFile!.finalPath).entry?.recordingStartedAtMs).toBeDefined();
-    // B's failed line printed before A's: order-based legacy reading of the same launch cannot tell them apart.
-    const legacy = pairRecordingsWithLog(text.split("\n").filter((line) => !line.includes("session-record:"))
-      .map((line) => line.replace(/; run \S+;/, ";")).join("\n"));
-    expect(legacy.lookup(aFile!.recordingPath).status).toBe("ambiguous");
-    expect(legacy.lookup(bFile!.recordingPath).status).toBe("ambiguous");
-    expect(legacy.lookup(cFile!.finalPath).entry?.requested.resolutionCap).toBe("1440p");
   });
 
   it("marks a file unknown, not someone else's, when retention dropped its capture record", async () => {

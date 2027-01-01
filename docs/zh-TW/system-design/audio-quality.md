@@ -279,7 +279,7 @@ plan 076 第 7 步第 1 輪，在參考機 M1 Pro（macOS 26.6、Electron 44.3.0
 | 殘餘／訊號，最差的探測音 | −51.6 dB | −58.6 dB | ≤−25 dB |
 | 最低 10 ms 音量，最差的探測音 | −0.008 dB | −0.007 dB | ≥−15 dB |
 
-兩種引擎各有一次有效量測；這是同一台機器、同一條路由上的單次比較，不是重複量測的基準。這麼大的聲道分離數字接近分析器的數值下限，不是經校準的動態範圍。在單次量測能分辨的範圍內，增益與殘餘相近；原生引擎的時鐘偏移較小。原始報告留在本機（`docs/verification/measurements/`）；結論記錄在 [plan 076](../verification/history-2026-10.md#plan-076-結案--2026-10-16) 第 7 步。
+兩種引擎各有一次有效量測；這是同一台機器、同一條路由上的單次比較，不是重複量測的基準。這麼大的聲道分離數字接近分析器的數值下限，不是經校準的動態範圍。在單次量測能分辨的範圍內，增益與殘餘相近；原生引擎的時鐘偏移較小。原始報告留在本機（`docs/verification/measurements/`）。
 
 ## 18. 麥克風結果：2026-10-16
 
@@ -299,7 +299,7 @@ plan 074 第 6 步，在 MacBook Pro（arm64、macOS 26）上使用 `pnpm start:
 - **同步。**錄一個按鍵時由黑轉白的頁面並開啟麥克風，用力敲五次空白鍵：聲音起點相對白色影格為 −30、−40、−30、−30 與 −20 ms（解析度 10 ms；中位數 −30 ms，聲音較早）。畫面還要經過 Chrome 的繪製、合成與擷取，在 60 Hz 下是一到兩個影格，所以麥克風沒有延遲。限制：沒有把按鍵到發光的延遲分開量。
 - **CPU。**`pnpm measure:cpu -- --minutes 2 --skip-settings --skip-playback`：開啟麥克風時以 30 fps 錄影平均為一個核心的 13.3%（p95 14.2%，編碼器 2.7%），同一天關閉時為 9.9%（10.6%、2.8%）；前後閒置為 0.048% 與 0.041%，結束後擷取程序已不存在。多出約 3.4 個百分點，全部在擷取程序中，可能來自 AVCaptureSession 的執行緒與 AVFoundation 的格式轉換：在 30% 的預算內，但超過已記錄基準 +25% 的警告線（13.0%），列為後續改善的候選。
 
-這些量測不包括親耳試聽，Windows 的麥克風除 CI 外未經測試。原始報告留在本機（`docs/verification/measurements/`）；結論記錄在 [plan 074 結案](../verification/history-2026-10.md#plan-074-結案--2026-10-16)。
+這些量測不包括親耳試聽，Windows 的麥克風除 CI 外未經測試。原始報告留在本機（`docs/verification/measurements/`）。
 
 修改後的引擎（2026-10-16，同一天稍後，macOS）：
 
@@ -322,4 +322,4 @@ plan 078 第 6 步把 macOS 麥克風的 `AVCaptureSession` 換成 AUHAL 輸入�
 - **CPU。**`pnpm measure:cpu -- --minutes 1 --skip-settings --skip-playback`：開啟麥克風時以 30 fps 錄影平均為一個核心的 10.0%（p95 10.7%，編碼器 2.6%），同一天關閉時為 10.1%（10.8%、2.9%）；前後閒置為 0.040 至 0.050%。第 18 節麥克風多出的 3.4 個百分點（AVFoundation 上 13.3% 對 9.9%）已經消失，可見成本出在 `AVCaptureSession` 與它的格式轉換；麥克風現在沒有可量測的成本。
 - **重新連接。**FreeClip 2 耳機放回充電盒再取出：立即關閉、回報中斷、重新開啟並恢復收音，中間是靜音，沒有其他麥克風的聲音（見[錄影流程](recording.md#音訊)）。
 
-這些量測不包括人耳聆聽；Windows 麥克風只由 CI 檢查。原始報告僅在本機（`docs/verification/measurements/2026-10-17-078-microphone/`）；結論記在 [plan 078 結案紀錄](../verification/history-2026-10.md#plan-078-結案--2026-10-17)。
+這些量測不包括人耳聆聽；Windows 麥克風只由 CI 檢查。原始報告僅在本機（`docs/verification/measurements/2026-10-17-078-microphone/`）。
