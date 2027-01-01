@@ -26,7 +26,7 @@ import { HostStartError, MEDIA_COMPONENTS_MISSING_EXIT, isHostMessage, type Engi
 import type { QualitySettings } from "../../shared/quality";
 import type { PixelRect, SystemUiChoice } from "../../shared/system-ui";
 import { volumeDb, type AudioVolume } from "../../shared/audio-volume";
-import type { RecorderHost, SessionCamera, SessionCapture } from "./recorder";
+import type { RecorderHost, SessionCamera, SessionCapture } from "./recorder-contract";
 import { FileWriteError } from "./file-writer";
 import { pipeLines } from "../lib/pipe-lines";
 

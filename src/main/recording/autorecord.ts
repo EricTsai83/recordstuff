@@ -20,7 +20,7 @@ import {
 } from "../../shared/quality";
 import { isCountdownSeconds, type CountdownSeconds } from "../../shared/countdown";
 import type { RecordingState } from "../../shared/state";
-import type { RecorderEvent } from "./recorder";
+import type { RecorderEvent } from "./recorder-contract";
 import { messageOf } from "../lib/errors";
 
 export interface AutoRecordConfig {

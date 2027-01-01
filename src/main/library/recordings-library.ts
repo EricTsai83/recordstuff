@@ -187,7 +187,7 @@ export const UNDO_TRASH_MS = 30_000;
 /** File-system requests a listing keeps in flight: a large output folder must not hold up main's other reads and writes. */
 const LISTING_CONCURRENCY = 16;
 /**
- * `2026-10-04 14-02-11.mp4`, or `-2` and on when a name was taken (recorder.ts formatTimestamp), and either followed by
+ * `2026-10-04 14-02-11.mp4`, or `-2` and on when a name was taken (recording-name.ts formatTimestamp), and either followed by
  * words of the user's or the export's after a space or a bracket: `2026-10-04 14-02-11 Demo.mp4`,
  * `2026-10-04 14-02-11（已編輯）.mp4`, and an editable recording's marker, `2026-10-04 14-02-11.recordstuff.mp4` (plan 100) (2026-10-26: a name lengthened in the tab kept its file's time instead, and a copy's
  * or an old file's could put it on another day, as Codex's computer-use round found).

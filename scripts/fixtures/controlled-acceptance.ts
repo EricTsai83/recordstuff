@@ -8,7 +8,8 @@
 import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import type { Recorder, RecorderHost } from "../../src/main/recording/recorder";
+import type { Recorder } from "../../src/main/recording/recorder";
+import type { RecorderHost } from "../../src/main/recording/recorder-contract";
 import type { RecordingResults } from "../../src/main/recording/recording-result";
 import type { ResultStorage } from "../../src/main/recording/recording-result-store";
 import type { SettingsStore } from "../../src/main/settings/settings";

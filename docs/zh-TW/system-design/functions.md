@@ -52,11 +52,11 @@
 
 ## 狀態機 — main/recording/recorder.ts
 
-[原始碼](../../../src/main/recording/recorder.ts)。所有依賴（host、writer 工廠、資料夾檢查、可用空間、sentinel、時鐘、期限、`RECORDING_HEALTH` 覆寫）都可注入，便於不用 Electron 測 session 競態、I/O 與計時。
+[原始碼](../../../src/main/recording/recorder.ts)。所有依賴（host、writer 工廠、資料夾檢查、可用空間、sentinel、時鐘、期限、`RECORDING_HEALTH` 覆寫）都可注入，便於不用 Electron 測 session 競態、I/O 與計時。這些依賴的型別，以及 recorder 發出的事件，都在 [recorder-contract.ts](../../../src/main/recording/recorder-contract.ts)，該檔沒有執行期程式碼；預設檔名與檔名結尾在 [recording-name.ts](../../../src/main/recording/recording-name.ts)。
 
 | 函式／方法 | 契約與副作用 |
 | --- | --- |
-| `formatTimestamp(date)` | Date → 本地時間安全檔名，不使用 UTC |
+| `formatTimestamp(date)`（recording-name.ts） | Date → 本地時間安全檔名，不使用 UTC |
 | `errorCodeOf(cause, fallback)` | 已知 cause.code → ErrorCode；其他回 fallback |
 | `Recorder.constructor(deps)` | 補 clock、id、期限（start 8 秒、擷取請求 120 秒、stop 10 秒、退出為 stop＋3 秒）、log 預設，並訂閱 host 訊息／故障 |
 | `state` getter | 回目前權威狀態；不得由 Tray 另外維護一份業務狀態 |

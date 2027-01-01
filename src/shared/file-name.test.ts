@@ -4,7 +4,7 @@ import { DEFAULT_FILE_NAME_TEMPLATE, canonicalFileNameTemplate, fileNameProblem,
 describe("recording file names (2026-10-05)", () => {
   const at = new Date(2026, 0, 2, 3, 4, 5);
   it("names a recording as before by default, and fills each placeholder with local time", () => {
-    // recorder.ts formatTimestamp's shape, which recordings-library.ts reads back as the recorded time.
+    // recording-name.ts formatTimestamp's shape, which recordings-library.ts reads back as the recorded time.
     expect(formatFileName(DEFAULT_FILE_NAME_TEMPLATE, at)).toBe("2026-01-02 03-04-05");
     expect(formatFileName("{year}{month}{day} {hour}.{minute}.{second} demo", at)).toBe("20260102 03.04.05 demo");
     expect(formatFileName("Call {date} {time}", at)).toBe("Call 2026-01-02 03-04-05");

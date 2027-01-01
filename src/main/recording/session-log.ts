@@ -5,7 +5,7 @@
  */
 import { EARLY_STOP_TEXT, formatSessionRecord } from "../../shared/session-record";
 import type { Log } from "../lib/log";
-import type { RecorderEvent } from "./recorder";
+import type { RecorderEvent } from "./recorder-contract";
 
 /**
  * One id per launch, printed in the `start:` line and carried in every

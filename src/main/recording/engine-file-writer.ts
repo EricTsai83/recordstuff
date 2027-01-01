@@ -10,7 +10,7 @@
  */
 import fs from "node:fs/promises";
 import type { EngineFileReport } from "../../shared/protocol";
-import type { RecorderWriter } from "./recorder";
+import type { RecorderWriter } from "./recorder-contract";
 import { errnoCode } from "../lib/errors";
 import { FileWriteError, NO_MEDIA_DETAIL, classifyOpenError, nodeFs, publishRecording, type FileWriterFs, type FinishTimings } from "./file-writer";
 

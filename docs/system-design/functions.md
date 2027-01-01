@@ -52,11 +52,11 @@ Process callbacks log uncaught exceptions and rejections; the first uncaught exc
 
 ## Recording state machine
 
-[main/recording/recorder.ts](../../src/main/recording/recorder.ts). Injected dependencies (host, writer factory, folder check, free space, sentinels, clock, deadlines, `RECORDING_HEALTH` overrides) make timing, stale sessions, and I/O failures testable without Electron.
+[main/recording/recorder.ts](../../src/main/recording/recorder.ts). Injected dependencies (host, writer factory, folder check, free space, sentinels, clock, deadlines, `RECORDING_HEALTH` overrides) make timing, stale sessions, and I/O failures testable without Electron. Their types, and the events the recorder sends, are in [recorder-contract.ts](../../src/main/recording/recorder-contract.ts), which holds no running code; the default file name and a file's ending are in [recording-name.ts](../../src/main/recording/recording-name.ts).
 
 | Function/method | Contract |
 | --- | --- |
-| formatTimestamp | Date → local-time filename timestamp |
+| formatTimestamp (recording-name.ts) | Date → local-time filename timestamp |
 | errorCodeOf | Known cause.code or caller-provided fallback |
 | Recorder constructor | Apply clock/ID/deadline/log defaults (start 8 s, capture request 120 s, stop 10 s, quit stop + 3 s) and subscribe to host messages/failures |
 | state getter | Current authoritative RecordingState |
