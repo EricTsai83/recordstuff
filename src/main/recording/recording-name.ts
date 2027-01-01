@@ -1,4 +1,7 @@
-/** What a recording's file is named: the local time it began at unless the user chose a template, and its extension. */
+/**
+ * A recording's file name: the name it gets when the caller gives none (when Start was asked for, in local time), and the
+ * ending that marks an editable recording. The user's own template is applied by the caller (`index.ts`).
+ */
 import { EDITABLE_MARKER } from "../../shared/versions";
 
 /** `2026-09-11 14-30-00`, local time, safe on every file system. */

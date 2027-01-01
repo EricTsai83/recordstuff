@@ -52,7 +52,7 @@
 
 ## 狀態機 — main/recording/recorder.ts
 
-[原始碼](../../../src/main/recording/recorder.ts)。所有依賴（host、writer 工廠、資料夾檢查、可用空間、sentinel、時鐘、期限、`RECORDING_HEALTH` 覆寫）都可注入，便於不用 Electron 測 session 競態、I/O 與計時。這些依賴的型別，以及 recorder 發出的事件，都在 [recorder-contract.ts](../../../src/main/recording/recorder-contract.ts)，該檔沒有執行期程式碼；存檔的檔名由 [recording-name.ts](../../../src/main/recording/recording-name.ts) 產生。
+[原始碼](../../../src/main/recording/recorder.ts)。所有依賴（host、writer 工廠、資料夾檢查、可用空間、sentinel、時鐘、期限、`RECORDING_HEALTH` 覆寫）都可注入，便於不用 Electron 測 session 競態、I/O 與計時。這些依賴的型別，以及 recorder 發出的事件，都在 [recorder-contract.ts](../../../src/main/recording/recorder-contract.ts)，該檔沒有執行期程式碼；預設檔名與檔名結尾在 [recording-name.ts](../../../src/main/recording/recording-name.ts)。
 
 | 函式／方法 | 契約與副作用 |
 | --- | --- |
