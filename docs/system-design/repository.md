@@ -32,8 +32,8 @@ This document describes where things live and why. [Architecture](architecture.m
 | Directory | Runs in | Contents |
 | --- | --- | --- |
 | `src/main/` | Main process, and the capture `utilityProcess` | `index.ts`, the composition root that builds and wires every module, and one folder per module ([below](#main-process-modules)); `recording/native-host-process.ts` is the second main-side entry, run in the capture process |
-| `src/renderer/` | Renderer processes | The three HTML entries (`settings.html`, `countdown.html`, `video.html`) and `ui.css`, the shared tokens and feature layout, at the top; one folder per page and the parts pages share ([below](#renderer-pages)) |
-| `src/preload/` | Preload, sandboxed | One file per renderer: `settings.ts` carries the settings panel's IPC contract; `countdown.ts` exposes the overlay value subscription and its unsubscribe; `video.ts` carries fullscreen ready/exit |
+| `src/renderer/` | Renderer processes | The HTML entries (`settings.html`, `countdown.html` and the others) and `ui.css`, the shared tokens and feature layout, at the top; one folder per page and the parts pages share ([below](#renderer-pages)) |
+| `src/preload/` | Preload, sandboxed | One file per renderer: `settings.ts` carries the settings panel's IPC contract; `countdown.ts` exposes the overlay value subscription and its unsubscribe |
 | `src/shared/` | Both | State (`state.ts`), the capture host protocol, recording quality arithmetic, the settings-panel contract, display preferences, appearance, shortcut validation, and translations (`i18n.ts`) |
 
 ### Main process modules
@@ -44,7 +44,7 @@ This document describes where things live and why. [Architecture](architecture.m
 | `recording/` | One recording session end to end: the state machine (`recorder.ts`), supervision of the native engine's capture host (`native-capture-host.ts`) and the host process itself (`native-host-process.ts`), keeping RecordStuff's windows out of capture on Windows (`capture-exclusion.ts`), file reservation and publication (`engine-file-writer.ts`, `file-writer.ts`), health thresholds, interruption sentinels, session log lines, the countdown overlay, keep-awake, capture and saved notices, the result history (`recording-result*.ts`), the preference lock (`recording-lock.ts`) and development-only unattended recording (`autorecord.ts`) |
 | `display/` | Which screen a recording uses (`display-source.ts`), and the display each attempt records, main's refusal reason and the display diagnostic (`display-media.ts`) |
 | `permission/` | Screen-recording permission detection and its notices |
-| `library/` | The recordings on disk: the Recordings tab's library, MP4 duration, the output folder and the full-screen video window |
+| `library/` | The recordings on disk: the Recordings tab's library, MP4 duration and the output folder |
 | `editing/` | Cutting a recording (plan 085): the edit view's owner (`editing.ts`), edit records (`edit-store.ts`), the export worker's supervisor (`export-host.ts`) and the worker itself (`export-process.ts`) |
 | `sharing/` | Sharing a recording (plan 100): the versions a drag gives (`sharing.ts`), prepared ahead in the export worker, and the cache they are made into (`version-cache.ts`) |
 | `shortcuts/` | Global shortcut registration: the recording key and the Settings key |
@@ -59,7 +59,6 @@ This document describes where things live and why. [Architecture](architecture.m
 | --- | --- |
 | `settings/` | The settings page: its entry, the shell (`settings-app.tsx`), one module per tab in `tabs/`, the undo and zoom toasts, the controller (`settings-controller.ts`, one surface over `controller/`, kept by concern), and the page's tests |
 | `countdown/` | The countdown digit and its own `countdown.css` |
-| `video/` | The full-screen video page |
 | `player/` | The playback controls the settings page and the video page share |
 | `components/ui/` | shadcn/ui primitives; an app difference is a variant or prop, noted at the top of the file |
 | `lib/` | Page-independent helpers: `cn` (`utils.ts`), React mounting and shortcut capture |
@@ -172,7 +171,7 @@ The structure is enforced by configuration, not convention alone:
 | `tsconfig.node.json` / `tsconfig.web.json` | Which directories typecheck against Node/Electron versus DOM libraries; `src/shared/` appears in both. |
 | `tsconfig.tests.json` | `tests/` typechecks against both DOM and Node libraries, separately from the renderer |
 | `vitest.config.ts` | Tests are found only under `src/`, `scripts/` and `tests/`, as `*.test.ts` |
-| `electron.vite.config.ts` | The main entries (`index.ts` and the native engine's `native-host-process.ts`), three preload entries (`settings`, `countdown`, `video`) and three renderer HTML entries, plus the Cargo build of `native/capture` copied to `out/native/` |
+| `electron.vite.config.ts` | The main entries (`index.ts` and the native engine's `native-host-process.ts`), four preload entries (`settings`, `countdown`, `picker`, `camera-preview`) and the same four renderer HTML entries, plus the Cargo build of `native/capture` copied to `out/native/` |
 | `native/capture/Cargo.toml` | The crate's types (`cdylib`, `rlib`), napi-rs, and the platform-gated macOS and Windows bindings |
 | `tests/source-boundaries.test.ts` | Which module folders in `src/` and `scripts/` may import which ([module boundaries](#module-boundaries)) |
 | `electron-builder.yml` | What is packaged (`out/**`, `package.json`), what stays outside the asar archive (`out/native/**`) and which resources are copied |

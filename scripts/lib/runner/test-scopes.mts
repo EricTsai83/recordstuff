@@ -78,8 +78,8 @@ export const TEST_SCOPES: readonly TestScope[] = [
   },
   {
     name: "player",
-    covers: "the recordings player and its full-screen window",
-    unit: ["src/renderer/player/", "src/renderer/video/", "src/shared/video-player.test.ts", "src/main/library/video-fullscreen.test.ts", `${PAGE}settings-player-fullscreen.test.ts`, "src/preload/"],
+    covers: "the recordings player, and its and the edit view's full screen",
+    unit: ["src/renderer/player/", "src/main/settings/window-full-screen.test.ts", `${PAGE}settings-player-fullscreen.test.ts`, `${PAGE}settings-editor-fullscreen.test.ts`, "src/preload/"],
     ui: [{ file: "player.spec.ts" }, { file: "components.spec.ts", tags: ["@player"] }],
   },
   {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { playbackOf } from "./player-state";
+import { isPlaying } from "./player-state";
 import { Player } from "./player";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -271,18 +271,16 @@ it("writes nothing again while what it shows has not changed, though timeupdate 
   video.dispatchEvent(new Event("timeupdate")); video.dispatchEvent(new Event("timeupdate")); await Promise.resolve(); same.disconnect(); expect(noops).toEqual([]);
 });
 
-it("reads where a video is the one way both windows hand it over: an ended or paused video is not playing, and no position is 0", () => {
+it("an ended or paused video is not playing", () => {
   const video = document.createElement("video");
-  let paused = false, ended = false, time = NaN;
+  let paused = false, ended = false;
   Object.defineProperty(video, "paused", { get: () => paused, configurable: true });
   Object.defineProperty(video, "ended", { get: () => ended, configurable: true });
-  Object.defineProperty(video, "currentTime", { get: () => time, configurable: true });
-  video.volume = 0.25; video.muted = true;
-  expect(playbackOf(video)).toEqual({ time: 0, playing: true, volume: 0.25, muted: true });
-  time = 12.5; ended = true;
-  expect(playbackOf(video)).toMatchObject({ time: 12.5, playing: false });
+  expect(isPlaying(video)).toBe(true);
+  ended = true;
+  expect(isPlaying(video)).toBe(false);
   ended = false; paused = true;
-  expect(playbackOf(video).playing).toBe(false);
+  expect(isPlaying(video)).toBe(false);
 });
 
 it("shows YouTube's loading spinner once a picture has been missing for a quarter second, while it loads or buffers, and never for a fast load", () => {

@@ -32,8 +32,8 @@
 | 目錄 | 執行於 | 內容 |
 | --- | --- | --- |
 | `src/main/` | 主程序，以及擷取 `utilityProcess` | `index.ts`：建立並接起所有模組的 composition root；其餘每個模組一個資料夾（[見下方](#主程序模組)）；`recording/native-host-process.ts` 是 main 端的第二個入口，在擷取程序中執行 |
-| `src/renderer/` | Renderer 程序 | 頂層放三個 HTML 入口（`settings.html`、`countdown.html`、`video.html`）與放共用 token 及功能排版的 `ui.css`；每個頁面一個資料夾，另有頁面共用的部分（[見下方](#renderer-頁面)） |
-| `src/preload/` | Preload，sandbox | 每個 renderer 各一個：`settings.ts` 承載設定面板的 IPC 契約；`countdown.ts` 提供 overlay 的數值訂閱與取消訂閱；`video.ts` 承載全螢幕 ready／exit |
+| `src/renderer/` | Renderer 程序 | 頂層放 HTML 入口（`settings.html`、`countdown.html` 等）與放共用 token 及功能排版的 `ui.css`；每個頁面一個資料夾，另有頁面共用的部分（[見下方](#renderer-頁面)） |
+| `src/preload/` | Preload，sandbox | 每個 renderer 各一個：`settings.ts` 承載設定面板的 IPC 契約；`countdown.ts` 提供 overlay 的數值訂閱與取消訂閱 |
 | `src/shared/` | 兩邊共用 | 狀態（`state.ts`）、擷取 host 協定、錄影品質運算、設定面板契約、螢幕偏好、外觀、快捷鍵驗證，以及翻譯（`i18n.ts`） |
 
 ### 主程序模組
@@ -44,7 +44,7 @@
 | `recording/` | 一次錄影的完整流程：狀態機（`recorder.ts`）、原生引擎擷取 host 的監管（`native-capture-host.ts`）與 host 程序本身（`native-host-process.ts`）、在 Windows 上讓 RecordStuff 的視窗不被擷取（`capture-exclusion.ts`）、檔案預留與發布（`engine-file-writer.ts`、`file-writer.ts`）、健康門檻、中斷 sentinel、session log、倒數 overlay、防止睡眠、擷取與儲存通知、結果歷史（`recording-result*.ts`）、偏好設定鎖定（`recording-lock.ts`），以及僅供開發的無人值守錄影（`autorecord.ts`） |
 | `display/` | 錄影使用哪個螢幕（`display-source.ts`），以及每次嘗試錄的螢幕、main 的拒絕原因與螢幕診斷（`display-media.ts`） |
 | `permission/` | 螢幕錄影權限偵測與其通知 |
-| `library/` | 磁碟上的錄影檔：錄影檔分頁的資料庫、MP4 長度、輸出資料夾與全螢幕影片視窗 |
+| `library/` | 磁碟上的錄影檔：錄影檔分頁的資料庫、MP4 長度與輸出資料夾 |
 | `editing/` | 剪輯錄影（plan 085）：剪輯畫面的擁有者（`editing.ts`）、剪輯紀錄（`edit-store.ts`）、匯出 worker 的監管（`export-host.ts`）與 worker 本身（`export-process.ts`） |
 | `sharing/` | 分享錄影（plan 100）：拖曳時給出的版本（`sharing.ts`），在匯出 worker 中預先準備，以及版本所在的快取（`version-cache.ts`） |
 | `shortcuts/` | 全域快捷鍵註冊：錄影鍵與設定鍵 |
@@ -59,7 +59,6 @@
 | --- | --- |
 | `settings/` | 設定頁：入口、外框（`settings-app.tsx`）、`tabs/` 下每個分頁一個模組、復原與縮放提示、controller（`settings-controller.ts`，是 `controller/` 依職責分開後的唯一介面），以及這個頁面的測試 |
 | `countdown/` | 倒數數字與它專用的 `countdown.css` |
-| `video/` | 全螢幕影片頁 |
 | `player/` | 設定頁與影片頁共用的播放控制 |
 | `components/ui/` | shadcn/ui primitive；app 的差異寫成 variant 或 prop，並記在檔案開頭 |
 | `lib/` | 與頁面無關的工具：`cn`（`utils.ts`）、React 掛載與快捷鍵擷取 |
@@ -172,7 +171,7 @@ App 的更新檢查讀取本網站的 `release.json`，因此 `scripts/lib/relea
 | `tsconfig.node.json`／`tsconfig.web.json` | 哪些目錄以 Node／Electron 或 DOM 函式庫檢查型別；`src/shared/` 同時出現在兩者 |
 | `tsconfig.tests.json` | `tests/` 同時以 DOM 與 Node 函式庫檢查型別，與 renderer 分開 |
 | `vitest.config.ts` | 測試只在 `src/`、`scripts/` 與 `tests/` 下以 `*.test.ts` 尋找 |
-| `electron.vite.config.ts` | main 入口（`index.ts` 與原生引擎的 `native-host-process.ts`）、三個 preload 入口（`settings`、`countdown`、`video`）、三個 renderer HTML 入口，以及建置 `native/capture` 並複製到 `out/native/` 的 Cargo 步驟 |
+| `electron.vite.config.ts` | main 入口（`index.ts` 與原生引擎的 `native-host-process.ts`）、四個 preload 入口（`settings`、`countdown`、`picker`、`camera-preview`）、對應的四個 renderer HTML 入口，以及建置 `native/capture` 並複製到 `out/native/` 的 Cargo 步驟 |
 | `native/capture/Cargo.toml` | crate 類型（`cdylib`、`rlib`）、napi-rs，以及依平台區分的 macOS 與 Windows 綁定 |
 | `tests/source-boundaries.test.ts` | `src/` 與 `scripts/` 中哪些模組資料夾可以匯入哪些（[模組邊界](#模組邊界)） |
 | `electron-builder.yml` | 打包哪些內容（`out/**`、`package.json`）、哪些留在 asar 封存之外（`out/native/**`）與複製哪些資源 |
