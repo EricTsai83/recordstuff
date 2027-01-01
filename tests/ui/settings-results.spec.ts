@@ -9,6 +9,7 @@
 import { test, expect, type Launched } from "./fixtures";
 import type { Page, TestInfo } from "@playwright/test";
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { read, until, clickAt, centre, eventually, drawn, frames } from "./helpers";
 
 /**
@@ -356,6 +357,13 @@ async function seedHistory(): Promise<void> {
   });
 }
 
+/** The English heading of a day before yesterday: its date, with the year only when it fell in an earlier year, as in the first days of January. */
+function dateHeading(daysAgo: number): string {
+  const now = new Date(), day = new Date(now);
+  day.setDate(day.getDate() - daysAgo);
+  return day.toLocaleDateString("en", { month: "long", day: "numeric", ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
 test("S094–S102, S104, S106–S109 the failures tab: day groups, tab strip, keyboard navigation, independent rows, focus borders, rollover, per-tab scroll, entry and count", async ({}, testInfo) => {
   await host.evaluate(h => h.setSize(380, 360));
   await seedHistory();
@@ -392,7 +400,7 @@ test("S094–S102, S104, S106–S109 the failures tab: day groups, tab strip, ke
   await pushResult("en", await lastFocus());
   const layout = await read<{ days: string[]; open: boolean[] }>(page, `({ days: [...document.querySelectorAll(".result-day-heading")].map(h => h.textContent),
     open: [...document.querySelectorAll(".recording-result")].map(r => r.hasAttribute("data-open")) })`);
-  expect.soft(layout.days.length === 4 && layout.days[0] === "Today" && layout.days[1] === "Yesterday" && layout.days.slice(2).every(d => !/\d{4}/.test(d)) && layout.open.length === 7 && layout.open.every(open => !open),
+  expect.soft(isDeepStrictEqual(layout.days, ["Today", "Yesterday", dateHeading(5), dateHeading(6)]) && layout.open.length === 7 && layout.open.every(open => !open),
     `S097 rows are grouped by day and all collapsed on a normal open ${JSON.stringify(layout)}`).toBe(true);
   const headerIndex = (): Promise<number> => read(page, `[...document.querySelectorAll(".recording-result > .result-summary")].indexOf(document.activeElement)`);
   await page.locator(".recording-result > .result-summary").first().focus();
