@@ -57,7 +57,6 @@ Process callbacks log uncaught exceptions and rejections; the first uncaught exc
 | Function/method | Contract |
 | --- | --- |
 | formatTimestamp (recording-name.ts) | Date → local-time filename timestamp |
-| errorCodeOf | Known cause.code or caller-provided fallback |
 | Recorder constructor | Apply clock/ID/deadline/log defaults (start 8 s, capture request 120 s, stop 10 s, quit stop + 3 s) and subscribe to host messages/failures |
 | state getter | Current authoritative RecordingState |
 | sessionId getter | In-flight session ID for diagnostics such as sleep/wake logging |
@@ -77,14 +76,12 @@ Process callbacks log uncaught exceptions and rejections; the first uncaught exc
 | handleHostMessage | Filter session; `prepared` → countdown or record; `started` → recording, first-media deadline, disk watch; `progress` → mediaArrived; `writeError` → fail; `stopped` while stopping → detach, idle and save in the background, otherwise capture_failed; `error` → fail, a pre-capture capture_failed becoming capture_start_failed with the phase; a stale `prepared`/`started`/`progress` → stop that session |
 | record | Enter arming, arm the `record → started` deadline and send `record`; a refusal fails the start |
 | detach / requestHostStop | Drop the session, its timers and overlay and ask the host to stop / every stop request, logging a throw instead of propagating it |
-| cancel | Detach, return to the pre-attempt idle, abandon the writer (removing the empty file), emit `cancelled`, remove the sentinel |
+| cancel | Detach, return to the pre-attempt idle, then `RecordingOutcomes.cancelled` |
 | mediaArrived | The engine's nonempty `progress`: clear the first-media deadline and reset the stall guard after started |
-| finalize / save / endSaving | List the stopped recording in `saving` and mark it slow after `saveSlowMs` (never abandoned); `writer.finish` waits for the engine's outcome and publishes; then checkpoint the sentinel, emit `saved` with any early-stop reason and the session trace, and clear the sentinel; a failure is reported like any session's without touching the state; a stop that ended a cancelled start before its first frame is a cancel |
 | displayRemoved | Fail with capture_failed (capture_start_failed before `record`) and a display diagnostic; after the stop was sent, save what was recorded |
 | handleHostFailure | Fail only when a session exists and is not saving; before `record` as capture_start_failed naming the phase |
 | cancelMarked | An attempt sleep or quit marked before `prepared` is cancelled with that reason instead of failing on a host error or loss, display removal, or a timed-out or refused request |
-| fail / reportFailure | Detach, idle immediately, then publish a pending failure, abandon the writer (a nonempty partial is kept; unconfirmed preservation is `unknown`), publish the outcome, emit failed with the session trace and optional partial path, remove the sentinel; a folder that answered after its opening deadline clears the unavailable flag |
-| trace | The session's id, temporary path and recording/stop-request times carried on captureStarted, saved and failed (plan 029) |
+| fail / failOwned | Detach, idle immediately, then `RecordingOutcomes.failed`; a folder that answered after its opening deadline clears the unavailable flag |
 | clearTimer | Cancel and clear the session deadline |
 | settle / setState / emit | Return to idle or needsPermission by the latest permission / replace state and emit / notify registered listeners, logging a throwing one so the others and the recorder's own cleanup still run |
 
@@ -100,6 +97,17 @@ Three parts of a session own their own state, one object per session, and tell t
 | RecordingWatch.watchDisk | While recording, poll free space on one non-overlapping timer; log once below the warning threshold, `onDiskLow` below the stop threshold, which requests one normal stop (`stoppedEarly: "lowDisk"`); a failed poll logs once |
 | RecordingWatch.stopWatchingDisk / end | Cancel the free-space poll / the poll and the stall timer |
 | [RecordedMicrophone](../../src/main/recording/recorded-microphone.ts) | The microphone a session records, the names of those recorded in turn, and a switch: one in flight, the latest later choice waiting for its answer |
+
+Once a session has left the recorder, one object for all sessions brings it to its end in the background. It never touches the recording state, which may belong to the next recording by then; what it reads of a session is in [recording-session.ts](../../src/main/recording/recording-session.ts), which holds the session's types.
+
+| [RecordingOutcomes](../../src/main/recording/recording-outcomes.ts) method | Contract |
+| --- | --- |
+| save | List the stopped recording in `saving` and mark it slow after `saveSlowMs` (never abandoned); `writer.finish` waits for the engine's outcome and publishes; then checkpoint the sentinel, emit `saved` with any early-stop reason and the session trace, and clear the sentinel; an error is reported through `failed`; a stop that ended a cancelled start before its first frame is a cancel |
+| failed | Write the failure's id to the sentinel, publish a pending failure, abandon the writer (a nonempty partial is kept; unconfirmed preservation is `unknown`), publish the outcome, emit failed with the session trace and optional partial path, remove the sentinel; resolve whether the folder opening finished after all |
+| cancelled | Wait for the opening, abandon the writer (removing the empty file), emit `cancelled`, remove the sentinel |
+| errorCodeOf | Known cause.code or caller-provided fallback |
+| refused | A start preflight turned down: publish the failure as empty and emit failed marked `preflight`, naming no session |
+| trace | The session's id, temporary path and recording/stop-request times carried on saved, failed and cancelled |
 
 ## Capture host supervisor
 

@@ -57,7 +57,6 @@
 | 函式／方法 | 契約與副作用 |
 | --- | --- |
 | `formatTimestamp(date)`（recording-name.ts） | Date → 本地時間安全檔名，不使用 UTC |
-| `errorCodeOf(cause, fallback)` | 已知 cause.code → ErrorCode；其他回 fallback |
 | `Recorder.constructor(deps)` | 補 clock、id、期限（start 8 秒、擷取請求 120 秒、stop 10 秒、退出為 stop＋3 秒）、log 預設，並訂閱 host 訊息／故障 |
 | `state` getter | 回目前權威狀態；不得由 Tray 另外維護一份業務狀態 |
 | `sessionId` getter | 進行中的 session id，供睡眠／喚醒 log 等診斷使用 |
@@ -77,14 +76,12 @@
 | `handleHostMessage(message)` | 過濾 session；`prepared` → 倒數或 record；`started` → recording、首次媒體期限、磁碟監看；`progress` → mediaArrived；`writeError` → fail；stopping 時的 `stopped` → detach、idle 並在背景存檔，其他情況為 capture_failed；`error` → fail，擷取前的 capture_failed 改為註明階段的 capture_start_failed；過期的 `prepared`／`started`／`progress` → 對該 session 送 stop |
 | `record(session)` | 進入 arming、設 `record → started` 期限並送 `record`；被拒即啟動失敗 |
 | `detach(session)` / `requestHostStop(id)` | 移除 session、清 timer 與 overlay 並要求 host 停止／所有 stop 請求都經過這裡，拋出時只記 log、不往外傳 |
-| `cancel(session, reason)` | detach、回到嘗試前的 idle、abandon writer（移除空檔）、發 `cancelled`、移除 sentinel |
+| `cancel(session, reason)` | detach、回到嘗試前的 idle，再交給 `RecordingOutcomes.cancelled` |
 | `mediaArrived(session, bytes, source)` | 引擎回報非空的 `progress`：清首次媒體期限，started 後重設停滯保護 |
-| `finalize` / `save` / `endSaving` | 把停止的錄影列入 `saving`，超過 `saveSlowMs` 標為過慢（絕不放棄）；`writer.finish` 等引擎結果並發布；之後 checkpoint sentinel、發 `saved`（附提前停止原因與 session trace）並清 sentinel；失敗與一般 session 一樣回報，但不改動狀態；在第一格之前就結束的已取消開始視為取消 |
 | `displayRemoved()` | 以 capture_failed（`record` 前為 capture_start_failed）失敗並發螢幕診斷；stop 已送出後則保存已錄的內容 |
 | `handleHostFailure(code, detail)` | 有 session 且不在存檔中才進 fail；`record` 前改為註明階段的 capture_start_failed |
 | `cancelMarked(session, cause, detail)` | 已在 `prepared` 前被睡眠或退出標記的嘗試，遇到 host 錯誤或遺失、螢幕移除、請求逾時或被拒時，以該原因取消而非失敗 |
-| `fail(id, code, detail, flags)` / `reportFailure` | detach、立即 idle，再發布 pending 失敗、abandon writer（非空的部分檔案保留；無法確認保留時為 `unknown`）、發布結果、發 failed（帶 session trace 與可選 partialPath）、移除 sentinel；資料夾在開檔期限後才回應時清除 unavailable 旗標 |
-| `trace(session)` | captureStarted、saved、failed 帶的 session id、暫存路徑與錄影／要求停止時間（plan 029） |
+| `fail(id, code, detail, flags)` / `failOwned` | detach、立即 idle，再交給 `RecordingOutcomes.failed`；資料夾在開檔期限後才回應時清除 unavailable 旗標 |
 | `clearTimer` | 取消並清除 session deadline |
 | `settle(idle)` / `setState(state)` / `emit(event)` | 依最新權限回到 idle 或 needsPermission／替換狀態並發事件／依序呼叫 listeners；某個 listener 拋出時只記 log，其他 listener 與 recorder 自身的清理照常執行 |
 
@@ -100,6 +97,17 @@ Session 有三個部分各自擁有自己的狀態，每個 session 各一個物
 | `RecordingWatch.watchDisk` | 錄影中以單一不重疊 timer 查詢可用空間；低於警告門檻記錄一次，低於停止門檻呼叫 `onDiskLow`，只要求一次正常停止（`stoppedEarly: "lowDisk"`）；查詢失敗記錄一次 |
 | `RecordingWatch.stopWatchingDisk` / `end` | 取消可用空間查詢／取消查詢與停滯 timer |
 | [`RecordedMicrophone`](../../../src/main/recording/recorded-microphone.ts) | session 錄製的麥克風、依序錄過的裝置名稱，以及切換：一次只送一個，之後最新的選擇等它的回覆 |
+
+Session 離開 recorder 之後，由所有 session 共用的一個物件在背景替它收尾。它不碰錄影狀態，因為那時狀態可能已屬於下一段錄影；它讀取的 session 內容定義在 [recording-session.ts](../../../src/main/recording/recording-session.ts)，該檔放 session 的型別。
+
+| [`RecordingOutcomes`](../../../src/main/recording/recording-outcomes.ts) 方法 | 契約與副作用 |
+| --- | --- |
+| `save(session)` | 把停止的錄影列入 `saving`，超過 `saveSlowMs` 標為過慢（絕不放棄）；`writer.finish` 等引擎結果並發布；之後 checkpoint sentinel、發 `saved`（附提前停止原因與 session trace）並清 sentinel；出錯時經由 `failed` 回報；在第一格之前就結束的已取消開始視為取消 |
+| `failed(session, code, detail, occurredAt)` | 把失敗的 id 記到 sentinel、發布 pending 失敗、abandon writer（非空的部分檔案保留；無法確認保留時為 `unknown`）、發布結果、發 failed（帶 session trace 與可選 partialPath）、移除 sentinel；回傳開檔最後是否完成 |
+| `cancelled(session, reason)` | 等開檔結束、abandon writer（移除空檔）、發 `cancelled`、移除 sentinel |
+| `errorCodeOf(cause, fallback)` | 已知 cause.code → ErrorCode；其他回 fallback |
+| `refused(code)` | preflight 拒絕的開始：發布結果為 empty 的失敗，並送出標記 `preflight`、不指名 session 的 failed |
+| `trace(session)` | saved、failed、cancelled 帶的 session id、暫存路徑與錄影／要求停止時間 |
 
 ## Host 監督器 — main/recording/native-capture-host.ts
 

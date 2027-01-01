@@ -41,7 +41,7 @@
 | 資料夾 | 負責 |
 | --- | --- |
 | `lib/` | 不認識任何功能的程序層級工具：整檔原子替換、寫入排空佇列、讀取錯誤、檔案 log 與 App 名稱 |
-| `recording/` | 一次錄影的完整流程：狀態機（`recorder.ts`）與它和合作模組共用的型別（`recorder-contract.ts`）、原生引擎擷取 host 的監管（`native-capture-host.ts`）與 host 程序本身（`native-host-process.ts`）、在 Windows 上讓 RecordStuff 的視窗不被擷取（`capture-exclusion.ts`）、檔案預留與發布（`engine-file-writer.ts`、`file-writer.ts`）、健康門檻、中斷 sentinel、session log、倒數 overlay、防止睡眠、擷取與儲存通知、結果歷史（`recording-result*.ts`）、偏好設定鎖定（`recording-lock.ts`），以及僅供開發的無人值守錄影（`autorecord.ts`） |
+| `recording/` | 一次錄影的完整流程：狀態機（`recorder.ts`）、各自擁有 session 的倒數、守衛與麥克風的部分（`recording-countdown.ts`、`recording-watch.ts`、`recorded-microphone.ts`）、已結束的 session 如何存檔、失敗或取消（`recording-outcomes.ts`）、它們共用的型別（`recording-session.ts`、`recorder-contract.ts`）、原生引擎擷取 host 的監管（`native-capture-host.ts`）與 host 程序本身（`native-host-process.ts`）、在 Windows 上讓 RecordStuff 的視窗不被擷取（`capture-exclusion.ts`）、檔案預留與發布（`engine-file-writer.ts`、`file-writer.ts`）、健康門檻、中斷 sentinel、session log、倒數 overlay、防止睡眠、擷取與儲存通知、結果歷史（`recording-result*.ts`）、偏好設定鎖定（`recording-lock.ts`），以及僅供開發的無人值守錄影（`autorecord.ts`） |
 | `display/` | 錄影使用哪個螢幕（`display-source.ts`），以及每次嘗試錄的螢幕、main 的拒絕原因與螢幕診斷（`display-media.ts`） |
 | `permission/` | 螢幕錄影權限偵測與其通知 |
 | `library/` | 磁碟上的錄影檔：錄影檔分頁的資料庫、MP4 長度與輸出資料夾 |

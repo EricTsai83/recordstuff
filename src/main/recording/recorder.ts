@@ -8,23 +8,21 @@
  */
 import type { CameraLayout } from "../../shared/camera-layout";
 import type { AudioVolume } from "../../shared/audio-volume";
-import type { RecordingFailure } from "../../shared/recording-result";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { HostStartError, type HostMessage } from "../../shared/protocol";
 import type { CountdownSeconds } from "../../shared/countdown";
-import { describeCapture, type CaptureReport, type QualitySettings } from "../../shared/quality";
-import { isErrorCode, type ErrorCode, type RecordingState } from "../../shared/state";
+import { describeCapture } from "../../shared/quality";
+import type { ErrorCode, RecordingState } from "../../shared/state";
 import { RECORDING_HEALTH, type RecordingHealth } from "./recording-health";
 import { SessionSentinelTracker } from "./session-sentinel";
-import { EARLY_STOP_TEXT, type EarlyStop, type FailureOutcome } from "../../shared/session-record";
-import { NO_MEDIA_DETAIL } from "./file-writer";
 import { errnoCode, messageOf } from "../lib/errors";
 import { RecordedMicrophone } from "./recorded-microphone";
 import { RecordingCountdown } from "./recording-countdown";
 import { formatTimestamp, savedName } from "./recording-name";
+import { errorCodeOf, RecordingOutcomes } from "./recording-outcomes";
+import type { Phase, Session } from "./recording-session";
 import { RecordingWatch } from "./recording-watch";
-import type { CancelReason, PermissionStatus, RecorderDeps, RecorderEvent, RecorderWriter, SavingRecording, SessionCamera, SessionCapture, SessionMicrophone, SessionTrace, SessionWindow } from "./recorder-contract";
+import type { CancelReason, PermissionStatus, RecorderDeps, RecorderEvent, RecorderWriter, SavingRecording, SessionCapture, SessionMicrophone, SessionWindow } from "./recorder-contract";
 
 /** What the session shows and whose sound it takes, as the host is asked for them (plans 101 and 103). */
 function sourceCapture(session: { systemAudio: boolean; window?: SessionWindow }): Pick<SessionCapture, "systemAudio" | "window"> {
@@ -40,14 +38,6 @@ const EDITABLE_VOLUME: AudioVolume = { system: 100, microphone: 100 };
 
 type IdleState = Extract<RecordingState, { type: "idle" }>;
 
-/**
- * `opening` probes the folder and opens the temporary file; `preparing` waits
- * for the host's `prepared`; `countdown` shows the digits; `arming` sent
- * `record` and waits for `started` (docs/system-design/recording.md).
- * `previewing`: a Live preview's prepared session, held without writing until Start takes it (plan 075, D20).
- */
-type Phase = "opening" | "preparing" | "previewing" | "countdown" | "arming" | "recording" | "stopping";
-
 /** Names the phase in a start failure's detail. */
 const BEFORE_CAPTURE: Partial<Record<Phase, string>> = {
   preparing: "preparing capture",
@@ -55,81 +45,6 @@ const BEFORE_CAPTURE: Partial<Record<Phase, string>> = {
   countdown: "counting down",
   arming: "starting capture",
 };
-
-interface Session {
-  id: string;
-  phase: Phase;
-  /** Quality snapshot taken when the session was created. */
-  quality: QualitySettings;
-  /** Its countdown, by the choices read when the session was created, or again when Start took its Live preview; absent without one. */
-  countdown?: RecordingCountdown;
-  /** Whether the session records the system's sound (plan 101), a snapshot taken when the session was created. */
-  systemAudio: boolean;
-  /** The window recorded instead of a display (plan 103), a snapshot taken with `systemAudio`. */
-  window?: SessionWindow;
-  /** What it records of the microphone, and a switch of it (plans 074 and 079). */
-  microphone: RecordedMicrophone;
-  /** The engine told that the microphone stopped while recording. */
-  microphoneLost?: boolean;
-  /** Camera snapshot taken when the session was created (plan 075); absent is off. */
-  camera?: SessionCamera;
-  /** The engine told that the camera stopped while recording. */
-  cameraLost?: boolean;
-  /** The engine told that the camera gave no first frame in time (plan 090). */
-  cameraNotReady?: boolean;
-  /** What the camera does now (plan 090): absent until its first frame, which the engine tells as `cameraReady`. */
-  cameraState?: "ready" | "notReady" | "lost";
-  /** Hidden from the tray (D13); the camera stays open. */
-  cameraHidden?: boolean;
-  /**
-   * A Live preview's session (plan 075, D20), until Start takes it: the state stays idle, nothing is reported as a
-   * recording's, and its file is named again when Start takes it. `promote`: Start came before it was prepared.
-   */
-  preview?: { promote?: boolean };
-  /** The name Start gave a taken preview's file (D20), applied once its writer opens if it was still opening. */
-  claimedTarget?: string;
-  /** Muted from the Recording Studio (plan 075, D19), for this recording only. */
-  systemMuted?: boolean;
-  microphoneMuted?: boolean;
-  /** An editable recording (plan 087), read once when the session begins; it records every input as it comes (plan 097, D6). */
-  editable?: boolean;
-  /** Quit or sleep arrived before capture was prepared: cancel instead of counting down or recording. */
-  cancelOnPrepared?: CancelReason;
-  /** What `prepared` reported; carried on `captureStarted`. */
-  capture?: CaptureReport;
-  /** Monotonic times for the timing log. */
-  requestedAt: number;
-  recordSentAt?: number;
-  stopRequestedAt?: number;
-  hostStoppedAt?: number;
-  /**
-   * `stopped` arrived and the finalizer owns the attempt: late host errors and
-   * loss, a duplicate `stopped`, progress and display removal are ignored; only
-   * the engine's outcome for the file can still fail it.
-   */
-  finalizing: boolean;
-  /**
-   * A cancel, quit or sleep that came after `record` went out: capture stops as soon as it starts. Should it stop
-   * before a single frame, nothing was recorded, and that is the cancel, not a failed start.
-   */
-  stopOnStart?: CancelReason;
-  /** The engine reported bytes written; nothing written neither satisfies the first-media deadline nor counts as media. */
-  hasMedia: boolean;
-  writer?: RecorderWriter;
-  opening?: Promise<void>;
-  timer?: ReturnType<typeof setTimeout> | undefined;
-  /** Output folder. */
-  dir: string;
-  startedAt: string;
-  /** Set when the host confirmed capture and when stop was requested; carried on the terminal event. */
-  recordingAt?: string;
-  stoppingAt?: string;
-  /** That media keeps arriving and its drive keeps space, while it records. */
-  watch: RecordingWatch;
-  stoppedEarly?: EarlyStop;
-  /** Interruption evidence, from before the temporary file exists to the terminal outcome. */
-  sentinel: SessionSentinelTracker;
-}
 
 const DEFAULT_START_TIMEOUT_MS = 8000;
 /**
@@ -140,14 +55,7 @@ const DEFAULT_START_TIMEOUT_MS = 8000;
 export const START_CANCEL_GRACE_MS = 1000;
 const DEFAULT_CAPTURE_REQUEST_TIMEOUT_MS = 120_000;
 const MAX_NAME_ATTEMPTS = 10;
-/** A cleanup's file check that went unanswered (`withinCleanupCheck`). */
-const CHECK_UNANSWERED = Symbol("check unanswered");
 const DEFAULT_STOP_TIMEOUT_MS = 10_000;
-
-function errorCodeOf(cause: unknown, fallback: ErrorCode): ErrorCode {
-  const code = errnoCode(cause);
-  return isErrorCode(code) ? code : fallback;
-}
 
 export class Recorder {
   private _state: RecordingState = { type: "idle" };
@@ -167,8 +75,6 @@ export class Recorder {
    */
   private hungChecks = new Map<string, Promise<void>>();
   private readonly workChanged = new Set<() => void>();
-  /** Recordings whose capture stopped, still being finished (`saving`); the idle state no longer waits for them. */
-  private readonly savings = new Map<string, SavingRecording & { slowTimer: ReturnType<typeof setTimeout> }>();
   /** Shared by every caller while media stays pending, so repeated quits add no listeners. */
   private mediaSettled: Promise<void> | undefined;
   private readonly listeners = new Set<(event: RecorderEvent) => void>();
@@ -177,6 +83,8 @@ export class Recorder {
   > &
     RecorderDeps;
   private readonly health: RecordingHealth;
+  /** Saves, failures and cancels once their session has left; they never touch the state. */
+  private readonly outcomes: RecordingOutcomes;
 
   private readonly monotonic: () => number;
 
@@ -193,6 +101,14 @@ export class Recorder {
       ...deps,
     };
     this.health = { ...RECORDING_HEALTH, ...deps.health };
+    this.outcomes = new RecordingOutcomes({
+      now: this.deps.now,
+      monotonic: this.monotonic,
+      log: this.deps.log,
+      health: this.health,
+      publishFailure: this.deps.publishFailure,
+      emit: (event) => this.emit(event),
+    });
     deps.host.onMessage((message) => this.handleHostMessage(message));
     deps.host.onFailure((code, detail) => this.handleHostFailure(code, detail));
   }
@@ -222,7 +138,7 @@ export class Recorder {
 
   /** Recordings still being saved after their capture stopped, oldest first. */
   get saving(): readonly SavingRecording[] {
-    return [...this.savings.values()].map(({ sessionId, recordingPath, slow }) => ({ sessionId, recordingPath, slow }));
+    return this.outcomes.saving;
   }
 
   /**
@@ -230,7 +146,7 @@ export class Recorder {
    * without them leaves their sentinels, so the next launch reports each as possibly incomplete with its file kept.
    */
   get waitingOnlyForSaves(): boolean {
-    return this.session === undefined && this.savings.size > 0 && this.pendingWork === this.savings.size;
+    return this.session === undefined && this.outcomes.saving.length > 0 && this.pendingWork === this.outcomes.saving.length;
   }
 
   /** Resolves once `mediaPending` is false, at once when it already is; the same test quit waits on. */
@@ -777,11 +693,7 @@ export class Recorder {
       return;
     }
     if (blocker) {
-      const result: RecordingFailure = { id: randomUUID(), occurredAt: this.deps.now().toISOString(),
-        code: blocker, detail: "", outcome: "pending" };
-      await this.publishFailure(result);
-      await this.publishFailure({ ...result, outcome: "empty" });
-      this.emit({ type: "failed", code: blocker, detail: "", preflight: true });
+      await this.outcomes.refused(blocker);
       return;
     }
 
@@ -1121,7 +1033,7 @@ export class Recorder {
           this.session = undefined;
           session.countdown?.end();
           // Owned before idle is told: a quit that the idle state wakes must find the save still pending.
-          void this.track(() => this.finalize(session));
+          void this.track(() => this.outcomes.save(session));
           this.settle({ type: "idle" });
         } else {
           void this.fail(session.id, "capture_failed", "capture host ended capture without a stop request");
@@ -1207,18 +1119,7 @@ export class Recorder {
     this.deps.log(`recorder: session ${session.id} cancelled (${reason}) while ${BEFORE_CAPTURE[session.phase] ?? "opening the recording file"}`);
     // Owned before idle is published: a quit waiting on that state change
     // must also wait for the temporary file and the sentinel to go.
-    void this.track(async () => {
-      await session.opening?.catch(() => undefined);
-      try {
-        const kept = session.writer ? await this.withinCleanupCheck(session.writer.abandon()) : undefined;
-        if (kept === CHECK_UNANSWERED) this.deps.log(`recorder: cancelled session ${session.id} cleanup unanswered after ${this.health.cleanupCheckMs} ms; the drive may not be responding`);
-        else if (kept) this.deps.log(`recorder: cancelled session ${session.id} unexpectedly kept ${kept}`);
-      } catch (cause) {
-        this.deps.log(`recorder: cancelled session ${session.id} cleanup could not be confirmed: ${messageOf(cause)}`);
-      }
-      this.emit({ type: "cancelled", reason, session: this.trace(session) });
-      await session.sentinel.clear();
-    });
+    void this.track(() => this.outcomes.cancelled(session, reason));
     // The Studio's preview is gone with it.
     if (session.preview) this.emit({ type: "preview" });
     // Only an opened writer proves the folder usable again; a cancel while it is still being checked keeps the flag.
@@ -1230,95 +1131,6 @@ export class Recorder {
 
   private elapsed(since: number): number {
     return Math.round(this.monotonic() - since);
-  }
-
-  /**
-   * Saves a recording whose capture stopped, in the background: the state is idle already. Listed in `saving` while it
-   * runs, said to be slow once it outlives `saveSlowMs`, and never abandoned for being slow. Its outcome is reported
-   * like any session's, without touching the state, which may belong to the next recording by then.
-   */
-  private async finalize(session: Session): Promise<void> {
-    const writer = session.writer;
-    if (!writer) return;
-    const slowTimer = setTimeout(() => {
-      const entry = this.savings.get(session.id);
-      if (!entry) return;
-      this.deps.log(`recorder: session ${session.id} still saving to ${session.dir} after ${this.health.saveSlowMs} ms; the drive may not be responding`);
-      entry.slow = true;
-      this.emit({ type: "saving", saving: this.saving });
-      this.emit({ type: "savingSlow", dir: session.dir, session: this.trace(session) });
-    }, this.health.saveSlowMs);
-    this.savings.set(session.id, { sessionId: session.id, recordingPath: writer.recordingPath ?? "", slow: false, slowTimer });
-    this.emit({ type: "saving", saving: this.saving });
-    try {
-      await this.save(session, writer);
-    } finally {
-      this.endSaving(session);
-    }
-  }
-
-  /** The save has an outcome: it leaves `saving` before that outcome is told. Idempotent. */
-  private endSaving(session: Session): void {
-    const entry = this.savings.get(session.id);
-    if (!entry) return;
-    clearTimeout(entry.slowTimer);
-    this.savings.delete(session.id);
-    this.emit({ type: "saving", saving: this.saving });
-  }
-
-  private async save(session: Session, writer: RecorderWriter): Promise<void> {
-    const drainedAt = this.monotonic();
-    let finalPath: string;
-    try {
-      finalPath = await writer.finish();
-    } catch (cause) {
-      // The writer already removed the empty file: a stop that ended a cancelled start before its first frame recorded
-      // nothing, which is what the cancel asked for.
-      const reason = session.stopOnStart;
-      this.endSaving(session);
-      if (reason && cause instanceof Error && cause.cause === NO_MEDIA_DETAIL) {
-        this.deps.log(`recorder: session ${session.id} cancelled (${reason}) after record was sent; capture stopped before its first frame`);
-        this.emit({ type: "cancelled", reason, session: this.trace(session) });
-        await session.sentinel.clear();
-        return;
-      }
-      // Zero confirmed bytes arrive here as capture_start_failed; disk errors keep their code.
-      const code = errorCodeOf(cause, "output_write_failed"), detail = messageOf(cause);
-      this.deps.log(`recorder: session ${session.id} failed: ${code} ${detail}`);
-      await this.reportFailure(session, code, detail, this.deps.now().toISOString());
-      return;
-    }
-    let checkpointMs: number | undefined;
-    const checkpointAt = this.monotonic();
-    const checkpoint = session.sentinel.complete(finalPath);
-    if (checkpoint) { await checkpoint; checkpointMs = this.monotonic() - checkpointAt; }
-    const early = session.stoppedEarly ? ` (stopped early: ${EARLY_STOP_TEXT[session.stoppedEarly]})` : "";
-    this.deps.log(`recorder: session ${session.id} file finalized ${finalPath}${early}`);
-    this.logFinalizeTiming(session, drainedAt, checkpointMs);
-    this.endSaving(session);
-    this.emit({ type: "saved", path: finalPath, ...(session.stoppedEarly ? { stoppedEarly: session.stoppedEarly } : {}),
-      ...(session.microphoneLost ? { microphoneLost: true as const } : {}), ...(session.cameraLost ? { cameraLost: true as const } : {}),
-      ...(session.cameraNotReady ? { cameraNotReady: true as const } : {}),
-      ...(session.microphone.recorded.length > 1 ? { microphones: [...session.microphone.recorded] } : {}),
-      ...(session.editable ? { editable: true as const } : {}),
-      session: this.trace(session) });
-    await session.sentinel.clear();
-  }
-
-  /** Where the wait between stop and saved went; stop-to-ready itself is the state lines' interval. */
-  private logFinalizeTiming(session: Session, drainedAt: number, checkpointMs: number | undefined): void {
-    const timings = session.writer?.finishTimings;
-    const ms = (value: number | undefined): string => value === undefined ? "?" : String(Math.round(value));
-    const span = (from: number | undefined, to: number | undefined): number | undefined =>
-      from === undefined || to === undefined ? undefined : to - from;
-    this.deps.log(`recorder: session ${session.id} finalize timing: host ${ms(span(session.stopRequestedAt, session.hostStoppedAt))} ms, ` +
-      `writes ${ms(span(session.hostStoppedAt, drainedAt))} ms, flush ${ms(timings?.flushMs)} ms, ` +
-      `finalize ${ms(timings?.finalizeMs)} ms ${timings ? timings.fragmented === undefined ? "to plain MP4" : `kept fragmented (${timings.fragmented})` : "?"}, ` +
-      `close ${ms(timings?.closeMs)} ms, ` +
-      `publish ${ms(timings?.publishMs)} ms by ${timings?.method ?? "?"}${timings?.linkError ? ` (link ${timings.linkError})` : ""}, ` +
-      `cleanup ${ms(timings?.cleanupMs)} ms${timings?.cleanupError ? ` (temporary name kept: ${timings.cleanupError})` : ""}, ` +
-      `checkpoint ${ms(checkpointMs)} ms; ` +
-      `${session.writer?.bytesWritten ?? "?"} bytes`);
   }
 
   /**
@@ -1395,7 +1207,7 @@ export class Recorder {
     this.settle({ type: "idle", ...idleFlags });
     /** The idle this failure set; any later settle, folder change or failure replaces it, and with it the flag's owner. */
     const flaggedIdle = this.idleState;
-    const opened = await this.reportFailure(session, code, detail, occurredAt);
+    const opened = await this.outcomes.failed(session, code, detail, occurredAt);
     // A folder that answered only after the opening deadline (a drive waking, a slow share) is usable: the flag this
     // failure set would otherwise go on saying it is unavailable until another folder is chosen. Only while the flag is
     // still this failure's: a newer attempt, even one that failed on its own folder, decides (review pass 1, F1).
@@ -1403,73 +1215,6 @@ export class Recorder {
       this.deps.log(`recorder: session ${session.id} the output folder answered after the failure; it is usable again`);
       this.outputDirChanged();
     }
-  }
-
-  /**
-   * The failure's report and its file's outcome: the partial kept, or why not, then the failed event and the
-   * sentinel's removal. Resolves whether the session's folder opening finished after all. It never touches the state:
-   * a failure ends its session first, and a save in the background has no session left to end.
-   */
-  private async reportFailure(session: Session, code: ErrorCode, detail: string, occurredAt: string): Promise<boolean> {
-    const result: RecordingFailure = { id: randomUUID(), occurredAt,
-      code, detail, outcome: "pending", ...(session.writer?.recordingPath ? { recordingPath: session.writer.recordingPath } : {}) };
-    // Before the report, so a process that ends while the cleanup below still runs (a stalled share, then a force
-    // quit) has its leftover sentinel reported under this id, not as a second entry (review pass 1, F1).
-    const failing = session.sentinel.failing(result.id);
-    if (failing) await failing;
-    await this.publishFailure(result);
-    let partialPath: string | undefined;
-    let outcome: FailureOutcome = "empty";
-    /** The opening finished after all: its probe wrote to the folder, whatever else ended the attempt. */
-    let opened = false;
-    try {
-      opened = session.opening ? await session.opening.then(() => true, () => false) : false;
-      const kept = session.writer ? await this.withinCleanupCheck(session.writer.abandon()) : undefined;
-      if (kept === CHECK_UNANSWERED) {
-        this.deps.log(`recorder: session ${session.id} partial check unanswered after ${this.health.cleanupCheckMs} ms; the drive may not be responding`);
-        outcome = "unknown";
-      } else {
-        partialPath = kept;
-        outcome = session.writer?.preservationUncertain ? "unknown" : partialPath ? "partial" : "empty";
-        if (outcome === "unknown") partialPath = undefined;
-      }
-    } catch (cause) {
-      outcome = "unknown";
-      this.deps.log(`recorder: failure cleanup could not be confirmed: ${messageOf(cause)}`);
-    }
-    const { recordingPath: initialPath, ...settledResult } = result;
-    const candidate = initialPath ?? session.writer?.recordingPath;
-    await this.publishFailure({ ...settledResult, outcome,
-      ...(partialPath ? { partialPath } : {}),
-      ...(outcome === "unknown" && candidate ? { recordingPath: candidate } : {}),
-    });
-    this.emit({ type: "failed", code, detail, ...(partialPath === undefined ? {} : { partialPath }), outcome, session: this.trace(session) });
-    await session.sentinel.clear();
-    return opened;
-  }
-
-  /** `work`'s answer, or CHECK_UNANSWERED once `cleanupCheckMs` passed without one (a drive that stopped answering). */
-  private async withinCleanupCheck<T>(work: Promise<T>): Promise<T | typeof CHECK_UNANSWERED> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unanswered = new Promise<typeof CHECK_UNANSWERED>((resolve) => { timer = setTimeout(() => resolve(CHECK_UNANSWERED), this.health.cleanupCheckMs); });
-    try { return await Promise.race([work, unanswered]); }
-    finally { clearTimeout(timer); }
-  }
-
-  private async publishFailure(result: RecordingFailure): Promise<void> {
-    this.emit({ type: "failureStatus", result });
-    try { await this.deps.publishFailure?.(result); }
-    catch (cause) { this.deps.log(`recorder: failure result publication failed: ${messageOf(cause)}`); }
-  }
-
-  private trace(session: Session): SessionTrace {
-    const recordingPath = session.writer?.recordingPath;
-    return {
-      id: session.id,
-      ...(recordingPath ? { recordingPath } : {}),
-      ...(session.recordingAt ? { recordingAt: session.recordingAt } : {}),
-      ...(session.stoppingAt ? { stoppingAt: session.stoppingAt } : {}),
-    };
   }
 
   private clearTimer(session: Session): void {
