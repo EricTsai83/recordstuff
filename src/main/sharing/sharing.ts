@@ -68,6 +68,9 @@ export const PROGRESS_DRAW_MS = 250;
 /** `whenReady`'s answer when the version could not be made, as against the recording moving or going away. */
 export class VersionFailed extends Error {}
 
+/** Another file is at the recording's path by the time it is linked to. */
+class Replaced extends Error {}
+
 /** What a card's Video is doing, for the Recordings tab: preparing (a fraction done) or failed. Absent: ready or not asked. */
 /** `since`: when it was first asked for (epoch ms), so Share… can show at once what has been waiting a while. */
 export type VideoState = { state: "preparing"; progress: number; since?: number } | { state: "failed" };
@@ -488,6 +491,7 @@ export class Sharing {
       // A plain recording's Original is a link, made now: there is nothing to wait for.
       if (kind === "original") {
         const made = await this.make({ source, kind, progress: 0, generation: this.invalidated.get(source) ?? 0, moves: 0 }, described).catch((cause: unknown) => {
+          if (cause instanceof Replaced) throw cause;
           this.deps.log(`versions: no link to ${source} for its Original (${String(cause)}); giving the recording itself`);
           return undefined;
         });
@@ -642,7 +646,8 @@ export class Sharing {
       // A Sound waiting for this Video has come as far as its Video takes it.
       if (job.kind === "video") for (const waiting of this.queue) if (waiting.source === job.source && waiting.kind === "sound") waiting.progress = SOUND_AFTER_VIDEO;
     } catch (cause) {
-      // Renamed while it was looked at, or read by its path: made again from where it is now.
+      // Renamed while it was looked at, or read by its path: made again from where it is now. So is one that failed for
+      // another reason after a rename, once for each rename.
       await this.movesSettled();
       if (!running.cancelled && job.moves !== moves && this.stillWanted(job)) {
         this.queue.unshift({ ...job, progress: 0 });
@@ -672,15 +677,21 @@ export class Sharing {
   /**
    * A hard link in `dir` to the recording `described`, which the worker reads instead of the recording's path: it stays
    * that recording however often it is renamed and whatever takes its old name, also when the worker opens it again (a
-   * failed render made again in software, Windows). None on a volume the cache cannot link to (an external drive).
+   * failed render made again in software, Windows). None where it cannot be linked to: on another volume (an external
+   * drive), locked in Finder, or no longer there.
    */
   private async hold(source: string, described: Described, dir: string): Promise<string | undefined> {
     const held = path.join(dir, `source${path.extname(source)}`);
     try {
       await this.link(source, held);
     } catch { return undefined; }
-    if (identityKey(await sourceIdentity(held)) !== identityKey(described.identity)) throw new Error(`another file is at ${source} now`);
+    await this.same(held, described);
     return held;
+  }
+
+  /** Rejects unless the link made from the recording's path is to the recording `described`. */
+  private async same(link: string, described: Described): Promise<void> {
+    if (identityKey(await sourceIdentity(link)) !== identityKey(described.identity)) throw new Replaced(`another file is at ${described.identity.path} now`);
   }
 
   private link(from: string, to: string): Promise<void> {
@@ -764,6 +775,7 @@ export class Sharing {
         case "original": {
           content = `content${path.extname(source) || ".mp4"}`;
           await this.link(source, path.join(pending.dir, content));
+          await this.same(path.join(pending.dir, content), described);
           break;
         }
         case "sources": {

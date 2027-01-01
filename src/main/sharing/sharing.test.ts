@@ -854,14 +854,34 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(await sharing.handOut(file, "video")).toMatchObject(made);
   });
 
-  it("is made once from its new path when it is renamed before the cache links to it", async () => {
+  it.each([
+    ["its Video", "video", 1, false], ["its Video", "video", 1, true],
+    ["the Video its Sound is made from", "sound", 2, false], ["the Video its Sound is made from", "sound", 2, true],
+  ] as const)("makes %s once from its new path when it is renamed before the cache links to it (%s, link %i, no hard links: %s)", async (_what, kind, nth, without) => {
+    noLinks = without;
     const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
     edits.set(from, { removed: [[0, 9000]] });
-    linking = async () => { linking = undefined; await rename(from, to); };
-    sharing.prepare(from);
+    let links = 0;
+    linking = async () => { if (++links === nth) await rename(from, to); };
+    sharing.prepare(from, kind);
     await settle();
+    expect(await sharing.handOut(to, kind)).toMatchObject(made);
     expect(await contents(to, "video")).toEqual(["rendered the bytes of Meeting.mp4"]);
     expect(exports()).toHaveLength(1);
+  });
+
+  it("never gives another recording that takes the old name as its Original", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    edits.set(other, { removed: [[0, 18000]] });
+    linking = async () => {
+      linking = undefined;
+      await rename(from, to);
+      await rename(other, from);
+    };
+    await expect(sharing.handOut(from, "original")).rejects.toThrow("another file");
+    const given = await sharing.handOut(to, "original") as { file: string };
+    expect(fs.readFileSync(given.file, "utf8")).toBe("the bytes of Meeting.mp4");
   });
 
   it("keeps the recording's link out of the finished version when it cannot be removed", async () => {
