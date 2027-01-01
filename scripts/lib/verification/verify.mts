@@ -1,8 +1,7 @@
 /**
  * Pure logic for the recording verification toolkit
  * (docs/system-design/tooling.md): pair recordings with the app's session
- * records (or legacy `capture:` lines), turn ffprobe / ffmpeg output into
- * numbers, judge them against the threshold table and format the result. No
+ * records, turn ffprobe / ffmpeg output into numbers, judge them against the threshold table and format the result. No
  * I/O here; everything that runs a process lives in `media-tools.mts`.
  * Development only, never shipped.
  */
@@ -10,10 +9,9 @@ import path from "node:path";
 import { median as sharedMedian } from "./stats.mts";
 import type { SessionRecord } from "../../../src/shared/session-record.ts";
 import { CPU_BUDGET, ENCODER_SERVICE } from "./cpu-sampler.mts";
-import { isProcessStart, isSessionRecordLine, logMessage, parseSessionRecord, startLineRun } from "../runner/session-records.mts";
+import { logMessage, parseSessionRecord } from "../runner/session-records.mts";
 import {
   fitWithinCap,
-  isQualitySettings,
   type Dimensions,
   type QualitySettings,
   type ResolutionCap,
@@ -31,11 +29,11 @@ export interface TrackReport {
   channelCount?: number;
 }
 
-/** One session's requested settings and capture report: a capture record, or a legacy `capture:` line. */
+/** One session's requested settings and capture report, from its capture record. */
 export interface CaptureLogEntry {
   sessionId: string;
-  /** The launch that recorded it; absent for logs before session records. */
-  runId?: string;
+  /** The launch that recorded it. */
+  runId: string;
   requested: QualitySettings;
   track: TrackReport;
   targetVideoBps: number;
@@ -60,40 +58,8 @@ const numberOrUndefined = (text: string | undefined): number | undefined => {
   return Number.isFinite(value) ? value : undefined;
 };
 
-export function parseCaptureLine(line: string): CaptureLogEntry | undefined {
-  const match =
-    /recorder: session (\S+) capture: requested video=(\S+) cap=(\S+) fps=(\S+)(?: audio=\S+)?; track size=(\S+) fps=(\S+) sampleRate=(\S+)(?: Hz)? channels=(\S+); target videoBps=(\d+) audioBps=(\d+)(?:; warnings: (.*))?$/.exec(
-      line,
-    );
-  if (!match) return undefined;
-  // `audio=` appeared in logs before 2026-09-13 (the audio quality setting was removed); it is skipped.
-  const [, sessionId, video, cap, fps, size, trackFps, sampleRate, channels, videoBps, audioBps, warnings] = match;
-  const requested = { videoQuality: video, resolutionCap: cap, frameRate: Number(fps) };
-  if (!isQualitySettings(requested)) return undefined;
-  const track: TrackReport = {};
-  const sizeMatch = size === undefined ? undefined : /^(\d+)x(\d+)$/.exec(size);
-  if (sizeMatch) {
-    track.width = Number(sizeMatch[1]);
-    track.height = Number(sizeMatch[2]);
-  }
-  const frameRate = numberOrUndefined(trackFps);
-  if (frameRate !== undefined) track.frameRate = frameRate;
-  const rate = numberOrUndefined(sampleRate);
-  if (rate !== undefined) track.sampleRate = rate;
-  const channelCount = numberOrUndefined(channels);
-  if (channelCount !== undefined) track.channelCount = channelCount;
-  return {
-    sessionId: sessionId ?? "",
-    requested,
-    track,
-    targetVideoBps: Number(videoBps),
-    targetAudioBps: Number(audioBps),
-    warnings,
-  };
-}
-
-/** How a file's log metadata was found (plan 029); only `matched` and `legacy` carry an entry. */
-export type PairingStatus = "matched" | "legacy" | "ambiguous" | "conflict" | "unknown";
+/** How a file's log metadata was found (plan 029); only `matched` carries an entry. */
+export type PairingStatus = "matched" | "ambiguous" | "conflict" | "unknown";
 
 export interface LogPairing {
   status: PairingStatus;
@@ -248,149 +214,14 @@ function pairRecords(messages: LogMessage[], pairs: LogPairs): void {
   }
 }
 
-interface LegacySession {
-  entry?: CaptureLogEntry;
-  failed: boolean;
-  resolved: boolean;
-  /** Once an outcome could have belonged to it or another, no later line can prove which. */
-  tainted: boolean;
-  /** What its `failed: …` line will say. */
-  outcome?: string;
-}
-
-const EARLY_STOP = / \(stopped early: [^)]*\)$/;
-
-/**
- * One launch of a build before session records. Its human lines name the
- * session only on `recorder: session …` lines, so an outcome is accepted only
- * when nothing else could own it: a `file finalized` line, the one session
- * still recording, or the one unresolved failure whose `failed:` text matches.
- * Otherwise the file is ambiguous: two unresolved failures are never assigned
- * by which one printed first, because failure cleanup can end after the next
- * session started.
- */
-function pairLegacy(messages: LogMessage[], pairs: LogPairs, segment: number): void {
-  const sessions = new Map<string, LegacySession>();
-  const finalized = new Set<string>();
-  let token = 0;
-  const lone = (key: string): string => `legacy/${segment}/${key}/${token++}`;
-  const session = (id: string): LegacySession => {
-    const known = sessions.get(id) ?? { failed: false, resolved: false, tainted: false };
-    sessions.set(id, known);
-    return known;
-  };
-  const recording = (): LegacySession[] => [...sessions.values()].filter((s) => s.entry && !s.failed && !s.resolved);
-  const claim = (filePath: string, id: string, s: LegacySession): void => {
-    pairs.claim(filePath, s.entry
-      ? { key: `legacy/${segment}/${id}`, status: "legacy", entry: s.entry }
-      : { key: `legacy/${segment}/${id}`, status: "unknown", note: `session ${id} has no capture line in the available log` });
-  };
-  for (const { message, atMs } of messages) {
-    const capture = parseCaptureLine(message);
-    if (capture) {
-      const s = session(capture.sessionId);
-      s.entry ??= capture;
-      continue;
-    }
-    if (message === "state → recording" || message === "state → stopping") {
-      const [only, ...others] = recording();
-      if (only?.entry && others.length === 0 && Number.isFinite(atMs)) {
-        if (message === "state → recording") only.entry.recordingStartedAtMs = atMs;
-        else only.entry.stoppedAtMs = atMs;
-      }
-      continue;
-    }
-    const failedSession = /^recorder: session (\S+) failed: (.*)$/.exec(message);
-    if (failedSession?.[1] !== undefined) {
-      const s = session(failedSession[1]);
-      s.failed = true;
-      s.outcome = failedSession[2] ?? "";
-      continue;
-    }
-    const reclassified = /^recorder: session (\S+) start failure reported as (\S+): the writer retained (.*)$/.exec(message);
-    if (reclassified?.[1] !== undefined) {
-      const s = session(reclassified[1]);
-      const detail = s.outcome?.replace(/^\S+ ?/, "") ?? "";
-      s.outcome = `${reclassified[2]} ${reclassified[3]} (start ended: ${detail})`;
-      continue;
-    }
-    const final = /^recorder: session (\S+) file finalized (.+)$/.exec(message);
-    if (final?.[1] !== undefined && final[2] !== undefined) {
-      const s = session(final[1]);
-      const filePath = final[2].replace(EARLY_STOP, "");
-      s.resolved = true;
-      if (s.entry && s.entry.stoppedAtMs === undefined && Number.isFinite(atMs)) s.entry.stoppedAtMs = atMs;
-      finalized.add(filePath);
-      claim(filePath, final[1], s);
-      continue;
-    }
-    const saved = /^saved (.+)$/.exec(message);
-    if (saved?.[1] !== undefined) {
-      const filePath = saved[1].replace(EARLY_STOP, "");
-      if (finalized.has(filePath)) continue;
-      const candidates = recording();
-      const only = candidates.length === 1 ? candidates[0] : undefined;
-      if (only?.entry) {
-        only.resolved = true;
-        if (only.entry.stoppedAtMs === undefined && Number.isFinite(atMs)) only.entry.stoppedAtMs = atMs;
-        claim(filePath, only.entry.sessionId, only);
-      } else if (candidates.length > 1) {
-        pairs.claim(filePath, { key: lone("saved"), status: "ambiguous", note: `${candidates.length} legacy sessions could own this save` });
-      }
-      continue;
-    }
-    const failedLine = /^failed: (.*)$/.exec(message);
-    if (failedLine?.[1] !== undefined) {
-      const kept = / \(kept (.+)\)$/.exec(failedLine[1]);
-      const text = kept ? failedLine[1].slice(0, kept.index) : failedLine[1];
-      const unresolved = [...sessions.entries()].filter(([, s]) => s.failed && !s.resolved);
-      const matching = unresolved.filter(([, s]) => s.outcome === text);
-      // Text identifies the owner; without a match only a single unresolved failure can.
-      const owners = matching.length > 0 ? matching : unresolved.length === 1 ? unresolved : [];
-      const pool = owners.length > 0 ? owners : unresolved;
-      const [only] = pool;
-      if (only && pool.length === 1 && !only[1].tainted) {
-        only[1].resolved = true;
-        if (kept?.[1] !== undefined) claim(kept[1], only[0], only[1]);
-        continue;
-      }
-      // Several sessions could own this line, so none may later look like its unique owner.
-      for (const [, s] of pool) s.tainted = true;
-      if (owners[0]) owners[0][1].resolved = true;
-      if (kept?.[1] !== undefined) {
-        pairs.claim(kept[1], pool.length > 0
-          ? { key: lone("failed"), status: "ambiguous", note: `${pool.length > 1 ? pool.length : "several"} unresolved legacy failures could own this file` }
-          : { key: lone("failed"), status: "unknown", note: "no identifiable legacy session owns this failure line" });
-      }
-    }
-  }
-}
-
-/**
- * Pair recordings with their sessions. Launches that write session records
- * pair by run and session id; older launches (no run id in `start:`, no
- * records) use the conservative legacy association above. The two forms are
- * never mixed within one launch, so no outcome is counted twice.
- */
+/** Pair recordings with their sessions by the run and session id of the log's session records. */
 export function pairRecordingsWithLog(logText: string): LogPairs {
   const pairs = new LogPairs();
-  const segments: { structured: boolean; messages: LogMessage[] }[] = [{ structured: false, messages: [] }];
-  const all: LogMessage[] = [];
-  for (const raw of logText.split(/\r?\n/)) {
+  const messages = logText.split(/\r?\n/).map((raw): LogMessage => {
     const stamp = /^\[([^\]]*)\]\s*/.exec(raw);
-    const atMs = stamp?.[1] === undefined ? Number.NaN : Date.parse(stamp[1]);
-    const message = logMessage(raw);
-    if (isProcessStart(message)) segments.push({ structured: startLineRun(message) !== undefined, messages: [] });
-    const current = segments[segments.length - 1]!;
-    if (isSessionRecordLine(message)) current.structured = true;
-    const entry = { message, atMs };
-    current.messages.push(entry);
-    all.push(entry);
-  }
-  pairRecords(all, pairs);
-  segments.forEach((segment, index) => {
-    if (!segment.structured) pairLegacy(segment.messages, pairs, index);
+    return { message: logMessage(raw), atMs: stamp?.[1] === undefined ? Number.NaN : Date.parse(stamp[1]) };
   });
+  pairRecords(messages, pairs);
   return pairs;
 }
 
@@ -1197,16 +1028,14 @@ const resultLine = (checks: Check[]): string => {
  */
 export function describeRequested(entry: CaptureLogEntry | undefined, pairing?: LogPairing): string {
   if (!entry) {
-    return pairing && pairing.status !== "matched" && pairing.status !== "legacy"
+    return pairing && pairing.status !== "matched"
       ? `Log metadata ${pairing.status}${pairing.note ? `: ${pairing.note}` : ""}; checks against requested settings not judged`
       : "No matching session in log";
   }
   const q = entry.requested;
-  const association = pairing?.status === "legacy" ? "legacy log association" : undefined;
-  const caveats = [association, pairing?.note].filter(Boolean);
   return `Video ${q.videoQuality}, cap ${q.resolutionCap}, ${q.frameRate} fps; track ${entry.track.width ?? "?"}x${entry.track.height ?? "?"} @ ${entry.track.frameRate ?? "?"} fps, ${entry.track.sampleRate ?? "?"} Hz × ${entry.track.channelCount ?? "?"} channels; target ${mbps(entry.targetVideoBps)} / ${kbps(entry.targetAudioBps)}` +
     (entry.warnings ? `; warnings: ${entry.warnings}` : "") +
-    (caveats.length > 0 ? ` (${caveats.join("; ")})` : "");
+    (pairing?.note ? ` (${pairing.note})` : "");
 }
 
 /** Plain-text table for the terminal. */

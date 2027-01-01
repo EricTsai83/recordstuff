@@ -126,7 +126,7 @@ scripts:   runner, release ← verification ← audio;  runner, verification ←
 | 位置 | 用途 |
 | --- | --- |
 | `docs/system-design/` | 程式目前的行為，以及比單次修改活得久的決定與限制 |
-| `docs/verification/README.md` | 整理過的證據：量到什麼、數字與限制 |
+| `docs/verification/README.md` | 已記錄的證據放在哪裡 |
 | `docs/verification/releases/<version>.md` | 各版本的驗證事實 |
 | `docs/verification/measurements/` | `pnpm verify`、`matrix`、`acceptance*`、`audio:quality` 寫出的原始執行結果。已 gitignore，不可被納管文件連結 |
 | `docs/learning/` | 可獨立閱讀的 HTML 設計模式文章，以本專案為範例說明可遷移的設計判斷；是設計理由，不是目前行為。以撰寫時要求的語言寫成、不做鏡像；由 `docs/learning/README.md` 索引 |
@@ -189,5 +189,5 @@ App 的更新檢查讀取本網站的 `release.json`，因此 `scripts/lib/relea
 - Renderer 樣式（[三層](desktop.md#設定視窗)）：顏色是 `ui.css` 的 token（`:root` 與 `.dark`）；對 primitive 的改動是 `components/ui/` 中的 variant 或 prop；頁面自己的版面是呼叫端的 utilities，或 `ui.css` `@layer components` 中的規則。尺寸也是 token：間距 `--spacing(n)`（TSX 用 Tailwind 的數字名稱）、字級 `var(--text-*)`、圓角 `var(--radius-*)`（[刻度](desktop.md#設定視窗)，plan 102）。`tests/style-guard.test.ts` 讓其他地方不出現顏色、列出的幾何以外的像素尺寸，以及 `[data-slot]` selector。
 - 手動或由 CI 執行的工具：入口放 `scripts/`，邏輯放進它所屬的 `scripts/lib/` 分組以便測試。
 - 關於行為的長期結論：`docs/system-design/`，並在同一次修改更新繁體中文鏡像。
-- 執行結果的證據：在 `docs/verification/README.md` 摘要；原始輸出留在已忽略的 `measurements/`。
+- 執行結果的證據：摘要寫在 pull request，發布則寫在發布紀錄；原始輸出留在已忽略的 `measurements/`。
 - 尚未完成的工作：不放在這裡的檔案。多數工作直接開 pull request，需要維護者決定或要分成多個 pull request 的工作才有 GitHub issue；合併的 pull request 就是該次修改的紀錄（[AGENTS.md](../../../AGENTS.md#issues-skills-and-delivery)）。

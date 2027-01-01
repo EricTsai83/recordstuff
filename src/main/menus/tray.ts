@@ -363,7 +363,7 @@ export class AppTray {
    * never appeared, with nothing in the log to say whether the app or the OS
    * dropped it — on macOS `UNUserNotificationCenter` can refuse an unsigned
    * or ad-hoc-signed build outright. Electron's `failed` event is the only
-   * trace, so it goes to the log; signed-build evidence is in docs/verification/README.md.
+   * trace, so it goes to the log.
    */
   private show(text: { title: string; body: string }, onClick?: () => void, always = false): void {
     if (this.destroyed) return;

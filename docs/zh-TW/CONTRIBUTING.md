@@ -76,7 +76,7 @@ App 文案位於 `src/shared/i18n.ts`。新增或修改文案時，同步更新�
 
 [驗收指南](acceptance.md)定義共用案例、收尾及報告；[工具指南](system-design/tooling.md)說明簽章、FFmpeg／ffprobe、媒體分析與專用 runner。完整 App 驗收保存錄影、還原設定並確認退出後，讓受測 App 保持關閉。開發期間已授權按需停止錄影、退出、重啟或重建 RecordStuff，不需另行確認。
 
-分開回報真正檢查、範圍排除及必要但未驗項目。自動化檢查不能證明螢幕／系統音訊擷取。`docs/verification/measurements/` 原始結果已 gitignore，只在本機；透過[驗證索引](verification/README.md)保留長期結論。
+分開回報真正檢查、範圍排除及必要但未驗項目。自動化檢查不能證明螢幕／系統音訊擷取。`docs/verification/measurements/` 原始結果已 gitignore，只在本機；值得保留的結論該寫在哪裡，見[驗證索引](verification/README.md)。
 
 ## 發布（維護者）
 

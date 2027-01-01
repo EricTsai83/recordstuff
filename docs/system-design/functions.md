@@ -477,8 +477,7 @@ See [tooling](tooling.md) for pipeline and thresholds. These tools are developme
 | Functions | Contract |
 | --- | --- |
 | numberOrUndefined, parseRatio | Parse numeric values/fractions or return undefined |
-| parseCaptureLine | Extract requested/track/target/warnings from capture log |
-| pairRecordingsWithLog, LogPairs.lookup, normalizeRecordingPath | Pair session records by run and session id, older launches by conservative legacy association; look a file up by normalized full path, by name only when one session names it; report matched/legacy/ambiguous/conflict/unknown |
+| pairRecordingsWithLog, LogPairs.lookup, normalizeRecordingPath | Pair session records by run and session id; look a file up by normalized full path, by name only when one session names it; report matched/ambiguous/conflict/unknown |
 | parseAutorecordOutcome | Extract saved/failed outcome |
 | parseFrameTimes, frameStats | Parse PTS and measure per-interval gaps/drops without crossing unsampled regions |
 | dropEofClosures | Remove detector closure artifacts near EOF |

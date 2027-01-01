@@ -79,7 +79,7 @@ Run `git diff --check` for every change. During development, use `pnpm test:scop
 
 The [acceptance guide](docs/acceptance.md) defines shared cases, cleanup and reporting. The [tooling guide](docs/system-design/tooling.md) covers signing, FFmpeg/ffprobe, media analysis and specialized runners. Complete app rounds leave the tested app closed after saving, restoring settings and confirming exit. During development, stopping recordings and quitting/restarting/rebuilding RecordStuff as needed is authorized without additional confirmation.
 
-Report actual checks, scope-based exclusions, and required-but-unverified cases separately. Automated checks do not prove screen/system-audio capture. Raw results under `docs/verification/measurements/` are gitignored and local; preserve durable conclusions through the [verification index](docs/verification/README.md).
+Report actual checks, scope-based exclusions, and required-but-unverified cases separately. Automated checks do not prove screen/system-audio capture. Raw results under `docs/verification/measurements/` are gitignored and local; the [verification index](docs/verification/README.md) says where conclusions worth keeping go.
 
 ## Releasing (maintainers)
 

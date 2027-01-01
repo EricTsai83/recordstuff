@@ -480,8 +480,7 @@ Rust 測試放在程式碼旁（`core/tests.rs`、`#[cfg(test)]` 模組、`pipel
 | 函式 | 契約 |
 | --- | --- |
 | `numberOrUndefined(text)`、`parseRatio(text)` | 字串／分數 → 有效數值，無效回 undefined |
-| `parseCaptureLine(line)` | capture log → requested／track／target／warnings |
-| `pairRecordingsWithLog(text)`、`LogPairs.lookup(file)`、`normalizeRecordingPath(path)` | session record 依 run 與 session id 配對，舊版啟動用保守的舊版關聯；以正規化完整路徑查檔，只有單一 session 指名同名檔時才用檔名；回報 matched／legacy／ambiguous／conflict／unknown |
+| `pairRecordingsWithLog(text)`、`LogPairs.lookup(file)`、`normalizeRecordingPath(path)` | session record 依 run 與 session id 配對；以正規化完整路徑查檔，只有單一 session 指名同名檔時才用檔名；回報 matched／ambiguous／conflict／unknown |
 | `parseAutorecordOutcome(text)` | autorecord log → saved 或 failed |
 | `parseFrameTimes(csv)`、`frameStats(intervals, fps)` | PTS 解析，分區計算間隔／掉幀，不跨區間假算缺片 |
 | `dropEofClosures(times, duration)` | 移除太靠近 EOF 的偵測器收尾假標記 |
