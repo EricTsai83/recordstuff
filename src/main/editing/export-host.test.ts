@@ -262,3 +262,69 @@ describe("the export worker's supervisor", () => {
     await expect(inspected).rejects.toMatchObject({ code: "export_engine_missing" });
   });
 });
+
+describe("however a request ends, at whatever step", () => {
+  type Ctx = ReturnType<typeof setup>;
+  const steps: Record<string, (ctx: Ctx) => Promise<Child>> = {
+    "while its worker starts": async (ctx) => { await vi.advanceTimersByTimeAsync(0); return ctx.children[0]!; },
+    "just sent": ready,
+    "after a ping": async (ctx) => { const child = await ready(ctx); await vi.advanceTimersByTimeAsync(2000); return child; },
+    "while a cancel waits for it": async (ctx) => { const child = await ready(ctx); ctx.host.cancel(); await vi.advanceTimersByTimeAsync(500); return child; },
+  };
+  // The code each gives a request not yet sent, and one sent.
+  const ends: Record<string, { by: (ctx: Ctx, child: Child) => Promise<void> | void; starting: string; sent: string }> = {
+    "cancelled, the worker never answering": { by: async (ctx) => { ctx.host.cancel(); await vi.advanceTimersByTimeAsync(1000); }, starting: "cancelled", sent: "cancelled" },
+    "the worker crashes": { by: (_ctx, child) => { child.emit("exit", 139); }, starting: "export_engine_missing", sent: "export_worker_crashed" },
+    "the app quits": { by: (ctx, child) => { ctx.host.close(); expect(child.killed, "before quit goes on").toBe(true); }, starting: "cancelled", sent: "cancelled" },
+  };
+  for (const [step, reach] of Object.entries(steps)) for (const [name, { by, starting, sent }] of Object.entries(ends)) {
+    it(`${step}: ${name}, and nothing of it is left`, async () => {
+      const ctx = setup();
+      const exported = ctx.host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined);
+      exported.catch(() => undefined);
+      const child = await reach(ctx);
+      await by(ctx, child);
+      await expect(exported).rejects.toMatchObject({ code: step === "while its worker starts" ? starting : sent });
+      expect(ctx.host.exporting).toBe(false);
+      // A cancel before the worker had the request leaves the worker for the next one; the view's close ends it.
+      ctx.host.closeIdle();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount(), "timers left").toBe(0);
+      expect(child.sent.filter((m) => m.type === "export")).toHaveLength(step === "while its worker starts" ? 0 : 1);
+      const next = ctx.host.inspect({ source: "/a.mp4", removed: [] });
+      const again = await ready(ctx);
+      expect(ctx.children, "a new worker serves the next request").toHaveLength(2);
+      again.deliver({ type: "inspected", id: again.last("inspect"), plan });
+      await expect(next).resolves.toEqual(plan);
+    });
+  }
+
+  it("answered: it is over at once, and the idle worker costs no timer", async () => {
+    const ctx = setup();
+    const exported = ctx.host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined);
+    const child = await ready(ctx);
+    child.deliver({ type: "exported", id: child.last("export"), result: { plan, bytes: 1, reencodedFrames: 0, reencodedPackets: 0 } });
+    expect(ctx.host.exporting).toBe(false);
+    await exported;
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(child.sent.filter((m) => m.type === "ping")).toEqual([]);
+    expect(child.killed).toBe(false);
+  });
+
+  it("never ready: the worker is ended and the request says the engine is missing", async () => {
+    const ctx = setup();
+    const inspected = ctx.host.inspect({ source: "/a.mp4", removed: [] });
+    inspected.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(inspected).rejects.toMatchObject({ code: "export_engine_missing" });
+    expect(ctx.children[0]!.killed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("no worker could be forked: it fails as any request does, and is not left in flight", async () => {
+    const host = new ExportHost({ entryPath: "/out/main/export-process.js", addonPath: "/engine.node", fork: () => { throw new Error("no more processes"); } });
+    await expect(host.export({ source: "/a.mp4", output: "/.a.part", removed: [] }, () => undefined)).rejects.toMatchObject({ code: "export_engine_missing" });
+    expect(host.exporting).toBe(false);
+  });
+});
