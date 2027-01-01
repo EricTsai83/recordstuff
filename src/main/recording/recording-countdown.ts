@@ -89,7 +89,7 @@ export class RecordingCountdown {
     });
   }
 
-  /** The recording goes on, was cancelled or failed: no timer fires any more and the overlay is gone. Idempotent. */
+  /** The recording goes on, was cancelled or failed: clears the timers set so far and closes the overlay. Idempotent. */
   end(): void {
     this.clearTimers();
     this.closeOverlay();

@@ -95,7 +95,7 @@ Session 有三個部分各自擁有自己的狀態，每個 session 各一個物
 | 類別／方法 | 契約與副作用 |
 | --- | --- |
 | [`RecordingCountdown`](../../../src/main/recording/recording-countdown.ts)`.prepare` / `begin` | 提前建立 overlay／顯示第一個數字，並從同一個單調時間起點排好每個 tick、dismissal 與 N 秒 |
-| `RecordingCountdown`：overlay 與 `end` | 在上限內等 overlay 確認離開（逾時則關閉並寫 log），N 秒已過且 overlay 已消失才呼叫 `onDone`；presenter 拋出的錯誤只記 log；`end` 清除 timer 並只關閉 overlay 一次 |
+| `RecordingCountdown`：overlay 與 `end` | 在上限內等 overlay 確認離開，記錄結果後關閉 overlay，N 秒已過且 overlay 已消失才呼叫 `onDone`；presenter 拋出的錯誤只記 log；`end` 清除 timer 並只關閉 overlay 一次 |
 | [`RecordingWatch`](../../../src/main/recording/recording-watch.ts)`.mediaArrived` | 媒體開始後兩次 progress 之間的 timer：警告門檻記錄一次，第二門檻呼叫 `onStalled`，session 以 capture_failed 失敗 |
 | `RecordingWatch.watchDisk` | 錄影中以單一不重疊 timer 查詢可用空間；低於警告門檻記錄一次，低於停止門檻呼叫 `onDiskLow`，只要求一次正常停止（`stoppedEarly: "lowDisk"`）；查詢失敗記錄一次 |
 | `RecordingWatch.stopWatchingDisk` / `end` | 取消可用空間查詢／取消查詢與停滯 timer |

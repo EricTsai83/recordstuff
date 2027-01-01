@@ -95,7 +95,7 @@ Three parts of a session own their own state, one object per session, and tell t
 | Class/method | Contract |
 | --- | --- |
 | [RecordingCountdown](../../src/main/recording/recording-countdown.ts).prepare / begin | Build the overlay ahead of time / show the first digit and schedule every tick, the dismissal and N seconds from one monotonic anchor |
-| RecordingCountdown: overlay and end | Await the overlay's dismissal within its bound (then close it and log) and call `onDone` once N seconds passed and the overlay is gone; log what the presenter throws; `end` clears the timers and closes the overlay once |
+| RecordingCountdown: overlay and end | Await the overlay's dismissal within its bound, log how it ended, close the overlay, and call `onDone` once N seconds passed and the overlay is gone; log what the presenter throws; `end` clears the timers and closes the overlay once |
 | [RecordingWatch](../../src/main/recording/recording-watch.ts).mediaArrived | Timer between progress reports after media began: log once at the warning bound, `onStalled` at the second, which fails the session with capture_failed |
 | RecordingWatch.watchDisk | While recording, poll free space on one non-overlapping timer; log once below the warning threshold, `onDiskLow` below the stop threshold, which requests one normal stop (`stoppedEarly: "lowDisk"`); a failed poll logs once |
 | RecordingWatch.stopWatchingDisk / end | Cancel the free-space poll / the poll and the stall timer |
