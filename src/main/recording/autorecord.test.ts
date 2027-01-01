@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_QUALITY } from "../../shared/quality";
 import type { RecordingState } from "../../shared/state";
 import { MAX_AUTORECORD_SECONDS, parseAutoRecord, runAutoRecord, type AutoRecordDeps } from "./autorecord";
-import type { RecorderEvent } from "./recorder";
+import type { RecorderEvent } from "./recorder-contract";
 
 describe("parseAutoRecord", () => {
   it("is ignored when packaged or absent", () => {

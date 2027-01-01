@@ -7,7 +7,7 @@
 import { FileWriteError } from "../../src/main/recording/file-writer";
 import { EngineFileWriter } from "../../src/main/recording/engine-file-writer";
 import type { EngineFileReport } from "../../src/shared/protocol";
-import type { RecorderHost } from "../../src/main/recording/recorder";
+import type { RecorderHost } from "../../src/main/recording/recorder-contract";
 import type { ResultStorage } from "../../src/main/recording/recording-result-store";
 import type { RecordingFailure, RecordingResult } from "../../src/shared/recording-result";
 import { FAULT_MODES, isFaultMode, type FaultName, type Faults, type HoldTarget } from "./controlled-modes";

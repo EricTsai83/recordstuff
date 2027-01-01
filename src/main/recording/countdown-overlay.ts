@@ -14,7 +14,7 @@
  */
 import { BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
 import { COUNTDOWN_NOTICE_QUERY, COUNTDOWN_SOUND_QUERY, COUNTDOWN_TIMING, COUNTDOWN_VALUE_CHANNEL, overlayBounds, windowOverlayBounds, type CountdownValue, type Rectangle } from "../../shared/countdown";
-import type { CountdownPresentation, CountdownPresenter } from "./recorder";
+import type { CountdownPresentation, CountdownPresenter } from "./recorder-contract";
 
 export interface OverlayDisplay {
   id: string;

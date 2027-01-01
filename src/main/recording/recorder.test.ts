@@ -12,7 +12,9 @@ import { DEFAULT_QUALITY, type CaptureReport, type QualitySettings } from "../..
 import type { RecordingState } from "../../shared/state";
 import { DEFAULT_CAMERA_LAYOUT } from "../../shared/camera-layout";
 import type { RecordingFailure } from "../../shared/recording-result";
-import { Recorder, formatTimestamp, type CountdownPresentation, type CountdownPresenter, type RecorderDeps, type RecorderEvent, type RecorderHost, type RecorderWriter, type SessionCamera, type SessionCapture, type SessionWindow } from "./recorder";
+import { Recorder } from "./recorder";
+import type { CountdownPresentation, CountdownPresenter, RecorderDeps, RecorderEvent, RecorderHost, RecorderWriter, SessionCamera, SessionCapture, SessionWindow } from "./recorder-contract";
+import { formatTimestamp } from "./recording-name";
 import { COUNTDOWN_TIMING } from "../../shared/countdown";
 import { SessionSentinels, type SessionSentinel } from "./session-sentinel";
 

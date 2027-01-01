@@ -270,7 +270,7 @@ async function readMenu(c: TrayCase, state: TrayState, language: Language): Prom
   return menu.items;
 }
 
-/** `YYYY-MM-DD HH-MM-SS` of an app-named recording (recorder.ts formatTimestamp), comparable as text; undefined for other names. */
+/** `YYYY-MM-DD HH-MM-SS` of an app-named recording (recording-name.ts formatTimestamp), comparable as text; undefined for other names. */
 function stampOf(file: string): string | undefined {
   return /^(\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2})(?:-\d+)?\.mp4$/.exec(path.basename(file))?.[1];
 }

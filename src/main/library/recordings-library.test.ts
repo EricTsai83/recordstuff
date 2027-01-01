@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LENGTHS_PUBLISH_MS, MoveFailure, RecordingsLibrary, type LibraryDeps, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, UNDO_TRASH_MS, WATCH_SETTLE_MS, fileId, isFolderName, isListedName, listsAgain, parseRange, relists, stampedTime } from "./recordings-library";
-import { formatTimestamp } from "../recording/recorder";
+import { formatTimestamp } from "../recording/recording-name";
 import { sourceIdentity } from "../editing/edit-store";
 
 let dir: string;
