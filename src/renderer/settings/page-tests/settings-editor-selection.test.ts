@@ -12,8 +12,8 @@ import { normalizeRanges, type EditorChoice, type EditorView, type EditRange } f
 const item: LibraryItemView = { id: "a", day: "Today", title: "Talk", name: "Talk.mp4", time: "2:02 PM", duration: "0:10", size: "18 MB",
   thumbnail: "recordstuff-media://thumb/a?v=1", video: "recordstuff-media://video/a?v=1" };
 const S = 90_000;
-/** 30 frames a second but for a still screen just after 4 s, so 10 a second over its length: a cut at 4.1 s goes to 4.067 s. */
-const frames = Array.from({ length: 301 }, (_, index) => index * (S / 30)).filter((at) => at <= 4.07 * S || at >= 4.2 * S);
+/** Ten frames a second over its length, not evenly, as a screen that changes now and then: the one near 4.1 s came at 4.07 s. */
+const frames = Array.from({ length: 101 }, (_, index) => (index === 41 ? 4.07 * S : index * (S / 10)));
 const nearest = (at: number): number => frames.reduce((best, start) => (Math.abs(start - at) < Math.abs(best - at) ? start : best));
 const CUT = nearest(4.1 * S);
 const ready = (removed: EditRange[], revision: number): EditorView => ({ id: "a", state: "ready", timescale: S, duration: 10 * S, seconds: 10,
