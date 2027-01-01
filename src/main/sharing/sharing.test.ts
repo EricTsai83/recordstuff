@@ -782,6 +782,22 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(await sharing.handOut(to, "video")).toMatchObject(made);
   });
 
+  it("goes on when it is held before it says how far it is, and renamed meanwhile", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    sharing.pace({ held: "Low Power Mode", careful: false });
+    await rename(from, to);
+    await sharing.sweep(dir);
+    sharing.pace({ careful: false });
+    runner.release();
+    await settle();
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports()).toHaveLength(1);
+  });
+
   it("goes on when only the case of its name changes", async () => {
     const from = recording("meeting.mp4"), to = path.join(dir, "Meeting.mp4");
     edits.set(from, { removed: [[0, 9000]] });

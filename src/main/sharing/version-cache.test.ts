@@ -182,7 +182,7 @@ describe("the version cache (plan 100)", () => {
   ])("finds the version of a recording %s at the next launch (2027-01-01)", async (_what, [first, second]) => {
     const at = (name: string): string => path.join(root, `${name}.mp4`);
     const versions = cache();
-    const { rename, stat } = fs.promises;
+    const { open, rename, stat } = fs.promises;
     let moves = 0;
     let last: Promise<void> | undefined;
     const back = second === "a";
@@ -194,15 +194,18 @@ describe("the version cache (plan 100)", () => {
       const entry = path.basename(String(from)).startsWith(".part-");
       if (entry && back) await versions.moved(at(first!), at(second!));
       else if (entry) await versions.moved(at("a"), at(first!));
-      else if (!back && !String(to).includes(".part-") && !last) {
-        // The first rename's write is slow: one that does not wait for it is done before it.
-        last = versions.moved(at(first!), at(second!));
-        await Promise.race([last, new Promise((resolve) => setTimeout(resolve, 50))]);
-      }
       return rename(from, to);
     });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      if (!back && !String(args[0]).includes(".part-") && !last) {
+        // The first rename's write is slow to start: a later one that does not wait for it is done before it.
+        last = versions.moved(at(first!), at(second!));
+        await Promise.race([last, new Promise((resolve) => setTimeout(resolve, 200))]);
+      }
+      return open(...args);
+    });
     let key: string;
-    try { key = await made(versions, at("a"), "video", 1); await last; } finally { sized.mockRestore(); placed.mockRestore(); }
+    try { key = await made(versions, at("a"), "video", 1); await last; } finally { for (const spy of [sized, placed, written]) spy.mockRestore(); }
     fs.writeFileSync(at(second!), "the recording");
     expect(versions.get(key)?.source).toBe(at(second!));
     const next = cache();
