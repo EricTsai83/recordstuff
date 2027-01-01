@@ -24,12 +24,21 @@
 | `focusApp()` | 對話框或視窗出現前先讓選單列 App 取得前景（macOS），避免開在最前面的 App 後方 |
 | `showSavedRecording(path)` | 存檔通知的點擊：重新列出資料夾並開啟「錄影檔」、帶出那段錄影；若之後被移動或刪除，則顯示資料夾目前的內容 |
 | `revealLog()` | 有 log 選檔，沒有則開 logs 目錄；開啟失敗留 log |
-| `changeOutputDir()` | 系統對話框 → 保存使用者選擇，失敗通知；成功清位置錯誤並 refresh |
+| `changeOutputDir()` | `FolderUpkeep.chooseFolder` → 保存使用者選擇，失敗通知；成功清位置錯誤並 refresh |
 | `openOutputDir()` | 設定中儲存位置的「在 Finder 中顯示」：以 `shell.openPath`、原生警告、App focus 與經 settled 檢查的 `changeOutputDir` 組成 `createOutputFolderOpener` |
 
 [main/library/output-folder.ts](../../../src/main/library/output-folder.ts)：`createOutputFolderOpener` 回傳同時只進行一次的開啟動作。先 stat 資料夾：是資料夾就開啟；不存在的已知預設資料夾，只在上層資料夾存在時以非遞迴 `mkdir` 建立；不存在的自訂資料夾、檔案、建立被拒、無法讀取的路徑或 Finder 失敗，都變成一則附路徑、詳細資訊與「更改儲存位置／取消」的在地化警告；錄影工作仍在進行時，改為記入 log 並由 `CaptureNotices` 保留成通知告知，因為模態警告會卡住那些工作。存取被拒時仍先請 Finder 開啟。永遠不寫入設定；重複點擊會併入進行中的那次，警告開著時把它帶到前景。`nodeOutputFolderFs` 是真正的 stat／mkdir 邊界。
 
-事件：uncaughtException 留 log，第一次另顯示對話框；unhandledRejection 留 log；`main()` 失敗時留 log、顯示對話框並結束程序。Recorder state／saved／captureStarted／failed／permissionRequested 分別更新 Tray、發通知、處理降級與失效授權。tray 左鍵與全域快捷鍵共用同一個 `toggle` closure。Recorder 取得 `fs.statfs` 可用空間與 `userData/recording-sessions` sentinel；啟動時經由歷史還原回報遺留 sentinel，`powerMonitor` 的 suspend／resume 連同進行中 session 寫入 log。before-quit 忙碌時等待 shutdown；will-quit 釋放快捷鍵與其他資源。
+事件：uncaughtException 留 log，第一次另顯示對話框；unhandledRejection 留 log；`main()` 失敗時留 log、顯示對話框並結束程序。Recorder state／saved／captureStarted／failed／permissionRequested 分別更新 Tray、發通知、處理降級與失效授權。tray 左鍵與全域快捷鍵共用同一個 `toggle` closure。Recorder 取得 `fs.statfs` 可用空間與 `userData/recording-sessions` sentinel；啟動時經由歷史還原回報遺留 sentinel，`powerMonitor` 的 suspend／resume 連同進行中 session 寫入 log。before-quit 以結束協調器執行 `QuitSteps`，忙碌時等待；will-quit 釋放快捷鍵與其他資源。
+
+App 有四個部分擁有自己的狀態，`index.ts` 只負責接線：
+
+| 類別 | 契約與副作用 |
+| --- | --- |
+| [`QuitSteps`](../../../src/main/app/quit-steps.ts) | 協調器的各步驟：先結束分享、剪輯與錄影工作，再於 5 秒內寫完設定、視窗大小、垃圾桶、剪輯與 log，最後是失敗歷史；延後結束時說明在等什麼。`withoutWaiting`：除了存檔還有其他工作時拒絕；否則從此不再開始任何新工作（`QuitStatus.inProgress`），做完同樣的寫入後結束 |
+| [`HandOver`](../../../src/main/sharing/hand-over.ts) | `drag` 給出影片，按住 ⌥ 則給原始檔；`share` 開啟、拖曳、拷貝或儲存所選版本。拖曳需要每個檔案都已備妥，否則一個也不開始；各自回覆未能進行的原因 |
+| [`VersionPacing`](../../../src/main/sharing/version-pacing.ts) | 把 main 得知的事交給 governor：擷取狀態、錄影健康狀況、過熱；準備版本期間立即並每 30 秒讀取低耗電模式，閒置時不讀 |
+| [`FolderUpkeep`](../../../src/main/sharing/folder-upkeep.ts) | 追蹤輸出資料夾，在變動或列出之後執行整理檢查；`chooseFolder` 詢問舊資料夾的剪輯如何處理，`folderChanged` 照答案執行 |
 
 [資料重設與清除](../../../src/main/app/data-cleanup.ts)：`SettingsStore.resetOlderFormat()` 在啟動時將舊設定重設為目前預設值並保留原檔；較新版本拒絕覆寫。`DataCleanupRequest.request()` 管理原生確認與前後的 settle 檢查；`prepareDataCleanup()` 在退出已允許時提交一次性清除程序，等父程序退出才刪除 App 資料並保護錄影。`waitForDataCleanup()` 防止重新啟動與清除同時寫入。
 

@@ -47,7 +47,8 @@ Inside the capture process, the Rust module (`native/capture`, built into `recor
 
 | Module | Owns | Does not own |
 | --- | --- | --- |
-| `main/index.ts` | App lifecycle, composition, the engine host's wiring (entry and `.node` paths, display choice, own PIDs, the system-UI switch, Windows window exclusion), quit coordination | Capture, encoding or file bytes |
+| `main/index.ts` | App lifecycle, composition, the engine host's wiring (entry and `.node` paths, display choice, own PIDs, the system-UI switch, Windows window exclusion) | Capture, encoding or file bytes |
+| `main/app/quit-coordinator.ts` / `quit-steps.ts` | When a quit runs, is joined, deferred or admitted / what each of its steps ends, writes and says | Ending the recording itself, which is the recorder's `shutdown` |
 | `main/actions/actions.ts` | What every `AppAction` does, behind the quit gate and each preference's lock | Constructing collaborators or holding state of its own |
 | `main/recording/recorder-contract.ts` | What the recorder needs from its collaborators and the events it sends; types only | Running code |
 | `main/recording/recorder.ts` | Authoritative RecordingState, session IDs, ordering, deadlines, when an attempt is cancelled or fails, and what each session part below decides | Electron or DOM APIs |

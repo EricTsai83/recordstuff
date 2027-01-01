@@ -34,7 +34,18 @@ export class QuitStatus {
   /** Each deferral clears only its own line: a later quit may have replaced it. */
   private token = 0;
 
+  /**
+   * Quit Without Waiting for the Save was chosen: from that moment nothing may start, whatever the ordinary quit
+   * does meanwhile (a deferral reopens admission), since the exit that follows would end a new recording unsaved.
+   */
+  leavingWithoutSaves = false;
+
   constructor(private readonly deps: QuitStatusDeps) {}
+
+  /** RecordStuff is quitting one way or the other: nothing new may start. */
+  get inProgress(): boolean {
+    return this.requested || this.leavingWithoutSaves;
+  }
 
   /** A quit starts with recording work, holding everything `end` releases. */
   begin(): void {

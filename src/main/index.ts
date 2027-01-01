@@ -8,8 +8,8 @@ import { packaged } from "./app/startup-guard";
 import { createPreferenceActions } from "./settings/preferences";
 import { DEFAULT_AUDIO_VOLUME } from "../shared/audio-volume";
 import { DIAGNOSTICS_ENV } from "../shared/pipeline-histogram";
-import { createHistoryQuit, createQuitFeedback } from "./app/quit-feedback";
 import { QuitStatus } from "./app/quit-status";
+import { QuitSteps } from "./app/quit-steps";
 import { installQuitCoordinator } from "./app/quit-coordinator";
 import { DATA_CLEANUP_ROOTS_ENV, prepareDataCleanup, releaseFailedCleanup, waitForDataCleanup } from "./app/data-cleanup";
 import { appDataRoots } from "./app/app-data";
@@ -26,8 +26,6 @@ import {
   BaseWindow,
   BrowserWindow,
   desktopCapturer,
-  clipboard,
-  ClipboardItem,
   dialog,
   globalShortcut,
   MessageChannelMain,
@@ -45,7 +43,6 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { NativeCaptureHost } from "./recording/native-capture-host";
 import { cameraPreviewOn, cameraPrototypeOn } from "./recording/native-host-process";
 import { CameraPreview } from "./recording/camera-preview";
@@ -112,23 +109,21 @@ import { ExportFailure, ExportHost } from "./editing/export-host";
 import { Editing, RecoveryRefused } from "./editing/editing";
 import { mp4Facts } from "./library/mp4-duration";
 import { VersionCache } from "./sharing/version-cache";
-import { editableOf, inOutputFolder, Sharing, VersionFailed } from "./sharing/sharing";
-import { clipboardFiles, copiedFiles, filesPropertyList, saveInto } from "./sharing/give";
+import { editableOf, Sharing, VersionFailed } from "./sharing/sharing";
+import { HandOver } from "./sharing/hand-over";
+import { FolderUpkeep } from "./sharing/folder-upkeep";
 import { Housekeeping } from "./sharing/housekeeping";
-import { Governor, pacePolicy, type Conditions } from "./sharing/governor";
+import { VersionPacing } from "./sharing/version-pacing";
+import type { Conditions } from "./sharing/governor";
 import { PREPARE_AT_LAUNCH_ENV, VERSION_PACE_ENV } from "./sharing/pace-env";
 import { DEFAULT_CAMERA_LAYOUT } from "../shared/camera-layout";
 import type { EarlyStop } from "../shared/session-record";
-import { LOW_POWER_POLL_MS, readLowPower } from "./sharing/low-power";
-import { FolderWatch } from "./library/folder-watch";
 import { engineAddonPath } from "./lib/engine-module";
 
 /** The saved language, read where it is needed; the default until the settings are loaded. One source, nothing to copy. */
 let appLanguage: () => Language = () => DEFAULT_LANGUAGE;
 /** Reverse-DNS of the maintainer's domain (docs/system-design/signing.md#bundle-identifier). */
 const APP_ID = "com.ericts.record";
-/** How long quit waits for the settings, window-size and log writes once media has settled. */
-const QUIT_METADATA_WAIT_MS = 5000;
 
 /**
  * stdout plus a rotated file (docs/system-design/desktop.md). `app.getPath("logs")` is
@@ -303,7 +298,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     changed: () => {
       settingsWindow.refresh();
       const listed = library.state;
-      if (!listed.loading && !listed.failed) scheduleHousekeeping();
+      if (!listed.loading && !listed.failed) upkeep.listed();
     },
     thumbnail: file => videoThumbnail(nativeImage, file),
     trash: file => shell.trashItem(file),
@@ -567,35 +562,11 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // A recording, a Live preview and a save hold a version where it is (the governor below); these cancel it.
     paused: () => (quitInProgress() ? "quitting" : editing.view() || editing.exporting ? "editing" : undefined),
     language: () => settings.language,
-    changed: () => { settingsWindow.refresh(); followLowPower(); },
+    changed: () => { settingsWindow.refresh(); pacing.workChanged(); },
     log,
   });
-  /**
-   * Low Power Mode, which Electron does not tell (plan 100 step 4): read as versions start being prepared and every
-   * `LOW_POWER_POLL_MS` while they are, never while idle, which allows no timer of its own.
-   */
-  let lowPowerTimer: ReturnType<typeof setInterval> | undefined;
-  function followLowPower(ending = false): void {
-    const read = (): void => { void readLowPower().then((lowPower) => governor.update({ lowPower })); };
-    if (!ending && sharing.working) {
-      if (lowPowerTimer) return;
-      read();
-      // Each tick looks again, so the polling ends with the work however it ended (Codex F2).
-      lowPowerTimer = setInterval(() => { if (sharing.working) read(); else followLowPower(); }, LOW_POWER_POLL_MS);
-      lowPowerTimer.unref();
-    } else if (lowPowerTimer) {
-      clearInterval(lowPowerTimer);
-      lowPowerTimer = undefined;
-    }
-  }
-  // Versions prepared alongside a recording never cost it a picture (plan 100 step 4): held where they are by a recording
-  // (by its health, on a Mac whose class passed the gate), a Live preview, a save, heat or Low Power Mode.
-  const chip = os.cpus()[0]?.model;
   // Development only (plan 100 step 4's gate, `pnpm matrix -- pace`): the pace forced, and a version prepared at launch.
-  const forcedPace = packaged ? undefined : process.env[VERSION_PACE_ENV];
-  const policy = forcedPace === "governed" || forcedPace === "pause" ? forcedPace : pacePolicy(process.platform, chip);
-  const governor = new Governor({ policy, changed: (pace) => sharing.pace(pace), log });
-  log(`versions: during a recording, ${policy === "governed" ? "paced by its health" : "held until it ends"} on this Mac (${chip ?? "unknown chip"}${forcedPace ? `; ${VERSION_PACE_ENV}=${forcedPace}` : ""})`);
+  const pacing = new VersionPacing({ sharing, forcedPace: packaged ? undefined : process.env[VERSION_PACE_ENV], log });
   const prepareAtLaunch = packaged ? undefined : process.env[PREPARE_AT_LAUNCH_ENV];
   if (prepareAtLaunch) {
     // Made afresh each launch, so every case of the gate prepares it while it records.
@@ -604,13 +575,12 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
       sharing.prepare(prepareAtLaunch);
     });
   }
-  /** What the governor hears of the recorder: a recording, a Live preview, a save. */
+  /** What the pacing hears of the recorder: a recording, a Live preview, a save. */
   function followCapture(): void {
     const preview = recorder.preview !== undefined;
-    governor.update({ recording: !preferencesUnlocked(recorder.state) && !preview, preview, saving: recorder.saving.length > 0 });
+    pacing.capture({ recording: !preferencesUnlocked(recorder.state) && !preview, preview, saving: recorder.saving.length > 0 });
   }
-  // What is kept for a recording is kept only while it is (plan 100): checked at launch, as the window lists the folder
-  // and whenever the folder changes, which is followed for as long as RecordStuff runs, recording or not.
+  // What is kept for a recording is kept only while it is (plan 100), and when that is checked.
   const housekeeping = new Housekeeping({
     store: editStore,
     sweepVersions: dir => sharing.sweep(dir),
@@ -618,15 +588,17 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     changed: () => settingsWindow.refresh(),
     log,
   });
-  let housekeepingTimer: ReturnType<typeof setTimeout> | undefined;
-  /** A check soon, once: a listing publishes several times while it reads the files' lengths. */
-  function scheduleHousekeeping(): void {
-    clearTimeout(housekeepingTimer);
-    housekeepingTimer = setTimeout(() => { housekeepingTimer = undefined; folderWatch.start(); void housekeeping.run(); }, 300);
-  }
-  // Watching starts again at every check (a folder away at launch or lost to an error comes back once it is there).
-  const folderWatch = new FolderWatch({ dir: () => settings.outputDir, changed: () => { folderWatch.start(); void housekeeping.run(); }, log });
-  folderWatch.start();
+  const upkeep = new FolderUpkeep({
+    housekeeping,
+    outputDir: () => settings.outputDir,
+    keptFor: () => [...editStore.records().keys(), ...versionCache.sources()],
+    language: () => settings.language,
+    focus: focusApp,
+    pickFolder: options => dialog.showOpenDialog(options),
+    ask: options => dialog.showMessageBox(options),
+    log,
+  });
+  upkeep.follow();
   void Promise.all([versionCache.scan(), editStore.scan()]).then(() => housekeeping.run()).then(() => settingsWindow.refresh(), () => undefined);
 
   // One file per in-flight session; any left at launch belongs to a process that ended while recording.
@@ -723,12 +695,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     settled: () => settled(), language: () => settings.language, quit: () => quitCoordinator.quit(),
     confirm: options => { focusApp(); return dialog.showMessageBox(options); },
   });
-  /**
-   * Quit Without Waiting for the Save was chosen: from that moment nothing may start, whatever the ordinary quit
-   * does meanwhile (a deferral reopens admission), since the exit that follows would end a new recording unsaved.
-   */
-  let exitingWithoutSaves = false;
-  const quitInProgress = (): boolean => quit.requested || exitingWithoutSaves;
+  const quitInProgress = (): boolean => quit.inProgress;
   // From idle, and while a remembered window is found or picked, the start goes through the source start (plan 103,
   // step 4), so the shortcut and the click find the window as the menu does; otherwise the recorder's own toggle.
   /**
@@ -1052,6 +1019,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     devices: (listed) => devices.setMicrophones(listed),
     log,
   });
+  const handOver = new HandOver({ library, sharing, cacheRoot: versionCache.root, language: () => settings.language, focus: focusApp, log });
   const settingsWindow = new SettingsWindow({
     sharePreparing: () => sharing.working,
     devUrl: !packaged && process.env["ELECTRON_RENDERER_URL"] ? process.env["ELECTRON_RENDERER_URL"] : undefined,
@@ -1070,7 +1038,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     // While the window is open the Recordings tab follows the folder: a video deleted in Finder leaves at once.
     // The output folder's watch (plan 100) starts again too, if a folder away until now is back.
     activated: () => {
-      library.watch(); void library.refresh(); devices.refresh(); folderWatch.start();
+      library.watch(); void library.refresh(); devices.refresh(); upkeep.follow();
       // The windows on screen, which Recording settings' Recording source lists as the Studio does (issue #53); never
       // while a session runs.
       void gallery.refresh();
@@ -1129,79 +1097,8 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         }
       },
     },
-    // Plan 100: the drag gives the Video, what the card plays, and ⌥-drag the Original. A Video not ready yet is
-    // prepared and the drag does not start (D1). Electron offers a drop outside the app a copy only, so a drop into a
-    // Finder window on the same volume never moves the recording (drag_util_mac.mm).
-    drag: async (contents, id, original) => {
-      const file = library.find(id);
-      if (!file) return false;
-      let given: Awaited<ReturnType<typeof sharing.handOut>>;
-      try {
-        given = await sharing.handOut(file.path, original ? "original" : "video");
-      } catch (cause) {
-        log(`versions: no ${original ? "original" : "video"} of ${file.path} to drag: ${String(cause)}`);
-        return { problem: "failed" as const };
-      }
-      if (!("file" in given)) return { problem: "preparing" in given ? "preparing" as const : "failed" as const };
-      // macOS refuses a drag without an image: the thumbnail if one is made, else the file's own icon. Never one made
-      // now: the drag must start while the pointer is still down.
-      const jpeg = library.madeThumbnail(file);
-      const icon = jpeg ? nativeImage.createFromBuffer(jpeg).resize({ width: 160 }) : await app.getFileIcon(file.path, { size: "normal" });
-      contents.startDrag({ file: given.file, icon });
-      return true;
-    },
-    // Share… (plan 100 step 3): its versions prepared as it opens, dragged together, copied as files or saved.
-    share: async (contents, id, choice) => {
-      const file = library.find(id);
-      if (!file) return { problem: "failed" as const };
-      const kinds = choice.kinds ?? ["video"];
-      try {
-        switch (choice.action) {
-          case "open":
-            await sharing.openShare(file.path);
-            return true;
-          case "drag": {
-            // A drag needs its files now: every one ready, or none is dragged and the panel shows what is not.
-            const given = await Promise.all(kinds.map(kind => sharing.handOut(file.path, kind)));
-            const files = given.flatMap(entry => ("file" in entry ? [entry.file] : []));
-            if (files.length !== kinds.length) return { problem: given.some(entry => "failed" in entry) ? "failed" as const : "preparing" as const };
-            const jpeg = library.madeThumbnail(file);
-            const icon = jpeg ? nativeImage.createFromBuffer(jpeg).resize({ width: 160 }) : await app.getFileIcon(files[0]!, { size: "normal" });
-            contents.startDrag({ file: files[0]!, files, icon });
-            return true;
-          }
-          case "copy": {
-            // Waits for what is still being prepared, then gives files (Sources as their files, D7), as Finder's ⌘C.
-            if (process.platform !== "darwin") return { problem: "failed" as const };
-            const handed = await Promise.all(kinds.map(kind => sharing.whenReady(file.path, kind)));
-            // Clones of their own, never the cache's links, which Finder's ⌘V would move away (plan 100 step 5).
-            const files = await clipboardFiles(versionCache.root, (await Promise.all(handed.map(copiedFiles))).flat());
-            // The pasteboard's own file types, as Finder's ⌘C writes them: the list of paths, and the first as a file URL.
-            const raw = (format: string): string => `electron application/osclipboard;format="${format}"`;
-            await clipboard.write([new ClipboardItem({
-              [raw("NSFilenamesPboardType")]: new Blob([filesPropertyList(files)]),
-              [raw("public.file-url")]: new Blob([pathToFileURL(files[0]!).href]),
-            })]);
-            log(`versions: copied ${files.length} file(s) of ${file.path}`);
-            return true;
-          }
-          case "save": {
-            focusApp();
-            // The chooser's button says what it does, not macOS's Open (plan 100 step 6).
-            const chosen = await dialog.showOpenDialog({ title: translate("Choose where to save", settings.language), buttonLabel: translate("Save Here", settings.language), properties: ["openDirectory", "createDirectory"] });
-            const folder = chosen.canceled ? undefined : chosen.filePaths[0];
-            if (!folder) return { problem: "cancelled" as const };
-            const handed = await Promise.all(kinds.map(kind => sharing.whenReady(file.path, kind)));
-            const written = await saveInto(folder, handed);
-            log(`versions: saved ${written.join(", ")}`);
-            return true;
-          }
-        }
-      } catch (cause) {
-        log(`versions: ${choice.action} of ${kinds.join("+")} of ${file.path} failed: ${String(cause)}`);
-        return { problem: "failed" as const };
-      }
-    },
+    drag: (contents, id, original) => handOver.drag(contents, id, original),
+    share: (contents, id, choice) => handOver.share(contents, id, choice),
     // A failure's way out (plan 100): System Settings' Storage, RecordStuff's data folder, or its log.
     help: async (action) => {
       if (action === "revealLog") return revealLog();
@@ -1348,50 +1245,15 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     return !error;
   }
 
-  /** The output folder being left, when its recordings' edits are to go with the change (plan 100). */
-  let leavingFolder: string | undefined;
   const preferenceActions = createPreferenceActions({
     settled,
-    chooseFolder: async () => {
-      leavingFolder = undefined;
-      focusApp();
-      const result = await dialog.showOpenDialog({
-        title: translate("Choose an output folder", settings.language),
-        defaultPath: settings.outputDir, properties: ["openDirectory", "createDirectory"],
-      });
-      const folder = result.canceled ? undefined : result.filePaths[0];
-      if (!folder || isSameFolder(folder, settings.outputDir)) return folder;
-      // Plan 100: what leaving the folder does to its recordings' edits and prepared videos, said before it happens,
-      // when it holds any; its edits are kept unless the person asks for them to go.
-      const old = settings.outputDir;
-      const holds = [...editStore.records().keys(), ...versionCache.sources()].some(source => inOutputFolder(old, source));
-      if (!holds) return folder;
-      const language = settings.language;
-      const { response } = await dialog.showMessageBox({
-        type: "question",
-        message: translate("Change the output folder?", language),
-        detail: [
-          translate("Recordings in the current folder will no longer appear in the Recordings tab. The files themselves are not changed.", language),
-          translate("Videos prepared for dragging out will be removed; they are made again when needed. Copies you saved and files you dragged out are not affected.", language),
-          translate("Edits are kept, and apply again if you switch back to this folder. You can remove them in General → Kept edits.", language),
-        ].join("\n\n"),
-        buttons: [translate("Change Folder", language), translate("Change and Remove Old Edits", language), translate("Cancel", language)],
-        defaultId: 0, cancelId: 2,
-      });
-      if (response === 2) return undefined;
-      leavingFolder = response === 1 ? old : undefined;
-      return folder;
-    },
+    chooseFolder: () => upkeep.chooseFolder(),
     saveFolder: folder => settings.setOutputDir(folder),
     focus: focusApp,
     folderChanged: () => {
       recorder.outputDirChanged();
       void library.refreshIfWatched();
-      folderWatch.start();
-      // The old folder's edits go only if that was asked for as it was left (plan 100); the rest is checked as usual.
-      const leaving = leavingFolder;
-      leavingFolder = undefined;
-      void (leaving ? housekeeping.removeIn(leaving) : Promise.resolve()).then(() => housekeeping.run());
+      upkeep.folderChanged();
     },
     folderFailed: folder => tray.notifySettingsWriteFailed(folder),
     // Told once the recording ends: a banner now could be muted while the display is shared.
@@ -1473,22 +1335,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     chooseDisplay: (display) => sources.chooseDisplay(display),
     applyAppearance: () => { nativeTheme.themeSource = settings.appearance; },
     quit: () => quitCoordinator.quit(),
-    quitWithoutWaiting: () => {
-      if (exitingWithoutSaves) return;
-      if (!recorder.waitingOnlyForSaves) { log("quit without waiting: refused; recording work other than saves is pending"); return; }
-      // Closed before anything is awaited, and never reopened: the flushes below take seconds.
-      exitingWithoutSaves = true;
-      refreshUi();
-      log(`quit: without waiting for ${recorder.saving.length} save(s) in the background; their sentinels report them at the next launch`);
-      // Each bounded: the drive the saves wait on may hold the file-system threads these writes need too.
-      void (async () => {
-        // A recording that goes to the Trash takes its edit with it, so the edits are waited for after it.
-        await flushBeforeExit({ flush: () => Promise.all([settings.flush(), settingsWindow.flush(), library.flushTrash().then(() => editStore.flush()),
-          recordingResults.flush(QUIT_METADATA_WAIT_MS)]).then(() => undefined) }, QUIT_METADATA_WAIT_MS);
-        await flushBeforeExit(log);
-        app.exit(0);
-      })();
-    },
+    quitWithoutWaiting: () => quitSteps.withoutWaiting(),
     relaunch: () => quitCoordinator.relaunch(),
     openExternal: url => shell.openExternal(url),
     revealFile: file => shell.showItemInFolder(file),
@@ -1643,7 +1490,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
         refreshUi();
         return;
       case "health":
-        governor.sample(event.health);
+        pacing.health(event.health);
         return;
       case "failureStatus":
         // The Recorder's awaited publication callback owns verification/persistence.
@@ -1708,10 +1555,9 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
   powerMonitor.on("suspend", onSuspend);
   powerMonitor.on("resume", onResume);
   powerMonitor.on("unlock-screen", onUnlock);
-  // Serious or critical heat holds the versions being prepared (plan 100 step 4); macOS says it, other systems do not.
-  const onThermal = ({ state }: { state: Conditions["thermal"] }): void => governor.update({ thermal: state });
+  const onThermal = ({ state }: { state: Conditions["thermal"] }): void => pacing.heat(state);
   if (process.platform === "darwin") {
-    governor.update({ thermal: powerMonitor.getCurrentThermalState() });
+    pacing.heat(powerMonitor.getCurrentThermalState());
     powerMonitor.on("thermal-state-change", onThermal);
   }
 
@@ -1739,105 +1585,31 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     });
   }
 
-  const showQuitFeedback = createQuitFeedback({
-    language: appLanguage,
+  const quitSteps = new QuitSteps({
+    quit, clearData, sharing, editing, recorder, results: recordingResults, settings, settingsWindow, library, edits: editStore, log,
+    language: () => settings.language,
+    focus: focusApp, refresh: refreshUi,
     notify: body => tray.notifyAnswer(body),
-    log,
-  });
-  let historyPrompt = false;
-  /** The last quit was refused because the Clear local app data prompt is open: its answer decides the quit. */
-  let cleanupPromptOpen = false;
-  /** The metadata writes the last quit waited on; a line about them clears once they finish. */
-  let metadataWritten: Promise<void> = Promise.resolve();
-  const quitCoordinator = installQuitCoordinator(app, {
-    // A packaged App starts again with no argument, whatever it was started with (startup-guard.ts).
-    relaunch: () => app.relaunch(packaged ? { args: [] } : undefined),
-    shutdown: async () => {
-      cleanupPromptOpen = clearData.confirming;
-      if (cleanupPromptOpen) return false;
-      quit.begin();
-      // A version being prepared, then an export, are cancelled and their unfinished files removed, within the worker's
-      // cancel bound (plans 100 and 085).
-      await sharing.shutdown();
-      await editing.shutdown();
-      if (!await recorder.shutdown()) return false;
-      // Media is settled here, so a timeout names the metadata write that is still pending.
-      quit.metadata();
-      const pending = new Set(["settings", "window size", "edits", "trash", "log"]);
-      const trash = library.flushTrash();
-      // A recording that goes to the Trash takes its edit with it, so the edits are waited for after it.
-      const edits = trash.then(() => editStore.flush());
-      const flushes = ([["settings", settings.flush()], ["window size", settingsWindow.flush()], ["trash", trash], ["edits", edits], ["log", log.flush()]] as const)
-        .map(([name, flush]) => flush.then(() => { pending.delete(name); }));
-      metadataWritten = Promise.all(flushes.map(flush => flush.catch(() => undefined))).then(() => undefined);
-      const flushed = await flushBeforeExit({ flush: () => Promise.all(flushes).then(() => undefined) }, QUIT_METADATA_WAIT_MS);
-      if (!flushed) log(`quit: ${[...pending].join(", ")} still writing after ${QUIT_METADATA_WAIT_MS} ms`);
-      return flushed;
-    },
-    pending: () => {
-      if (cleanupPromptOpen) {
-        // Nothing is pending: no banner or tray line about recording work, just the prompt to answer.
-        log("quit deferred: the Clear local app data prompt is still open");
-        focusApp();
-        return;
-      }
-      clearData.cancel();
-      recordingResults.resume();
-      quit.end();
-      log(`quit deferred: ${quit.step === "media" ? "recording work" : "a preference or log write"} is still pending`);
-      showQuitFeedback(quit.step);
-      // Refused, hidden by Focus or muted while the display is shared, the banner may never be seen (plan 056).
-      quit.defer(quit.step === "media" ? recorder.whenMediaSettled() : metadataWritten);
-    },
-    // Media is safe here; unsaved reminders need a durable save or explicit consent.
-    history: async () => {
-      if (clearData.requested) {
-        // The confirmed action discards history, so no second unsaved-history
-        // consent is needed. In-flight writes must still settle before exit.
-        const outcome = await recordingResults.flush(QUIT_METADATA_WAIT_MS);
-        if (outcome === "writing") throw new Error("Failure history is still writing; cleanup was not started");
-        return true;
-      }
-      return createHistoryQuit({ results: recordingResults, language: appLanguage, focus: focusApp, log,
-      show: async options => {
-        historyPrompt = true;
-        try { return await dialog.showMessageBox(options); } finally { historyPrompt = false; }
-      } })();
-    },
-    beforeExit: async () => {
-      if (!clearData.requested) return;
+    ask: options => dialog.showMessageBox(options),
+    showError: (title, body) => dialog.showErrorBox(title, body),
+    prepareCleanup: () => {
       // A packaged App's cleanup works out the App's folders itself (app-data.ts, the versions prepared for sharing
       // included); this names only what to keep. A development run's executable is Electron, which needs the App's
       // folder, and its folders may have been moved (a test host), so it is told them.
       const own = appDataRoots(name => app.getPath(name), process.platform, process.env);
-      await prepareDataCleanup({
+      return prepareDataCleanup({
         outputDir: settings.outputDir, parentPid: process.pid,
         media: recordingResults.all.flatMap(result => [result.partialPath, result.recordingPath].filter((file): file is string => Boolean(file))),
       }, packaged ? { executable: process.execPath, args: [], userData: app.getPath("userData") } : {
         executable: process.execPath, args: [app.getAppPath()], userData: app.getPath("userData"),
         env: { [DATA_CLEANUP_ROOTS_ENV]: JSON.stringify({ userData: own.userData, logs: own.logs, sessionData: own.sessionData, caches: [own.versions] }) },
       });
-      recordingResults.close();
     },
-    resume: () => {
-      const wasClearing = clearData.requested;
-      clearData.cancel();
-      quit.end();
-      // Staying at the history prompt, or a history step that threw, leaves failure-history retries paused.
-      recordingResults.resume();
-      if (wasClearing) {
-        dialog.showErrorBox(translate("Could not clear local app data", settings.language),
-          translate("Local data cleanup did not finish. Some app data may remain. Your recordings were kept. You can retry from Settings or remove the remaining app data manually.", settings.language));
-      }
-      log("quit declined: failure history is not saved");
-      refreshUi();
-    },
-    // A repeated request brings an open reminder prompt forward; otherwise it just joins.
-    joined: () => { if (historyPrompt) focusApp(); },
-    // The history step logs its outcome (for example exiting without saving) through the asynchronous queue.
-    exit: async () => { await flushBeforeExit(log); },
-    error: (cause) => log(`quit deferred: ${stackOf(cause)}`),
+    // A packaged App starts again with no argument, whatever it was started with (startup-guard.ts).
+    relaunch: () => app.relaunch(packaged ? { args: [] } : undefined),
+    exit: () => app.exit(0),
   });
+  const quitCoordinator = installQuitCoordinator(app, quitSteps.forCoordinator());
 
   // Windows ends a session without before-quit: a recording in progress is saved by the normal quit first.
   holdSessionEnd({ app, platform: process.platform, mediaPending: () => recorder.mediaPending, quit: () => quitCoordinator.quit(), log });
@@ -1856,7 +1628,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     screen.removeListener("display-removed", displayChanged);
     screen.removeListener("display-metrics-changed", displayChanged);
     powerMonitor.removeListener("thermal-state-change", onThermal);
-    followLowPower(true);
+    pacing.dispose();
     powerMonitor.removeListener("suspend", onSuspend);
     powerMonitor.removeListener("resume", onResume);
     powerMonitor.removeListener("unlock-screen", onUnlock);

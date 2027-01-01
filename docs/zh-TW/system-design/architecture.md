@@ -47,7 +47,8 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 
 | 模組 | 擁有的資料／資源 | 不負責的工作 |
 | --- | --- | --- |
-| `main/index.ts` | App 生命週期、依賴組裝、引擎 host 的接線（入口與 `.node` 路徑、螢幕選擇、自身 PID、系統介面開關、Windows 視窗排除）、退出協調 | 不擷取、不編碼、不碰檔案 bytes |
+| `main/index.ts` | App 生命週期、依賴組裝、引擎 host 的接線（入口與 `.node` 路徑、螢幕選擇、自身 PID、系統介面開關、Windows 視窗排除） | 不擷取、不編碼、不碰檔案 bytes |
+| `main/app/quit-coordinator.ts`／`quit-steps.ts` | 結束何時執行、併入、延後或放行／各步驟結束什麼、寫入什麼、說明什麼 | 不負責結束錄影本身，那是 recorder 的 `shutdown` |
 | `main/actions/actions.ts` | 每個 `AppAction` 實際做的事，位於結束閘門與各偏好設定的鎖之後 | 不建立協作者，也不持有自己的狀態 |
 | `main/recording/recorder-contract.ts` | recorder 對合作模組的要求與它發出的事件；只有型別 | 執行期程式碼 |
 | `main/recording/recorder.ts` | 唯一 `RecordingState`、session id、順序與 timeout、何時取消或失敗，以及下列各 session 部分的結果該怎麼處理 | 不 import Electron；不接觸 DOM |
