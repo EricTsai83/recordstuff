@@ -22,7 +22,7 @@ import { Slider } from "../components/ui/slider";
 import { VIDEO_TIMING, formatDuration } from "../../shared/video-player";
 import { translate, type Language } from "../../shared/i18n";
 import { playerKeyAction } from "../../shared/shortcut-catalog";
-import { playbackOf } from "./player-state";
+import { isPlaying } from "./player-state";
 import { FramePeek, type FramePeekHandle } from "./frame-peek";
 
 interface PlayerProps {
@@ -132,7 +132,7 @@ export function Player({
     if (!el) return;
     const duration = Number.isFinite(el.duration) ? el.duration : 0;
     const next = {
-      playing: playbackOf(el).playing,
+      playing: isPlaying(el),
       time: Math.min(
         scrubbing.current ? scrubTime.current : el.currentTime || 0,
         duration,
@@ -154,7 +154,7 @@ export function Player({
     clearTimeout(idleTimer.current);
     if (
       video.current &&
-      playbackOf(video.current).playing &&
+      isPlaying(video.current) &&
       !root.current?.querySelector(
         ".pc-top:hover, .pc-bottom:hover, :focus-visible:not(video)",
       )
@@ -164,7 +164,7 @@ export function Player({
   const wake = useCallback(() => {
     setIdle(false);
     clearTimeout(idleTimer.current);
-    if (video.current && playbackOf(video.current).playing)
+    if (video.current && isPlaying(video.current))
       idleTimer.current = setTimeout(rest, VIDEO_TIMING.idleMs);
   }, [rest]);
   const assignVideo = useCallback(
@@ -260,7 +260,7 @@ export function Player({
   const toggle = (feedback = false): void => {
     const el = video.current;
     if (!el) return;
-    const playing = playbackOf(el).playing;
+    const playing = isPlaying(el);
     if (playing) el.pause();
     else void el.play().catch(() => {});
     if (!feedback) return;

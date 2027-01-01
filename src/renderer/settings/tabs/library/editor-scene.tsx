@@ -551,6 +551,9 @@ export function OverallVolume({ editor }: { editor: EditorView }) {
   const editable = editor.editable;
   const scene = editable && model.editorScene(editor);
   const [open, setOpen] = useState(false);
+  // Full screen (issue #88) is the picture alone: it closes, and the first Escape is then full screen's.
+  const full = model.fullScreenLayout("editor");
+  useEffect(() => { if (full) setOpen(false); }, [full]);
   // Escape closes it first, wherever the focus is in the view (a native round of 2026-10-26: with the focus moved on to
   // Play, Escape left it open), before the view's own Escape lets go of a selection.
   useEffect(() => {

@@ -170,7 +170,7 @@ The structure is enforced by configuration, not convention alone:
 | `tsconfig.node.json` / `tsconfig.web.json` | Which directories typecheck against Node/Electron versus DOM libraries; `src/shared/` appears in both. |
 | `tsconfig.tests.json` | `tests/` typechecks against both DOM and Node libraries, separately from the renderer |
 | `vitest.config.ts` | Tests are found only under `src/`, `scripts/` and `tests/`, as `*.test.ts` |
-| `electron.vite.config.ts` | The main entries (`index.ts` and the native engine's `native-host-process.ts`), three preload entries (`settings`, `countdown`, `video`) and three renderer HTML entries, plus the Cargo build of `native/capture` copied to `out/native/` |
+| `electron.vite.config.ts` | The main entries (`index.ts` and the native engine's `native-host-process.ts`), four preload entries (`settings`, `countdown`, `picker`, `camera-preview`) and the same four renderer HTML entries, plus the Cargo build of `native/capture` copied to `out/native/` |
 | `native/capture/Cargo.toml` | The crate's types (`cdylib`, `rlib`), napi-rs, and the platform-gated macOS and Windows bindings |
 | `tests/source-boundaries.test.ts` | Which module folders in `src/` and `scripts/` may import which ([module boundaries](#module-boundaries)) |
 | `electron-builder.yml` | What is packaged (`out/**`, `package.json`), what stays outside the asar archive (`out/native/**`) and which resources are copied |

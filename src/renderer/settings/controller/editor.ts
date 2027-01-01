@@ -469,8 +469,8 @@ export function togglePlayback(): void {
   else editorVideo.pause();
 }
 
-/** The edit view as full-screen.ts shows it. */
-const PICTURE: FullScreenPicture = { name: "editor", recording: () => editingItem?.id, video: () => editorVideo };
+/** The edit view as full-screen.ts shows it; nothing to show while it closes, or the window would stay full screen without it. */
+const PICTURE: FullScreenPicture = { name: "editor", recording: () => (editingItem === closing ? undefined : editingItem?.id), video: () => editorVideo };
 
 /**
  * Full screen from the edit view, or back out of it (2026-10-27, the maintainer's request): the preview itself fills the

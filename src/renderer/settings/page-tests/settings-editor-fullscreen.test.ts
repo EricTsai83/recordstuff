@@ -13,6 +13,9 @@ const ready = (overrides: Partial<EditorView> = {}): EditorView => ({
 });
 let revision = 1;
 let editor: EditorView | undefined;
+/** What an edit opens with, and what a save waits for before main answers it. */
+let opened: Partial<EditorView> = {};
+let saving: Promise<void> | undefined;
 const view = (): SettingsView => ({ language: "en", title: "RecordStuff", hint: "", failure: "", revision: ++revision,
   tabs: [{ id: "library", label: "Recordings" }], groups: [], library: { folder: "~/Movies", summary: "1 recording", items: [item] }, ...(editor ? { editor } : {}) });
 const choices: EditorChoice[] = [];
@@ -50,7 +53,8 @@ beforeAll(async () => {
     if (group === "recordingEdit:a") {
       const edit = choice as EditorChoice;
       choices.push(edit);
-      if (edit.action === "open") editor = ready();
+      if (edit.action === "open") editor = ready(opened);
+      if (edit.action === "save") await saving;
       if (edit.action === "save") editor = ready({ removed: edit.removed, skipped: edit.removed, revision: edit.revision + 1 });
       if (edit.action === "close") editor = undefined;
     }
@@ -148,7 +152,7 @@ it("a picture skimmed to gives way to the playhead, which the pointer leaving th
   await vi.waitFor(() => expect(isFull()).toBe(false));
 });
 
-it("stays windowed when main refuses, and does not begin while the recording is not ready to edit", async () => {
+it("stays windowed when main refuses", async () => {
   answer = () => false;
   steps.length = 0;
   click(document.getElementById("editor-fullscreen")!);
@@ -171,4 +175,43 @@ it("closed while full screen, it closes once the window is back, and says so to 
   await vi.waitFor(() => expect(choices.map((choice) => choice.action)).toEqual(["close"]));
   expect(document.documentElement.dataset.fullScreen).toBeUndefined();
   expect(document.querySelector("#editor[data-open]")).toBeNull();
+});
+
+it("does not go full screen while it waits for a change to save before it closes", async () => {
+  let save!: () => void;
+  saving = new Promise((resolve) => { save = resolve; });
+  steps.length = 0;
+  video().currentTime = 3;
+  press("s", { code: "KeyS" }, document.querySelector(".editor-timeline")!);
+  await vi.waitFor(() => expect(document.querySelectorAll(".editor-part")).toHaveLength(2));
+  click(document.querySelectorAll<HTMLElement>(".editor-part")[1]!);
+  press("Delete", { code: "Delete" }, document.querySelector(".editor-timeline")!);
+  await vi.waitFor(() => expect(choices.map((choice) => choice.action)).toContain("save"));
+  click(document.getElementById("editor-close")!);
+  press("f", { code: "KeyF" }, document.querySelector(".editor-timeline")!);
+  save();
+  saving = undefined;
+  await vi.waitFor(() => expect(document.querySelector("#editor[data-open]")).toBeNull());
+  expect([steps, document.documentElement.dataset.fullScreen]).toEqual([[], undefined]);
+});
+
+it("closes Overall volume, which stays open over the edit view, as full screen begins, and the first Escape leaves it", async () => {
+  const { closeEditor } = await import("../settings-controller");
+  await closeEditor();
+  const scene = { volumes: { system: 100, microphone: 80 } };
+  opened = { editable: { sounds: ["system", "microphone"], scene, recorded: scene, preview: {} } };
+  await menu(document.getElementById("clip-a-more")!);
+  click(document.getElementById("clip-menu-edit")!);
+  await vi.waitFor(() => expect(document.getElementById("editor-mix")).not.toBeNull());
+  click(document.getElementById("editor-mix")!);
+  await vi.waitFor(() => expect(document.querySelector("#editor-mix-popup[data-open]")).not.toBeNull());
+  video().focus();
+  steps.length = 0;
+  press("f", { code: "KeyF" }, video());
+  await vi.waitFor(() => expect(steps).toEqual(["enter", "drawn"]));
+  await vi.waitFor(() => expect(document.querySelector("#editor-mix-popup[data-open]")).toBeNull());
+  expect(document.activeElement).toBe(video());
+  press("Escape", {}, video());
+  await vi.waitFor(() => expect(isFull()).toBe(false));
+  expect(dialog().hasAttribute("data-open")).toBe(true);
 });
