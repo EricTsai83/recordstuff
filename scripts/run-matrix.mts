@@ -511,9 +511,9 @@ async function main(): Promise<void> {
     fs.appendFileSync(target, `\n## ${new Date().toISOString()} — ${runLabel} cases that did not pass\n\n${unsuccessful.map((line) => `- ${line}`).join("\n")}\n`, "utf8");
     for (const line of unsuccessful) console.error(`✗ ${line}`);
   }
-  // Leftovers fail the round even when the screen locked, so the next round never starts over them (round-exit.mts).
+  // Leftovers fail the round even when the screen locked or turned off, so the next round never starts over them (round-exit.mts).
   if (left.length > 0) process.exit(1);
-  if (desktop.lockedAt) {
+  if (desktop.lostAt) {
     fs.appendFileSync(target, `\n## ${new Date().toISOString()} — ${runLabel} blocked\n\n${desktop.summary}\n`, "utf8");
     console.error(desktop.summary);
     process.exit(DESKTOP_BLOCKED_EXIT);

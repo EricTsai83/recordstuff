@@ -333,7 +333,7 @@ async function selftest(out: string | undefined): Promise<number> {
   // A RecordStuff left running or a workspace left behind fails the round even when it was interrupted (round-exit.mts).
   const end = roundExit({
     cleanupIncomplete: left.length > 0 || steps.some(s => (s.name === "cleanup after failure" || s.name === "workspace cleanup") && s.status === "fail"),
-    interrupted: cancelledBy, locked: false, blocked: !steps.every(s => s.status === "pass"), failed: anyFailed,
+    interrupted: cancelledBy, desktopLost: false, blocked: !steps.every(s => s.status === "pass"), failed: anyFailed,
   });
   const exit = end.code;
   fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({ exit, steps, runningAfter: left }, null, 2) + "\n");

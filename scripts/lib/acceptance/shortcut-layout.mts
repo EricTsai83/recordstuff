@@ -233,7 +233,7 @@ export interface RunOutcome {
   blocked: string[];
   /** The input source changed during the check: like a lock, it may be why a key failed, so it keeps the round blocked. */
   sourceChanged?: boolean;
-  locked: boolean;
+  desktopLost: boolean;
   /** The first signal that interrupted the round. */
   interrupted: keyof typeof INTERRUPT_EXIT | undefined;
   error: string | undefined;
@@ -288,7 +288,7 @@ export function classify(outcome: RunOutcome): { status: Status; exitCode: numbe
     ({ status, exitCode: status === "PASS" ? 0 : status === "FAIL" ? 1 : status === "BLOCKED" ? DESKTOP_BLOCKED_EXIT : INTERRUPT_EXIT[outcome.interrupted!], reasons, drillDetected });
   if (cleanup.length) return result("FAIL", cleanup.map(reason => `cleanup: ${reason}`));
   if (outcome.interrupted) return result("INTERRUPTED", [`interrupted by ${outcome.interrupted} before completion`]);
-  if (outcome.locked) return result("BLOCKED", ["the screen locked during the round"]);
+  if (outcome.desktopLost) return result("BLOCKED", ["the screen locked or turned off during the round"]);
   const processes = outcome.executions.map(abnormal).filter(reason => reason !== undefined);
   if (processes.length) return result("FAIL", processes);
   // Only keys that were sent and observed: one System Events could not send carries an error and is the block's.

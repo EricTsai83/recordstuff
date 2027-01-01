@@ -133,12 +133,12 @@ try {
   observations = { expected, opened, played, seeks: [first, again, later].map(({ requested, reached }) => ({ requested, reached })), picture, ended, output };
   ({ checks, verdict } = judgePlayback(observations));
   desktop.end();
-  if (desktop.lockedAt) throw new DesktopBlockedError(desktop.summary);
+  if (desktop.lostAt) throw new DesktopBlockedError(desktop.summary);
 } catch (error) {
   desktop?.end();
   problem = error instanceof Error ? error.message : String(error);
-  // A lock seen during the round blocks it, whatever the step that then failed (docs/testing.md).
-  verdict = error instanceof Blocked || error instanceof DesktopBlockedError || desktop?.lockedAt ? "blocked" : "fail";
+  // A lock or a display turned off during the round blocks it, whatever the step that then failed (docs/testing.md).
+  verdict = error instanceof Blocked || error instanceof DesktopBlockedError || desktop?.lostAt ? "blocked" : "fail";
 } finally {
   const left = owned ? await cleanup().catch((cause: unknown) => `cleanup failed: ${String(cause)}`) : undefined;
   if (left) { verdict = "fail"; problem = [problem, `CLEANUP INCOMPLETE: ${left}`].filter(Boolean).join("; "); }

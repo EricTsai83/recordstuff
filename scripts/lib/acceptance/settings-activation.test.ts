@@ -9,7 +9,7 @@ const inactive: WindowState = { focused: false, visible: true, page: "inactive" 
 const hidden: WindowState = { focused: false, visible: false, page: "" };
 const pass = (name: string): SettingsCase => ({ name, ok: true, detail: "" });
 const round = (cases: SettingsCase[], failure?: FixtureFailure, extra: Partial<Parameters<typeof settingsOutcome>[0]> = {}) =>
-  settingsOutcome({ cases, failure, exit: expectedFixtureExit(cases, failure), processClean: true, locked: false, ...extra });
+  settingsOutcome({ cases, failure, exit: expectedFixtureExit(cases, failure), processClean: true, desktopLost: false, ...extra });
 
 it("counts a window as active only when main and the page both say so", () => {
   expect(windowActive(active)).toBe(true);
@@ -53,9 +53,9 @@ it("ends a round with not-run cases blocked, unless a judged case failed", () =>
 });
 
 it("keeps a locked round blocked but still names a fixture process that did not exit cleanly", () => {
-  expect(round([pass("a")], undefined, { locked: true })).toEqual({ outcome: "blocked", reasons: ["the screen locked during the round"] });
-  expect(round([pass("a")], undefined, { locked: true, processClean: false })).toEqual({ outcome: "blocked",
-    reasons: ["the screen locked during the round", "the fixture's process did not exit cleanly; see cleanup.json"] });
+  expect(round([pass("a")], undefined, { desktopLost: true })).toEqual({ outcome: "blocked", reasons: ["the screen locked or turned off during the round"] });
+  expect(round([pass("a")], undefined, { desktopLost: true, processClean: false })).toEqual({ outcome: "blocked",
+    reasons: ["the screen locked or turned off during the round", "the fixture's process did not exit cleanly; see cleanup.json"] });
 });
 
 it("classifies a capture that threw as blocked only when the shown window was inactive or hidden at that moment", () => {
@@ -90,7 +90,7 @@ it("fails a round whose fixture exit or process cleanup disagrees with its resul
   expect(round([pass("a")], undefined, { exit: null }).reasons).toEqual(["the fixture exited by signal, not 0"]);
   expect(round([pass("a")], undefined, { processClean: false }).reasons).toEqual(["the fixture's process did not exit cleanly; see cleanup.json"]);
   expect(round([], undefined).reasons).toEqual(["the fixture recorded no cases"]);
-  expect(round([{ name: "a", ok: false, detail: "" }], undefined, { locked: true }).outcome).toBe("blocked");
+  expect(round([{ name: "a", ok: false, detail: "" }], undefined, { desktopLost: true }).outcome).toBe("blocked");
 });
 
 it("reads the app name from lsappinfo", () => {

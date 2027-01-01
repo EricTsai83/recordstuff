@@ -72,7 +72,7 @@ try {
     const environmentConsistency = before.volume === null || after.volume === null || before.audioDevices === null || after.audioDevices === null
       ? "unknown" : before.volume === after.volume && before.audioDevices === after.audioDevices ? "unchanged" : "changed";
     const summary = { ...summarize(reports, repeats), environmentConsistency, desktop: desktop.summary };
-    if (environmentConsistency === "changed" || desktop.lockedAt) summary.verdict = "invalid";
+    if (environmentConsistency === "changed" || desktop.lostAt) summary.verdict = "invalid";
     fs.writeFileSync(path.join(output, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
     console.log(`Audio quality: ${summary.verdict}; ${summary.passed} pass, ${summary.failed} fail, ${summary.invalid} invalid`);
     process.exitCode = exitCode(summary.verdict);

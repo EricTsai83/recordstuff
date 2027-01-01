@@ -956,11 +956,11 @@ async function main(): Promise<number> {
   // A missing Accessibility grant blocks what is left of the run; a budget already failed still fails it (round-exit.mts).
   const accessibility = runError instanceof AccessibilityBlockedError ? runError : undefined;
   const errored = Boolean(runError) && !accessibility;
-  const locked = desktop.lockedAt !== undefined;
-  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked, failed: failed || errored, blocked: accessibility !== undefined });
+  const desktopLost = desktop.lostAt !== undefined;
+  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost, failed: failed || errored, blocked: accessibility !== undefined });
   const result = cleanupIncomplete ? "INCOMPLETE CLEANUP (see Cleanup); the run exits 1"
     : outcome === "interrupted" ? `INTERRUPTED (${interruptedBy}); partial results only`
-    : locked ? "BLOCKED (the screen locked)"
+    : desktopLost ? "BLOCKED (the screen locked or turned off)"
     : errored ? `ERROR: ${runError instanceof Error ? runError.message : String(runError)}`
     : outcome === "fail" ? `FAIL${accessibility ? `; later blocked (${accessibility.message})` : ""}`
     : accessibility ? `BLOCKED (${accessibility.message})` : "PASS";

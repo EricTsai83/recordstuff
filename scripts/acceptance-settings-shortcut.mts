@@ -207,7 +207,7 @@ try {
   }
   await restorePasteboard();
   desktop.end();
-  if (desktop.lockedAt) throw new DesktopBlockedError(desktop.summary);
+  if (desktop.lostAt) throw new DesktopBlockedError(desktop.summary);
   const failed = observations.filter(observation => observation.ok === false);
   const unmet = observations.filter(observation => observation.ok === "blocked");
   const result = (o: (typeof observations)[number]): string => o.ok === "blocked" ? "BLOCKED" : o.ok ? "PASS" : "FAIL";
@@ -226,7 +226,7 @@ try {
 } catch (error) {
   await restorePasteboard();
   desktop?.end();
-  // A lock seen during the round blocks it, whatever step then failed (docs/testing.md); a pasteboard left changed
+  // A lock or a display turned off during the round blocks it, whatever step then failed (docs/testing.md); a pasteboard left changed
   // is a failed cleanup, which outranks a blocked round and an interrupt (round-exit.mts).
   const pasteboardLeft = observations.some(o => o.check === PASTEBOARD_RESTORED && o.ok === false);
   const seen = observations.map(o => `${o.ok === "blocked" ? "BLOCKED" : o.ok ? "PASS" : "FAIL"} ${o.check}: ${o.seen}`).join("\n");
@@ -247,7 +247,7 @@ try {
     }
   })();
   const end = roundExit({ cleanupIncomplete: pasteboardLeft || Boolean(cleanup), interrupted: interruptedBy,
-    locked: error instanceof DesktopBlockedError || Boolean(desktop?.lockedAt), blocked: error instanceof AccessibilityBlockedError,
+    desktopLost: error instanceof DesktopBlockedError || Boolean(desktop?.lostAt), blocked: error instanceof AccessibilityBlockedError,
     failed: !(error instanceof DesktopBlockedError || error instanceof AccessibilityBlockedError) });
   const blocked = end.outcome === "blocked";
   const label = blocked ? "BLOCKED" : end.outcome === "interrupted" ? `INTERRUPTED (${interruptedBy})` : "FAIL";

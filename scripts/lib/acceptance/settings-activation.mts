@@ -93,12 +93,12 @@ export function settingsOutcome(input: {
   exit: number | null;
   /** The runner saw no spawn error, timeout or interruption, and the process group is gone. */
   processClean: boolean;
-  locked: boolean;
+  desktopLost: boolean;
 }): { outcome: SettingsOutcome; reasons: string[] } {
   const { cases, failure } = input;
   const unclean = input.processClean ? [] : ["the fixture's process did not exit cleanly; see cleanup.json"];
-  // A lock blocks the round, but a fixture left running is still named.
-  if (input.locked) return { outcome: "blocked", reasons: ["the screen locked during the round", ...unclean] };
+  // A lost desktop blocks the round, but a fixture left running is still named.
+  if (input.desktopLost) return { outcome: "blocked", reasons: ["the screen locked or turned off during the round", ...unclean] };
   const failed = cases.filter(result => !result.ok && !result.notRun);
   const notRun = cases.filter(result => result.notRun);
   const reasons: string[] = [...unclean];

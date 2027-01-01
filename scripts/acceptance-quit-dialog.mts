@@ -142,7 +142,7 @@ if (args.length === 1 && args[0] === "--help") {
       ? classifyBannerText({ before: bannersBefore, polls: bannerPolls, expected: translate(DEFERRED_QUIT_MEDIA_MESSAGE, language), otherLanguage: translate(DEFERRED_QUIT_MEDIA_MESSAGE, other), delivery, ...(bannerBlocked ? { blocked: bannerBlocked } : {}) })
       : { status: "not run" as const, reason: "No fixture launched." };
     const layers = { setup, lifecycle, delivery, bannerText, cleanup };
-    const verdict = combineVerdict(layers, desktop.lockedAt, interruptedBy);
+    const verdict = combineVerdict(layers, desktop.lostAt, interruptedBy);
     fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({
       automated: verdict.automated, exitCode: verdict.exitCode, layers: { ...layers, visual: VISUAL_PENDING },
       limits: { maxLateMs: MAX_LATE_MS, deliveryWindowMs: DELIVERY_WINDOW_MS, setupTimeoutMs: SETUP_TIMEOUT_MS },

@@ -373,7 +373,7 @@ async function main(): Promise<number> {
   const cleanupIncomplete = cleanup.length > 0;
   const prerequisite = runError instanceof AccessibilityBlockedError || runError instanceof Blocked;
   const errored = Boolean(runError) && !prerequisite;
-  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, locked: desktop.lockedAt !== undefined, failed: failed || errored, blocked: prerequisite });
+  const { outcome, code } = roundExit({ cleanupIncomplete, interrupted: interruptedBy, desktopLost: desktop.lostAt !== undefined, failed: failed || errored, blocked: prerequisite });
   const result = cleanupIncomplete ? "INCOMPLETE CLEANUP" : outcome.toUpperCase();
   const report = [
     "# Recording Studio acceptance (`pnpm acceptance:studio`)", "",

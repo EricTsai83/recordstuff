@@ -139,7 +139,7 @@ const confirmed = { original: "ABC", changed: true, selected: true, restored: "A
 const exited = (phase: string, extra: Partial<Execution> = {}): Execution =>
   ({ phase, code: 0, stopped: undefined, forced: false, error: undefined, ...extra });
 const outcome = (extra: Partial<RunOutcome> = {}): RunOutcome => ({
-  drill: false, blocked: [], locked: false, interrupted: undefined, error: undefined, keys: passingKeys,
+  drill: false, blocked: [], desktopLost: false, interrupted: undefined, error: undefined, keys: passingKeys,
   restore: confirmed, processesGone: true, executions: [exited("check")], fixtureCleanup: { registered: false, windows: 0 }, ...extra,
 });
 
@@ -152,9 +152,9 @@ it("passes only with every key as expected and complete cleanup", () => {
 
 it("blocks for missing prerequisites and a lock, but reports cleanup failures first", () => {
   expect(classify(outcome({ blocked: ["No enabled input source"], keys: [], restore: undefined }))).toMatchObject({ status: "BLOCKED", exitCode: 2 });
-  expect(classify(outcome({ locked: true }))).toMatchObject({ status: "BLOCKED", exitCode: 2 });
+  expect(classify(outcome({ desktopLost: true }))).toMatchObject({ status: "BLOCKED", exitCode: 2 });
   const unrestored = { ...confirmed, confirmed: false, error: "input source is Zhuyin, expected ABC" };
-  expect(classify(outcome({ locked: true, blocked: ["x"], restore: unrestored })))
+  expect(classify(outcome({ desktopLost: true, blocked: ["x"], restore: unrestored })))
     .toMatchObject({ status: "FAIL", exitCode: 1, reasons: ["cleanup: input source not restored: input source is Zhuyin, expected ABC"] });
   expect(classify(outcome({ processesGone: false }))).toMatchObject({ status: "FAIL", reasons: ["cleanup: a fixture process group remained"] });
   expect(classify(outcome({ fixtureCleanup: { registered: true, windows: 0 } }))).toMatchObject({ status: "FAIL" });
@@ -177,10 +177,10 @@ it("fails a key that was sent and did the wrong thing even when a later key coul
     .toMatchObject({ status: "BLOCKED", exitCode: 2 });
 });
 
-it("exits 130 or 143 for an interrupted round that left nothing, even when its keys had passed or the screen locked", () => {
+it("exits 130 or 143 for an interrupted round that left nothing, even when its keys had passed or the screen locked or turned off", () => {
   expect(classify(outcome({ interrupted: "SIGINT", executions: [exited("check", { stopped: "interrupted" })] })))
     .toMatchObject({ status: "INTERRUPTED", exitCode: 130, reasons: ["interrupted by SIGINT before completion"] });
-  expect(classify(outcome({ interrupted: "SIGTERM", locked: true }))).toMatchObject({ status: "INTERRUPTED", exitCode: 143 });
+  expect(classify(outcome({ interrupted: "SIGTERM", desktopLost: true }))).toMatchObject({ status: "INTERRUPTED", exitCode: 143 });
 });
 
 it("fails passing results from a process that then hung, crashed or had to be killed", () => {
