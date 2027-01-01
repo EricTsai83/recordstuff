@@ -50,7 +50,7 @@ worker 是獨立的 `utilityProcess`（服務名稱 `RecordStuff Export`），�
 剪輯是 `userData/edits/<錄影路徑的 hash>.json` 中的 JSON 紀錄（plan 085，D3），而不是儲存位置裡的 sidecar（它的子資料夾是錄影分頁的分類）。紀錄包含錄影的身分（路徑、大小、修改時間，以及前後各 1 MiB 的 SHA-256）、影片的 timescale、以該 timescale 表示的移除範圍（已排序、不重疊的整數對，最多 256 個）與 revision；version 2（plan 087）加入可剪輯錄影的場景，且只為這種錄影寫入，所以其他剪輯仍是 version 1，前一版也讀得懂。version 3（2026-10-26）讓場景的相機可以依時段隱藏，只為這種相機寫入。錄影只被參照，從不複製。
 
 - **單一寫入者**：main，single-instance lock 讓它對每位使用者唯一；寫入依序排隊。
-- **原子寫入**：暫存檔、fsync、rename，再 fsync 資料夾（`writeFileAtomic` 的 `syncDirectory`；Windows 沒有可 flush 的資料夾 handle，由 NTFS journal 保證 rename），所以失敗或中斷的寫入會留下上一個完整的 revision。在 Windows 上，紀錄檔被其他程式短暫占用（病毒掃描、搜尋索引）時，會重試儲存或移除約一秒，之後畫面才顯示無法儲存剪輯。
+- **原子寫入**：暫存檔、fsync、rename，再 fsync 資料夾（`writeFileAtomic` 的 `syncDirectory`；Windows 沒有可 flush 的資料夾 handle，由 NTFS journal 保證 rename），所以失敗或中斷的寫入會留下上一個完整的 revision。在 Windows 上，其他程式可能短暫占用紀錄檔（病毒掃描、搜尋索引），因此取代與移除都會各重試約一秒才算失敗；結束 App 時會在 metadata 寫入的等待上限內等它們完成。
 - **有上限且從不重設**：超過 64 KiB、格式錯誤、範圍重疊或版本較新的紀錄被回報為無法讀取，並原樣保留；畫面會說明並提供「捨棄編輯」，由使用者明確選擇。兩個版本都逐欄位讀取；沒有 migration 框架。
 - **過期**：紀錄的身分與該路徑上的檔案不再相符時即為過期：畫面說明錄影已變動，並提供捨棄。不會刪除使用者的任何檔案。
 - **改名或搬移**：在錄影分頁中改名或移到分類的錄影，若仍是同一個檔案，剪輯會跟著移動；在輸出資料夾內用 Finder 改名或搬移的錄影，下次檢查時會依身分找到，剪輯也跟著移動（plan 100 的整理，[housekeeping.ts](../../../src/main/sharing/housekeeping.ts)）。

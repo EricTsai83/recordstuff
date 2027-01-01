@@ -5,9 +5,6 @@
  * disk, and only then renamed over `file`. Without the flush a rename can
  * reach the disk before the data and leave an empty file behind.
  *
- * On Windows the rename is tried again for about a second while another
- * program (a virus scan, the search indexer) holds `file` open.
- *
  * A failed attempt removes its temporary file and leaves `file` untouched.
  * Callers serialize writes to one file; the fixed temporary name means an
  * interrupted attempt is overwritten by the next one instead of accumulating.
@@ -24,6 +21,12 @@ export interface AtomicWriteOptions {
    * Windows has no folder handle to flush; NTFS journals the rename.
    */
   syncDirectory?: boolean;
+  /**
+   * On Windows, try the rename again for about a second while another program (a virus scan, the search indexer) holds
+   * `file` open. Only for a caller whose writes to `file` run in a queue: another write meanwhile would replace the
+   * temporary file this one is waiting to publish.
+   */
+  retryHeldOpen?: boolean;
 }
 
 /** Ordered chunks are encoded about 1 MiB per write, so a large file never needs one long main-thread encode. */
@@ -43,7 +46,8 @@ export async function writeFileAtomic(file: string, content: string | readonly s
     await handle.sync();
     open = false;
     await handle.close();
-    await retryWhileHeldOpen(() => fs.promises.rename(temporary, file));
+    const publish = (): Promise<void> => fs.promises.rename(temporary, file);
+    await (options.retryHeldOpen ? retryWhileHeldOpen(publish) : publish());
     if (options.syncDirectory && process.platform !== "win32") await syncFolder(path.dirname(file));
   } catch (error) {
     if (open) await handle.close().catch(() => undefined);

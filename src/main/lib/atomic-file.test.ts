@@ -67,20 +67,24 @@ it("flushes the data before the rename that publishes it", async () => {
   expect(fsync.mock.invocationCallOrder[0]).toBeLessThan(renameSync.mock.invocationCallOrder[0]!);
 });
 
-it("replaces a file another program holds open for a moment on Windows, and keeps the old one if it stays held", async () => {
+it("with `retryHeldOpen`, replaces a file another program holds open for a moment on Windows, and keeps the old one if it stays held", async () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });
   const held = (): Error => Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
   try {
     await writeFileAtomic(file, "first");
     const rename = vi.spyOn(fs.promises, "rename").mockRejectedValueOnce(held());
-    await writeFileAtomic(file, "second");
+    await writeFileAtomic(file, "second", { retryHeldOpen: true });
     expect(rename).toHaveBeenCalledTimes(2);
     expect(fs.readFileSync(file, "utf8")).toBe("second");
     rename.mockImplementation(async () => { throw held(); });
-    await expect(writeFileAtomic(file, "third")).rejects.toMatchObject({ code: "EPERM" });
+    await expect(writeFileAtomic(file, "third", { retryHeldOpen: true })).rejects.toMatchObject({ code: "EPERM" });
     expect(fs.readFileSync(file, "utf8")).toBe("second");
     expect(fs.readdirSync(path.dirname(file))).toEqual(["settings.json"]);
+    // Without it the first refusal stands: a caller that does not queue its writes must not wait.
+    rename.mockClear();
+    await expect(writeFileAtomic(file, "fourth")).rejects.toMatchObject({ code: "EPERM" });
+    expect(rename).toHaveBeenCalledTimes(1);
   } finally {
     Object.defineProperty(process, "platform", platform);
   }

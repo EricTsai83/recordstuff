@@ -31,19 +31,28 @@ describe("edit records", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["2026-10-24 10-00-00.mp4", "edits"]);
   });
 
-  it("go even when Windows holds the record open for a moment, as when Undo brings back the original", async () => {
+  it("are saved and removed when Windows holds the record open for a moment, and a quit waits for both", async () => {
     await store.save(await record());
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { value: "win32" });
-    const rm = vi.spyOn(fs.promises, "rm").mockRejectedValueOnce(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
+    const held = (): Error => Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+    const rename = vi.spyOn(fs.promises, "rename").mockRejectedValueOnce(held());
+    const rm = vi.spyOn(fs.promises, "rm").mockRejectedValueOnce(held());
     try {
-      await store.discard(recording);
-      expect(rm).toHaveBeenCalledTimes(2);
+      const next = await record([[0, 90_000]], 2);
+      void store.save(next);
+      await store.flush();
+      expect(await store.load(recording, await sourceIdentity(recording))).toEqual({ kind: "ok", record: next });
+      // Undo back to the original removes the record.
+      void store.discard(recording);
+      await store.flush();
+      expect(await store.load(recording, await sourceIdentity(recording))).toEqual({ kind: "none" });
+      expect([rename.mock.calls.length, rm.mock.calls.length]).toEqual([2, 2]);
     } finally {
+      rename.mockRestore();
       rm.mockRestore();
       Object.defineProperty(process, "platform", platform);
     }
-    expect(await store.load(recording, await sourceIdentity(recording))).toEqual({ kind: "none" });
   });
 
   it("are none for a recording never edited", async () => {
