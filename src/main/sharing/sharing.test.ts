@@ -657,6 +657,7 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     runner.hold = { release: () => undefined };
     sharing.prepare(from, "sound");
     await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    runner.hold?.progress?.(0.5);
     await sharing.during(async () => {
       fs.renameSync(path.dirname(from), path.dirname(to));
       edits.set(to, edits.get(from)!);
@@ -705,17 +706,135 @@ describe("a recording renamed while one of its versions is being made (2027-01-0
     expect(await sharing.handOut(to, "video")).toMatchObject(made);
   });
 
-  it("follows one renamed while its version is put into place", async () => {
-    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
-    edits.set(from, { removed: [[0, 9000]] });
-    const commit = cache.commit.bind(cache);
-    cache.commit = async (pending, fields) => {
-      await rename(from, to);
-      return commit(pending, fields);
+  /** The worker as it reads: the file it opens at the path asked for, `opening` awaited just before. */
+  const reads = (opening: (source: string, progress: (fraction: number) => void) => Promise<void>): void => {
+    const read = async (source: string, output: string, progress: (fraction: number) => void): Promise<void> => {
+      await opening(source, progress);
+      if (!fs.existsSync(source)) throw new ExportFailure("read_failed", "no such file");
+      const bytes = fs.readFileSync(source, "utf8");
+      progress(0.5);
+      fs.writeFileSync(output, bytes);
     };
+    runner.export = async (request, progress) => {
+      runner.calls.push({ type: "export", request });
+      await read(request.source, request.output, progress);
+      return { bytes: 1 };
+    };
+    runner.copyTracks = async (request: CopyTracksRequest, progress?: (fraction: number) => void) => {
+      runner.calls.push({ type: "tracks", request });
+      await read(request.source, request.output, progress ?? (() => undefined));
+      return 1;
+    };
+  };
+  const contents = async (source: string, kind: "video" | "sources"): Promise<string[]> => {
+    const given = await sharing.handOut(source, kind);
+    if (!("file" in given)) throw new Error(JSON.stringify(given));
+    return fs.statSync(given.file).isDirectory() ? fs.readdirSync(given.file).map((name) => fs.readFileSync(path.join(given.file, name), "utf8")) : [fs.readFileSync(given.file, "utf8")];
+  };
+
+  it.each(["before the worker opens its file", "before a failed render opens it again in software"])("never holds another recording that takes the old name %s", async (when) => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    edits.set(other, { removed: [[0, 18000]] });
+    let swapped = false;
+    reads(async (_source, progress) => {
+      if (swapped) return;
+      swapped = true;
+      if (when.includes("again")) progress(0.3);
+      await rename(from, to);
+      await sharing.sweep(dir);
+      await rename(other, from);
+      if (when.includes("again")) progress(0);
+    });
     sharing.prepare(from);
     await settle();
-    expect(cache.sources()).toEqual(new Set([to]));
+    expect(await contents(to, "video")).toEqual(["the bytes of Meeting.mp4"]);
+  });
+
+  it("copies every one of its Sources from it when another recording takes the old name between two tracks", async () => {
+    const from = recording("Meeting.mp4", MIXED), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4", MIXED);
+    let tracks = 0;
+    reads(async () => {
+      if (++tracks !== 2) return;
+      await rename(from, to);
+      runner.descriptions.set(to, MIXED);
+      await sharing.sweep(dir);
+      await rename(other, from);
+    });
+    sharing.prepare(from, "sources");
+    await settle();
+    expect(await contents(to, "sources")).toEqual(Array(4).fill("the bytes of Meeting.mp4"));
+  });
+
+  it("makes it again when it is renamed and back before the worker opened the file", async () => {
+    const from = recording("Meeting.mp4"), away = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    let tried = false;
+    reads(async () => {
+      if (tried) return;
+      tried = true;
+      await rename(from, away);
+      await rename(away, from);
+      throw new ExportFailure("read_failed", "no such file");
+    });
+    sharing.prepare(from);
+    await settle();
+    expect(sharing.videoState(from), "not shown as failed").toBeUndefined();
+    expect(await contents(from, "video")).toEqual(["the bytes of Meeting.mp4"]);
+  });
+
+  it("goes on when the rename begins while a sweep is looking for it", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(runner.hold?.progress).toBeDefined());
+    runner.hold?.progress?.(0.5);
+    const stat = fs.promises.stat.bind(fs.promises);
+    let renamed: Promise<void> | undefined;
+    const spy = vi.spyOn(fs.promises, "stat").mockImplementation(((file: string) => {
+      // The file leaves as the sweep looks; its versions follow a moment later.
+      if (file === from) renamed ??= sharing.during(async () => {
+        fs.renameSync(from, to);
+        await tick();
+        edits.set(to, edits.get(from)!);
+        await sharing.moved(from, to);
+      });
+      return stat(file);
+    }) as typeof fs.promises.stat);
+    try { await sharing.sweep(dir); } finally { spy.mockRestore(); }
+    await renamed;
+    expect(sharing.videoState(to)).toEqual(preparing(0.5));
+    runner.release();
+    await settle();
+    expect(await sharing.handOut(to, "video")).toMatchObject(made);
+    expect(exports()).toHaveLength(1);
+  });
+
+  it("leaves the versions of a recording that takes the old name to it, as the renamed one's is put into place", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Demo.mp4"), other = recording("Other.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    edits.set(other, { removed: [[0, 18000]] });
+    sharing.prepare(other);
+    await settle();
+    const others = [...cache.sources()];
+    expect(others).toEqual([other]);
+    // Both renames land while the entry's folder is put into place.
+    const move = fs.promises.rename.bind(fs.promises);
+    let swapped = false;
+    const spy = vi.spyOn(fs.promises, "rename").mockImplementation(async (a, b) => {
+      if (!swapped && path.basename(String(a)).startsWith(".part-")) {
+        swapped = true;
+        await rename(from, to);
+        await rename(other, from);
+      }
+      return move(a, b);
+    });
+    try { sharing.prepare(from); await settle(); } finally { spy.mockRestore(); }
+    expect(cache.sources()).toEqual(new Set([to, from]));
+    await sharing.removed(to);
+    expect(cache.sources(), "deleting the renamed one takes only its own").toEqual(new Set([from]));
+    expect(await sharing.handOut(from, "video")).toMatchObject(made);
   });
 
   it("keeps nothing of one deleted after it was renamed", async () => {
