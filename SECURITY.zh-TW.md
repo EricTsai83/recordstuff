@@ -6,7 +6,7 @@ RecordStuff 會錄下螢幕、聲音與相機，所以一個漏洞就可能讓�
 
 ## 回報漏洞
 
-不要把細節寫在公開的 issue、pull request 或 discussion。請打開 repository 的 [Security 分頁](https://github.com/EricTsai83/recordstuff/security)，選 **Report a vulnerability**；只有維護者和維護者邀請的人看得到這份回報。如果沒有那個按鈕，請開一個 issue，只說你有安全問題要回報、需要私下聯絡的方式。
+不要把細節寫在公開的 issue、pull request 或 discussion。請打開 repository 的 [Security 分頁](https://github.com/EricTsai83/recordstuff/security)，選 **Report a vulnerability**；只有你、維護者和維護者邀請的人看得到這份回報。如果沒有那個按鈕，請開一個 issue，只說你有安全問題要回報、需要私下聯絡的方式。
 
 請說明攻擊者能做到什麼、重現步驟、App 版本與作業系統版本。附上錄影、截圖和 log 前，先移除私人內容：log 裡有檔案路徑。
 
