@@ -76,7 +76,7 @@ Process callbacks log uncaught exceptions and rejections; the first uncaught exc
 | handleHostMessage | Filter session; `prepared` → countdown or record; `started` → recording, first-media deadline, disk watch; `progress` → mediaArrived; `writeError` → fail; `stopped` while stopping → detach, idle and save in the background, otherwise capture_failed; `error` → fail, a pre-capture capture_failed becoming capture_start_failed with the phase; a stale `prepared`/`started`/`progress` → stop that session |
 | record | Enter arming, arm the `record → started` deadline and send `record`; a refusal fails the start |
 | detach / requestHostStop | Drop the session, its timers and overlay and ask the host to stop / every stop request, logging a throw instead of propagating it |
-| cancel | Detach, return to the pre-attempt idle, then `RecordingOutcomes.cancelled` |
+| cancel | Detach, start `RecordingOutcomes.cancelled` as owned work so a quit waits for it, then return to the pre-attempt idle |
 | mediaArrived | The engine's nonempty `progress`: clear the first-media deadline and reset the stall guard after started |
 | displayRemoved | Fail with capture_failed (capture_start_failed before `record`) and a display diagnostic; after the stop was sent, save what was recorded |
 | handleHostFailure | Fail only when a session exists and is not saving; before `record` as capture_start_failed naming the phase |
@@ -106,7 +106,7 @@ Once a session has left the recorder, one object for all sessions brings it to i
 | failed | Write the failure's id to the sentinel, publish a pending failure, abandon the writer (a nonempty partial is kept; unconfirmed preservation is `unknown`), publish the outcome, emit failed with the session trace and optional partial path, remove the sentinel; resolve whether the folder opening finished after all |
 | cancelled | Wait for the opening, abandon the writer (removing the empty file), emit `cancelled`, remove the sentinel |
 | errorCodeOf | Known cause.code or caller-provided fallback |
-| refused | A start preflight turned down: publish the failure as empty and emit failed marked `preflight`, naming no session |
+| refused | A start preflight turned down: publish the failure as pending, then as empty, and emit failed marked `preflight`, naming no session |
 | trace | The session's id, temporary path and recording/stop-request times carried on saved, failed and cancelled |
 
 ## Capture host supervisor

@@ -146,7 +146,8 @@ export class Recorder {
    * without them leaves their sentinels, so the next launch reports each as possibly incomplete with its file kept.
    */
   get waitingOnlyForSaves(): boolean {
-    return this.session === undefined && this.outcomes.saving.length > 0 && this.pendingWork === this.outcomes.saving.length;
+    const saves = this.outcomes.saving.length;
+    return this.session === undefined && saves > 0 && this.pendingWork === saves;
   }
 
   /** Resolves once `mediaPending` is false, at once when it already is; the same test quit waits on. */

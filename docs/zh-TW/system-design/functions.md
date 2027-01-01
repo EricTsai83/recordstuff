@@ -76,7 +76,7 @@
 | `handleHostMessage(message)` | 過濾 session；`prepared` → 倒數或 record；`started` → recording、首次媒體期限、磁碟監看；`progress` → mediaArrived；`writeError` → fail；stopping 時的 `stopped` → detach、idle 並在背景存檔，其他情況為 capture_failed；`error` → fail，擷取前的 capture_failed 改為註明階段的 capture_start_failed；過期的 `prepared`／`started`／`progress` → 對該 session 送 stop |
 | `record(session)` | 進入 arming、設 `record → started` 期限並送 `record`；被拒即啟動失敗 |
 | `detach(session)` / `requestHostStop(id)` | 移除 session、清 timer 與 overlay 並要求 host 停止／所有 stop 請求都經過這裡，拋出時只記 log、不往外傳 |
-| `cancel(session, reason)` | detach、回到嘗試前的 idle，再交給 `RecordingOutcomes.cancelled` |
+| `cancel(session, reason)` | detach、把 `RecordingOutcomes.cancelled` 列為進行中的工作並啟動（退出會等它），再回到嘗試前的 idle |
 | `mediaArrived(session, bytes, source)` | 引擎回報非空的 `progress`：清首次媒體期限，started 後重設停滯保護 |
 | `displayRemoved()` | 以 capture_failed（`record` 前為 capture_start_failed）失敗並發螢幕診斷；stop 已送出後則保存已錄的內容 |
 | `handleHostFailure(code, detail)` | 有 session 且不在存檔中才進 fail；`record` 前改為註明階段的 capture_start_failed |
@@ -106,7 +106,7 @@ Session 離開 recorder 之後，由所有 session 共用的一個物件在背�
 | `failed(session, code, detail, occurredAt)` | 把失敗的 id 記到 sentinel、發布 pending 失敗、abandon writer（非空的部分檔案保留；無法確認保留時為 `unknown`）、發布結果、發 failed（帶 session trace 與可選 partialPath）、移除 sentinel；回傳開檔最後是否完成 |
 | `cancelled(session, reason)` | 等開檔結束、abandon writer（移除空檔）、發 `cancelled`、移除 sentinel |
 | `errorCodeOf(cause, fallback)` | 已知 cause.code → ErrorCode；其他回 fallback |
-| `refused(code)` | preflight 拒絕的開始：發布結果為 empty 的失敗，並送出標記 `preflight`、不指名 session 的 failed |
+| `refused(code)` | preflight 拒絕的開始：先發布 pending、再發布結果為 empty 的失敗，並送出標記 `preflight`、不指名 session 的 failed |
 | `trace(session)` | saved、failed、cancelled 帶的 session id、暫存路徑與錄影／要求停止時間 |
 
 ## Host 監督器 — main/recording/native-capture-host.ts
