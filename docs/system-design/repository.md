@@ -19,9 +19,10 @@ This document describes where things live and why. [Architecture](architecture.m
 | `build/` | Packaging artwork consumed by electron-builder |
 | `website/` | The Astro site published at record.ericts.com; its own package |
 | `.github/workflows/` | Checks, release and website deployment automation |
+| `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The bug and feature forms, and the pull request template |
 | `.agents/`, `.claude/` | Agent skill definitions used during development |
 | Root configs | `package.json`, `tsconfig*.json`, `electron.vite.config.ts`, `vitest.config.ts`, `electron-builder*.yml` |
-| Root guides | `README.md`, `CONTRIBUTING.md`, `AGENTS.md`/`CLAUDE.md`, `LICENSE`, and the `*.zh-TW.md` translations |
+| Root guides | `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`/`CLAUDE.md`, `LICENSE`, and the `*.zh-TW.md` translations |
 | `out/`, `dist/`, `node_modules/`, `native/capture/target/` | Generated; ignored by Git and rebuildable |
 
 ## Application source

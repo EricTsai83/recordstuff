@@ -1,4 +1,7 @@
 <!--
+Contributing from a fork? Say what problem this solves, what changes, which checks you ran and what you could not test,
+in your own words, and delete the sections below. They are for the maintainer and their agents.
+
 Open with the problem in plain words, then the solution (the file-pr skill); no implementation inventory first.
 The four sections below are checked by .github/workflows/pr-evidence.yml (AGENTS.md, "Issues, skills and delivery").
 -->

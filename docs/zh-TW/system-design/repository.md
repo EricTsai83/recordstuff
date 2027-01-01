@@ -19,9 +19,10 @@
 | `build/` | electron-builder 使用的打包圖檔 |
 | `website/` | 發布於 record.ericts.com 的 Astro 網站，獨立套件 |
 | `.github/workflows/` | 檢查、發布與網站部署自動化 |
+| `.github/ISSUE_TEMPLATE/`、`.github/pull_request_template.md` | bug 與功能的 issue 表單，以及 pull request 範本 |
 | `.agents/`、`.claude/` | 開發期使用的 agent skill 定義 |
 | 根目錄設定 | `package.json`、`tsconfig*.json`、`electron.vite.config.ts`、`vitest.config.ts`、`electron-builder*.yml` |
-| 根目錄說明 | `README.md`、`CONTRIBUTING.md`、`AGENTS.md`／`CLAUDE.md`、`LICENSE` 與各自的 `*.zh-TW.md` |
+| 根目錄說明 | `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`／`CLAUDE.md`、`LICENSE` 與各自的 `*.zh-TW.md` |
 | `out/`、`dist/`、`node_modules/`、`native/capture/target/` | 產生物；不納入 Git，可重新建置 |
 
 ## App 原始碼

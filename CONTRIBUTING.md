@@ -6,6 +6,8 @@ You can contribute by reporting bugs, improving documentation and translations, 
 
 ## Report a bug or propose a change
 
+Report a security problem privately, as the [security policy](SECURITY.md) says, not in an issue. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 For bugs, include steps to reproduce, expected and actual behavior, the app version or commit, and your OS version and hardware. For recording issues, also include display resolution, quality settings, and the audio output device. Attach relevant logs or a short sample when useful, after removing private information. On macOS, `pnpm log` follows the application log.
 
 For a feature or a substantial design change, open an issue describing the problem and proposed behavior so the scope can be discussed before implementation. The [system design](docs/system-design/README.md) and the [open issues](https://github.com/EricTsai83/recordstuff/issues) provide context for existing behavior and work in progress.
@@ -91,5 +93,7 @@ Commit your changes, push your branch to your fork or the repository, and open a
 - What behavior changes and any design choices a reviewer needs to understand.
 - Checks you ran and their results, including relevant manual recording checks and untested cases.
 - Screenshots or a short recording when they help demonstrate a visible change.
+
+The template's Skills, Checks, Risk and Not verified sections are for the maintainer and their agents. From a fork you can delete them and write in your own words; the PR evidence check then only suggests what would help. The maintainer reviews and merges. If you use an AI agent, it reads [AGENTS.md](AGENTS.md): its rules for changing and testing code apply to your work too, its rules for worktrees, skills and merging are the maintainer's own.
 
 Keep unrelated cleanup in separate changes so reviewers can assess the contribution. If review leads to further edits, rerun the checks affected by those edits and update the PR description with the final behavior and verification results.

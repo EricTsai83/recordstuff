@@ -2,7 +2,8 @@ name: PR evidence
 # Every pull request's description says which stage skills were used or skipped and why, the checks run on the final
 # revision, whether desktop or live rounds ran after the last review fix, and what was not verified (AGENTS.md,
 # "Issues, skills and delivery"; the maintainer's decision, 2026-12-01). It catches a change whose evidence was left out, for
-# whichever agent or person filed it. Editing the description runs it again. Nothing is built, checked out beyond the
+# whichever agent or person filed it, and fails only for authors who can push here: an outside contributor gets advice,
+# never a failed check (2027-01-01). Editing the description runs it again. Nothing is built, checked out beyond the
 # script, or given write access; the description reaches the script through the environment, never the shell.
 on:
   pull_request:
@@ -25,4 +26,5 @@ jobs:
       - name: Check the description
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pr-evidence.mts

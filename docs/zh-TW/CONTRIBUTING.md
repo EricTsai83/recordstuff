@@ -6,6 +6,8 @@
 
 ## 回報問題或提出變更
 
+安全問題請依[安全政策](../../SECURITY.md)私下回報，不要開 issue。參與者都要遵守[行為準則](../../CODE_OF_CONDUCT.md)。
+
 回報 bug 時，請提供重現步驟、預期與實際行為、App 版本或 commit，以及作業系統版本與硬體。錄影問題也請附上螢幕解析度、錄影品質設定及音訊輸出裝置。必要時附上相關 log 或簡短範例，並先移除私人資訊。在 macOS 上可用 `pnpm log` 追蹤 App log。
 
 新增功能或大幅調整設計前，可以先開 issue 說明要解決的問題及預期行為，方便在實作前討論範圍。[系統設計](system-design/README.md)與[未結案的 issue](https://github.com/EricTsai83/recordstuff/issues)可用來了解現有行為與進行中的工作。
@@ -88,6 +90,8 @@ App 文案位於 `src/shared/i18n.ts`。新增或修改文案時，同步更新�
 - 行為如何改變，以及 reviewer 需要了解的設計選擇。
 - 執行過的檢查與結果，包括相關的手動錄影檢查及未測情境。
 - 若有助於呈現介面變更，附上截圖或簡短錄影。
+
+範本裡的 Skills、Checks、Risk 與 Not verified 四個段落是給維護者和他們的 agent 填的。從 fork 送出時可以刪掉，用自己的話說明；PR evidence 檢查只會建議補充什麼，不會失敗。審查與合併由維護者負責。如果你使用 AI agent，它會讀 [AGENTS.md](../../AGENTS.md)：其中修改與測試程式碼的規則同樣適用，worktree、skill 與合併的規則則只適用於維護者自己。
 
 將無關的整理拆成獨立修改，方便 reviewer 評估這次貢獻。若依 review 再次修改，請重跑受影響的檢查，並更新 PR 描述中的最終行為與驗證結果。
 

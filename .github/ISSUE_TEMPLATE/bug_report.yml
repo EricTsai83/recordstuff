@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or 繁體中文 are both fine. Issues are public: remove private content from logs, screenshots and recordings. Report a security problem [privately](https://github.com/EricTsai83/recordstuff/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Choose …
+        2. Press …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RecordStuff version or commit
+      placeholder: 3.5.2
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: OS version and hardware.
+      placeholder: macOS 26.6, M1 Pro
+    validations:
+      required: true
+  - type: textarea
+    id: recording
+    attributes:
+      label: For a recording problem
+      description: Display resolution, what you recorded (screen or window), quality and frame rate, sound output device, microphone and camera.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or a short sample
+      description: On macOS the logs are in ~/Library/Logs/recordstuff. They contain file paths.
