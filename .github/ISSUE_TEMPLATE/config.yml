@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/EricTsai83/recordstuff/security/policy
+    about: Report it privately, not in a public issue.
+  - name: Help with installing or using RecordStuff
+    url: https://record.ericts.com/help
+    about: Installation, permissions, recording and settings.

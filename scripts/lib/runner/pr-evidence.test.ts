@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SECTIONS, evidenceProblems } from "./pr-evidence.mts";
+import { SECTIONS, evidenceProblems, evidenceRequired } from "./pr-evidence.mts";
 
 const body = (parts: { skills?: string; checks?: string; risk?: string; unverified?: string } = {}) => [
   "Recording one window needs settings to name a window. Now they do.",
@@ -36,5 +38,23 @@ describe("evidenceProblems", () => {
       expect(evidenceProblems(body({ risk })), risk).toEqual([]);
     for (const risk of ["- Risk: medium", "- Risk: fine — trust me"])
       expect(evidenceProblems(body({ risk })), risk).toEqual([expect.stringContaining("Risk:")]);
+  });
+});
+
+describe("who the evidence is required of", () => {
+  it("is the authors who can push here, and anyone unknown", () => {
+    for (const association of ["OWNER", "MEMBER", "COLLABORATOR", "", undefined]) expect(evidenceRequired(association), association).toBe(true);
+    for (const association of ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"]) expect(evidenceRequired(association), association).toBe(false);
+  });
+
+  it("fails the maintainer's incomplete description, and only advises an outside contributor's", () => {
+    const run = (association: string) => spawnSync(process.execPath, [path.resolve("scripts/pr-evidence.mts")],
+      { encoding: "utf8", env: { ...process.env, PR_BODY: "Fixes a blurry icon. `pnpm test` passes.", AUTHOR_ASSOCIATION: association, GITHUB_STEP_SUMMARY: "" } });
+    const owner = run("OWNER"), outside = run("FIRST_TIME_CONTRIBUTOR");
+    expect(owner.status).toBe(1);
+    expect(owner.stdout).toContain('missing the "## Skills" section');
+    expect(outside.status).toBe(0);
+    expect(outside.stdout).toContain("Nothing here blocks your pull request");
+    expect(outside.stdout).not.toContain("Skills");
   });
 });

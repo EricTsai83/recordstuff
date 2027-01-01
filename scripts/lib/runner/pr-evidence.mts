@@ -2,10 +2,19 @@
  * What every pull request's description must say (AGENTS.md, "Issues, skills and delivery"; the maintainer's decisions
  * of 2026-12-01, kept short for a single maintainer): the skills used, with a reason for any skipped, the checks run on
  * the final revision, the risk that decides who merges, and what was not verified. .github/pull_request_template.md is
- * the shape; the PR evidence workflow runs this on every pull request, for any agent or person who filed it.
+ * the shape; the PR evidence workflow runs this on every pull request. It fails one filed by the maintainer, a
+ * collaborator or their agents; an outside contributor is only told what would help (2027-01-01).
  */
 
 const SECTIONS = ["Skills", "Checks", "Risk", "Not verified"] as const;
+
+/**
+ * Whether the evidence is required of a pull request's author, by GitHub's `author_association`: those who can push
+ * here. Unknown (a local run) counts as required.
+ */
+export function evidenceRequired(association: string | undefined): boolean {
+  return !association || ["OWNER", "MEMBER", "COLLABORATOR"].includes(association);
+}
 
 /** The section's text under `## <name>`, up to the next `## `; undefined when absent. */
 function section(body: string, name: string): string | undefined {
