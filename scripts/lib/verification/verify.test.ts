@@ -12,13 +12,13 @@ import {
   pairRecordingsWithLog,
   parseAutorecordOutcome,
   parseBlackdetect,
-  parseCaptureLine,
   parseChannelRms,
   parseFrameTimes,
   parseSilencedetect,
   sessionDurationSeconds,
   syncStats,
   verdictExitCode,
+  type CaptureLogEntry,
   type Check,
   type CpuFigures,
   type Evidence,
@@ -30,113 +30,13 @@ import { formatSessionRecord } from "../../../src/shared/session-record.ts";
 import { CPU_BUDGET } from "./cpu-sampler.mts";
 import type { CaptureReport, QualitySettings } from "../../../src/shared/quality.ts";
 
-const CAPTURE_LINE =
-  "recorder: session mtynus3n-i3lxyd capture: requested video=standard cap=1440p fps=60 audio=high; track size=1440x1440 fps=60 sampleRate=48000 Hz channels=1; target videoBps=16200000 audioBps=256000";
-
 describe("log parsing", () => {
-  it("reads a capture line into requested / track / target", () => {
-    expect(parseCaptureLine(CAPTURE_LINE)).toEqual({
-      sessionId: "mtynus3n-i3lxyd",
-      requested: { videoQuality: "standard", resolutionCap: "1440p", frameRate: 60 },
-      track: { width: 1440, height: 1440, frameRate: 60, sampleRate: 48000, channelCount: 1 },
-      targetVideoBps: 16_200_000,
-      targetAudioBps: 256_000,
-      warnings: undefined,
-    });
-  });
-
-  it("keeps unknown track fields undefined, carries warnings, and reads the current line format without audio=", () => {
-    expect(
-      parseCaptureLine("recorder: session s0 capture: requested video=high cap=4k fps=60; track size=1920x1080 fps=60 sampleRate=48000 Hz channels=2; target videoBps=16200000 audioBps=256000")?.requested,
-    ).toEqual({ videoQuality: "high", resolutionCap: "4k", frameRate: 60 });
-    const entry = parseCaptureLine(
-      "recorder: session s1 capture: requested video=economy cap=source fps=30 audio=standard; track size=unknown fps=unknown sampleRate=unknown channels=unknown; target videoBps=8100000 audioBps=192000; warnings: video track has no dimensions; cannot apply resolution cap",
-    );
-    expect(entry?.track).toEqual({});
-    expect(entry?.warnings).toBe("video track has no dimensions; cannot apply resolution cap");
-    expect(parseCaptureLine("state → recording")).toBeUndefined();
-    expect(parseCaptureLine(CAPTURE_LINE.replace("fps=60 audio", "fps=24 audio"))).toBeUndefined();
-  });
-
-  it("pairs a kept partial with its failed session even when the next session's capture line comes first (F5)", () => {
-    const a = CAPTURE_LINE.replace("mtynus3n-i3lxyd", "A").replace("cap=1440p", "cap=1080p");
-    const b = CAPTURE_LINE.replace("mtynus3n-i3lxyd", "B").replace("cap=1440p", "cap=4k");
-    const log = [
-      a,
-      "recorder: session A failed: capture_host_crashed killed",
-      "state → idle",
-      b,
-      "failed: capture_host_crashed killed (kept /x/a.recording.mp4)",
-      "saved /x/b.mp4",
-    ].join("\n");
-    const pairs = pairRecordingsWithLog(log);
-    expect(pairs.lookup("/x/a.recording.mp4")).toMatchObject({ status: "legacy", entry: { requested: { resolutionCap: "1080p" } } });
-    expect(pairs.lookup("/x/b.mp4")).toMatchObject({ status: "legacy", entry: { requested: { resolutionCap: "4k" } } });
-  });
-
-  it("retires a failed session that kept no file so a later kept partial is not misassigned (pass 2)", () => {
-    const a = CAPTURE_LINE.replace("mtynus3n-i3lxyd", "A").replace("cap=1440p", "cap=1080p");
-    const b = CAPTURE_LINE.replace("mtynus3n-i3lxyd", "B").replace("cap=1440p", "cap=4k");
-    const log = [
-      a,
-      "recorder: session A failed: capture_start_failed timeout",
-      "failed: capture_start_failed timeout",
-      b,
-      "recorder: session B failed: capture_host_crashed killed",
-      "failed: capture_host_crashed killed (kept /x/b.recording.mp4)",
-    ].join("\n");
-    const pairs = pairRecordingsWithLog(log);
-    expect(pairs.size).toBe(1);
-    expect(pairs.lookup("/x/b.recording.mp4").entry?.requested.resolutionCap).toBe("4k");
-  });
-
   it("reads the app's autorecord verdict lines", () => {
     expect(parseAutorecordOutcome("x\n[t] autorecord: recording, will stop in 30 s\n[t] autorecord: saved /x/a.mp4\n")).toEqual({ saved: "/x/a.mp4" });
     expect(parseAutorecordOutcome("[t] autorecord: failed: no_audio_track ended (kept /x/a.recording.mp4)")).toEqual({
       failed: "no_audio_track ended (kept /x/a.recording.mp4)",
     });
     expect(parseAutorecordOutcome("")).toEqual({});
-  });
-
-  it("pairs each saved or kept file with the capture line of its session", () => {
-    const log = [
-      "[2026-09-12T17:30:15.107Z] state → starting",
-      `[2026-09-12T17:30:15.460Z] ${CAPTURE_LINE}`,
-      "[2026-09-12T17:30:24.310Z] saved /Users/eric/Movies/RecordStuff/2026-09-13 01-30-15.mp4",
-      "[2026-09-12T17:31:00.000Z] saved /Users/eric/Movies/RecordStuff/no-capture-line.mp4",
-      `[2026-09-12T17:32:00.000Z] ${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "s2").replace("cap=1440p", "cap=1080p")}`,
-      "[2026-09-12T17:32:30.000Z] recorder: session s2 failed: capture_host_crashed killed",
-      "[2026-09-12T17:32:30.001Z] failed: capture_host_crashed killed (kept /Users/eric/Movies/RecordStuff/2026-09-13 01-32-00.recording.mp4)",
-    ].join("\n");
-    const pairs = pairRecordingsWithLog(log);
-    expect(pairs.lookup("/Users/eric/Movies/RecordStuff/2026-09-13 01-30-15.mp4").entry?.requested.resolutionCap).toBe("1440p");
-    expect(pairs.lookup("/Users/eric/Movies/RecordStuff/no-capture-line.mp4")).toMatchObject({ status: "unknown" });
-    expect(pairs.lookup("/Users/eric/Movies/RecordStuff/2026-09-13 01-32-00.recording.mp4").entry?.requested.resolutionCap).toBe("1080p");
-    // A copied file still pairs by name while exactly one session names it.
-    expect(pairs.lookup("/tmp/copy/2026-09-13 01-30-15.mp4")).toMatchObject({ status: "legacy", note: expect.stringContaining("file name only") });
-  });
-
-  it("reads the session length from the recording/stopping state lines, falling back to saved", () => {
-    const log = [
-      "[2026-09-19T10:02:38.300Z] state → starting",
-      `[2026-09-19T10:02:38.407Z] ${CAPTURE_LINE}`,
-      "[2026-09-19T10:02:38.407Z] state → recording",
-      "[2026-09-19T10:02:55.130Z] state → stopping",
-      "[2026-09-19T10:02:55.155Z] state → idle",
-      "[2026-09-19T10:02:55.156Z] saved /Users/eric/Movies/RecordStuff/2026-09-19 18-02-38.mp4",
-      `[2026-09-19T10:05:00.000Z] ${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "s2")}`,
-      "[2026-09-19T10:05:00.100Z] state → recording",
-      "[2026-09-19T10:05:20.100Z] saved /Users/eric/Movies/RecordStuff/second.mp4",
-      `${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "s3")}`,
-      "state → recording",
-      "saved /Users/eric/Movies/RecordStuff/unstamped.mp4",
-    ].join("\n");
-    const pairs = pairRecordingsWithLog(log);
-    const entry = (name: string) => pairs.lookup(`/Users/eric/Movies/RecordStuff/${name}`).entry;
-    expect(sessionDurationSeconds(entry("2026-09-19 18-02-38.mp4"))).toBeCloseTo(16.723, 3);
-    expect(sessionDurationSeconds(entry("second.mp4"))).toBeCloseTo(20, 3);
-    expect(sessionDurationSeconds(entry("unstamped.mp4"))).toBeUndefined();
-    expect(sessionDurationSeconds(undefined)).toBeUndefined();
   });
 });
 
@@ -157,7 +57,7 @@ describe("session identity pairing (plan 029)", () => {
       ...(fields.partialPath ? { partialPath: fields.partialPath } : {}), ...(fields.recordingPath ? { recordingPath: fields.recordingPath } : {}) });
   const cap = (pairs: ReturnType<typeof pairRecordingsWithLog>, file: string) => pairs.lookup(file).entry?.requested.resolutionCap;
 
-  it("pairs by identity when A fails first but B's cleanup finishes first, where the legacy order swapped them", () => {
+  it("pairs by identity when A fails first but B's cleanup finishes first, where print order would swap them", () => {
     const log = [
       start(0), capture(1, "A", "1080p", 1080),
       "[2026-09-25T10:00:05.000Z] recorder: session A failed: capture_host_crashed killed",
@@ -171,41 +71,24 @@ describe("session identity pairing (plan 029)", () => {
     const pairs = pairRecordingsWithLog(log.join("\n"));
     expect(pairs.lookup("/m/a.recording.mp4")).toMatchObject({ status: "matched", entry: { sessionId: "A", runId: RUN, requested: { resolutionCap: "1080p" } } });
     expect(cap(pairs, "/m/b.recording.mp4")).toBe("4k");
-    // The same launch from a build before plan 029 cannot tell them apart: both are ambiguous, never swapped.
-    const legacy = pairRecordingsWithLog([
-      "[2026-09-25T10:00:00.000Z] start: RecordStuff 0.9.0; electron 44; executable /x",
-      `${at(1)}${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "A").replace("cap=1440p", "cap=1080p")}`,
-      log[2], `${at(6)}${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "B").replace("cap=1440p", "cap=4k")}`, log[4], log[5], log[7],
-    ].join("\n"));
-    expect(legacy.lookup("/m/a.recording.mp4")).toMatchObject({ status: "ambiguous" });
-    expect(legacy.lookup("/m/b.recording.mp4")).toMatchObject({ status: "ambiguous" });
-    expect(legacy.lookup("/m/a.recording.mp4").entry).toBeUndefined();
   });
 
-  it("uses distinct legacy failure text as identity when it is unique", () => {
-    const pairs = pairRecordingsWithLog([
-      CAPTURE_LINE.replace("mtynus3n-i3lxyd", "A").replace("cap=1440p", "cap=1080p"),
-      "recorder: session A failed: capture_host_crashed killed",
-      CAPTURE_LINE.replace("mtynus3n-i3lxyd", "B").replace("cap=1440p", "cap=4k"),
-      "recorder: session B failed: disk_full ENOSPC",
-      "failed: disk_full ENOSPC (kept /m/b.recording.mp4)",
-      "failed: capture_host_crashed killed (kept /m/a.recording.mp4)",
-    ].join("\n"));
-    expect(cap(pairs, "/m/a.recording.mp4")).toBe("1080p");
-    expect(cap(pairs, "/m/b.recording.mp4")).toBe("4k");
+  it("reads the session length from the record's recording and stopping times, falling back to when saved was logged", () => {
+    const untimed = (timestamp: string, session: string, filePath: string): string => timestamp
+      + formatSessionRecord(RUN, { kind: "saved", session, path: filePath, recordingAt: "2026-09-25T10:00:20.000Z" });
+    const pairs = pairRecordingsWithLog([start(0), capture(1, "A", "1080p", 1080), saved(12, "A", "/m/a.mp4"),
+      capture(15, "B", "1080p", 1080), untimed(at(35), "B", "/m/b.mp4"),
+      capture(36, "C", "1080p", 1080), untimed("", "C", "/m/unstamped.mp4")].join("\n"));
+    expect(sessionDurationSeconds(pairs.lookup("/m/a.mp4").entry)).toBe(10);
+    expect(sessionDurationSeconds(pairs.lookup("/m/b.mp4").entry)).toBe(15);
+    expect(pairs.lookup("/m/unstamped.mp4").entry).toBeDefined();
+    expect(sessionDurationSeconds(pairs.lookup("/m/unstamped.mp4").entry)).toBeUndefined();
+    expect(sessionDurationSeconds(undefined)).toBeUndefined();
   });
 
-  it("keeps two same-text legacy failures ambiguous even after one of them resolves", () => {
-    const pairs = pairRecordingsWithLog([
-      CAPTURE_LINE.replace("mtynus3n-i3lxyd", "A"),
-      "recorder: session A failed: capture_host_crashed killed",
-      CAPTURE_LINE.replace("mtynus3n-i3lxyd", "B"),
-      "recorder: session B failed: capture_host_crashed killed",
-      "failed: capture_host_crashed killed (kept /m/b.recording.mp4)",
-      "failed: capture_host_crashed killed (kept /m/a.recording.mp4)",
-    ].join("\n"));
-    expect(pairs.lookup("/m/a.recording.mp4").status).toBe("ambiguous");
-    expect(pairs.lookup("/m/b.recording.mp4").status).toBe("ambiguous");
+  it("pairs a copied file by its name while exactly one session names it", () => {
+    const pairs = pairRecordingsWithLog([start(0), capture(1, "A", "1080p", 1080), saved(12, "A", "/m/a.mp4")].join("\n"));
+    expect(pairs.lookup("/tmp/copy/a.mp4")).toMatchObject({ status: "matched", entry: { sessionId: "A" }, note: expect.stringContaining("file name only") });
   });
 
   it("pairs a save, a failure with no file and a kept partial across three interleaved sessions", () => {
@@ -255,21 +138,11 @@ describe("session identity pairing (plan 029)", () => {
     expect(cap(pairs, "/Users/e/Movies/Caf\u00e9/2026-09-25 10-01-00.mp4")).toBe("4k");
   });
 
-  it("reads old and new launches in one log without counting an outcome twice", () => {
-    const pairs = pairRecordingsWithLog([
-      "[2026-09-24T09:00:00.000Z] start: RecordStuff 0.9.0; electron 44; executable /x",
-      `[2026-09-24T09:00:01.000Z] ${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "old").replace("cap=1440p", "cap=source")}`,
-      "[2026-09-24T09:00:11.000Z] saved /m/old.mp4",
-      start(0),
-      `${at(1)}${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "new").replace("cap=1440p", "cap=1080p")}`,
-      capture(1, "new", "4k", 2160),
-      `${at(11)}saved /m/new.mp4`,
-      saved(11, "new", "/m/new.mp4"),
-      // A human line after the new launch's records must not become a second, legacy outcome.
-      `${at(12)}saved /m/stray.mp4`,
-    ].join("\n"));
-    expect(pairs.lookup("/m/old.mp4")).toMatchObject({ status: "legacy", entry: { requested: { resolutionCap: "source" } } });
-    expect(pairs.lookup("/m/new.mp4")).toMatchObject({ status: "matched", entry: { requested: { resolutionCap: "4k" } } });
+  it("pairs nothing by human log lines, with or without records beside them", () => {
+    const pairs = pairRecordingsWithLog([`${at(0)}saved /m/before.mp4`, start(1), capture(2, "A", "4k", 2160),
+      `${at(12)}saved /m/a.mp4`, saved(12, "A", "/m/a.mp4"), `${at(13)}saved /m/stray.mp4`].join("\n"));
+    expect(pairs.lookup("/m/a.mp4")).toMatchObject({ status: "matched", entry: { requested: { resolutionCap: "4k" } } });
+    expect(pairs.lookup("/m/before.mp4").status).toBe("unknown");
     expect(pairs.lookup("/m/stray.mp4").status).toBe("unknown");
   });
 
@@ -303,13 +176,6 @@ describe("session identity pairing (plan 029)", () => {
     ].join("\n"));
     expect(pairs.lookup("/m/x.recording.mp4")).toMatchObject({ status: "matched", entry: { sessionId: "B" } });
     expect(cap(pairs, "/m/c.mp4")).toBe("1440p");
-    const legacy = pairRecordingsWithLog([
-      "[2026-09-24T09:00:00.000Z] start: RecordStuff 0.9.0; electron 44; executable /x",
-      `[2026-09-24T09:00:01.000Z] ${CAPTURE_LINE.replace("mtynus3n-i3lxyd", "old").replace("cap=1440p", "cap=source")}`,
-      "[2026-09-24T09:00:02.000Z] start: another instance already holds the userData lock; exiting",
-      "[2026-09-24T09:00:11.000Z] saved /m/old.mp4",
-    ].join("\n"));
-    expect(legacy.lookup("/m/old.mp4").entry?.requested.resolutionCap).toBe("source");
   });
 
   it("pairs the same session id in different launches separately", () => {
@@ -438,9 +304,14 @@ function info(overrides: { video?: Partial<ProbeInfo["streams"][number]>; audio?
   return { format: overrides.format ?? { duration: "30.020", bit_rate: "8356000", size: "31335000" }, streams };
 }
 
-const ENTRY = parseCaptureLine(
-  "recorder: session s capture: requested video=standard cap=1080p fps=30 audio=high; track size=1920x1080 fps=30 sampleRate=48000 Hz channels=2; target videoBps=8100000 audioBps=256000",
-)!;
+/** What a standard-quality session's capture record says about its request and its track. */
+function logEntry(resolutionCap: QualitySettings["resolutionCap"], frameRate: QualitySettings["frameRate"],
+  track: { width: number; height: number; channelCount: number }, targetVideoBps = 8_100_000): CaptureLogEntry {
+  return { sessionId: "s", runId: "run", requested: { videoQuality: "standard", resolutionCap, frameRate },
+    track: { ...track, frameRate, sampleRate: 48_000 }, targetVideoBps, targetAudioBps: 256_000, warnings: undefined };
+}
+
+const ENTRY = logEntry("1080p", 30, { width: 1920, height: 1080, channelCount: 2 });
 
 const evenFrames = (count: number, fps: number): number[] => Array.from({ length: count }, (_, i) => i / fps);
 const rms = (...levels: number[]): Evidence<number[]> => ({ status: "measured", value: levels });
@@ -480,9 +351,7 @@ describe("measure + judge", () => {
   });
 
   it("judges CPU by the requested frame rate and notes a baseline regression and a missing encoder (plan 049)", () => {
-    const at60 = parseCaptureLine(
-      "recorder: session s capture: requested video=standard cap=1080p fps=60 audio=high; track size=1920x1080 fps=60 sampleRate=48000 Hz channels=2; target videoBps=8100000 audioBps=256000",
-    )!;
+    const at60 = logEntry("1080p", 60, { width: 1920, height: 1080, channelCount: 2 });
     const cpuCheck = (cpu: CpuFigures, entry = ENTRY) =>
       judge(measure("cpu.mp4", 1, info(), [evenFrames(900, 30)], { cpu }), entry, { movingMaterial: true }).find((c) => c.metric === "CPU (app process tree)")!;
     const quiet = cpuCheck({ averagePercent: 18, p95Percent: 22, peakPercent: 25, encoder: { present: true, averagePercent: 1.6 } });
@@ -518,9 +387,7 @@ describe("measure + judge", () => {
 
   it("fails size, aspect, fps, drops, offsets, mono audio and clamped bitrate", () => {
     // Square output from a 1440p cap on a 16:9 screen, mono, 20 fps, audio 130 ms late, bitrate at 55 % of target.
-    const entry = parseCaptureLine(
-      "recorder: session s capture: requested video=standard cap=1440p fps=30 audio=high; track size=1440x1440 fps=30 sampleRate=48000 Hz channels=1; target videoBps=8100000 audioBps=256000",
-    )!;
+    const entry = logEntry("1440p", 30, { width: 1440, height: 1440, channelCount: 1 });
     const probe = info({
       video: { width: 1440, height: 1440, nb_read_frames: "600", start_time: "0.000" },
       audio: { channels: 1, channel_layout: "mono", start_time: "0.130", duration: "30.250" },
@@ -533,9 +400,7 @@ describe("measure + judge", () => {
     expect(byMetric["Output dimensions"]?.verdict).toBe("fail");
     expect(byMetric["Output dimensions"]?.note).toContain("aspect ratio differs from screen 1920x1080 (expected 1920x1080)");
     // F3: a 1080p cap that produced 4K fails even without --screen, and even when the track agrees.
-    const uncapped = parseCaptureLine(
-      "recorder: session s capture: requested video=standard cap=1080p fps=30 audio=high; track size=3840x2160 fps=30 sampleRate=48000 Hz channels=2; target videoBps=8100000 audioBps=256000",
-    )!;
+    const uncapped = logEntry("1080p", 30, { width: 3840, height: 2160, channelCount: 2 });
     const big = measure("big.mp4", 1, info({ video: { width: 3840, height: 2160 } }), [evenFrames(900, 30)], {});
     const size = judge(big, uncapped).find((c) => c.metric === "Output dimensions");
     expect(size?.verdict).toBe("fail");
@@ -552,9 +417,7 @@ describe("measure + judge", () => {
 
   it("does not judge frame timing for content of unknown motion, and reports the reason", () => {
     // A desktop recording: the encoder emitted 57.5 fps of a 60 fps request because the picture was often still.
-    const entry = parseCaptureLine(
-      "recorder: session s capture: requested video=standard cap=source fps=60; track size=1920x1080 fps=60 sampleRate=48000 Hz channels=2; target videoBps=16200000 audioBps=256000",
-    )!;
+    const entry = logEntry("source", 60, { width: 1920, height: 1080, channelCount: 2 }, 16200000);
     const probe = info({ video: { r_frame_rate: "60/1", nb_read_frames: "1725", duration: "30.000" } });
     const m = measure("desk.mp4", 90_000_000, probe, [evenFrames(1725, 57.5)], { channelRms: rms(-29, -29), nominalFps: 60 });
     const unknown = Object.fromEntries(judge(m, entry).map((c) => [c.metric, c]));

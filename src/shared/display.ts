@@ -24,21 +24,6 @@ export const MAX_SOURCE_TEXT = 1024;
 function isSourceText(value: unknown, empty: boolean): value is string {
   return typeof value === "string" && value.length <= MAX_SOURCE_TEXT && (empty || value.length > 0);
 }
-/**
- * A window's title as settings keep it (plan 103 step 6, interrogate): cut to MAX_SOURCE_TEXT, never through a surrogate
- * pair, since a browser's title can be several thousand characters.
- */
-export function rememberedTitle(title: string): string {
-  if (title.length <= MAX_SOURCE_TEXT) return title;
-  const cut = title.slice(0, MAX_SOURCE_TEXT);
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-}
-
-/** Whether a listed window's title is the one settings remember, a cut title matching the start it kept. */
-export function titleMatches(listed: string, remembered: string): boolean {
-  return listed === remembered || (remembered.length >= MAX_SOURCE_TEXT - 1 && rememberedTitle(listed) === remembered);
-}
-
 export function isRecordingSource(value: unknown): value is RecordingSource {
   if (isDisplayPreference(value)) return true;
   if (!value || typeof value !== "object") return false;
@@ -49,8 +34,8 @@ export function isRecordingSource(value: unknown): value is RecordingSource {
 }
 /**
  * A window on screen as the engine lists it (plan 103, step 3), front to back: the picker finds the one under the
- * pointer by `frame` and `order`, and the source resolver matches a remembered window by `app.id` and `title`. Only
- * windows on screen are listed; a minimized one is not (D18).
+ * pointer by `frame` and `order`, and the source resolver follows a chosen window by `id` and `pid`. Only windows on
+ * screen are listed; a minimized one is not (D18).
  */
 export interface WindowInfo {
   /** CGWindowID on macOS, the HWND on Windows. */
