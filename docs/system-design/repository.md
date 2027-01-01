@@ -46,9 +46,9 @@ This document describes where things live and why. [Architecture](architecture.m
 | `permission/` | Screen-recording permission detection and its notices |
 | `library/` | The recordings on disk: the Recordings tab's library, MP4 duration and the output folder |
 | `editing/` | Cutting a recording (plan 085): the edit view's owner (`editing.ts`), edit records (`edit-store.ts`), the export worker's supervisor (`export-host.ts`) and the worker itself (`export-process.ts`) |
-| `sharing/` | Sharing a recording (plan 100): the versions a drag gives (`sharing.ts`), prepared ahead in the export worker, and the cache they are made into (`version-cache.ts`) |
+| `sharing/` | Sharing a recording (plan 100): the versions a drag gives (`sharing.ts`), prepared ahead in the export worker, the cache they are made into (`version-cache.ts`), when they wait for a recording (`version-pacing.ts`, `governor.ts`), dragging, copying and saving them (`hand-over.ts`, `give.ts`), and keeping what belongs to a recording only while it is there (`housekeeping.ts`, and `folder-upkeep.ts` for when that is checked and for changing the output folder) |
 | `shortcuts/` | Global shortcut registration: the recording key and the Settings key |
-| `app/` | App-wide vocabulary and lifecycle: the action and context both interfaces share (`ui-model.ts`), quitting and its feedback, Windows session end, reopening, uncaught faults, local data cleanup and update checks |
+| `app/` | App-wide vocabulary and lifecycle: the action and context both interfaces share (`ui-model.ts`), quitting (`quit-coordinator.ts` decides when, `quit-steps.ts` holds the steps, `quit-status.ts` what it shows), Windows session end, reopening, uncaught faults, local data cleanup and update checks |
 | `settings/` | Preferences and their window: the persisted store, preference side effects, the panel model, the window and its saved size |
 | `menus/` | The tray (`tray.ts` with `tray-model.ts`) and the application menu |
 | `actions/` | What every `AppAction` does (`actions.ts`): the quit gate, each preference's lock and every command, with the collaborators `index.ts` passes in |

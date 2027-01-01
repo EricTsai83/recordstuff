@@ -46,9 +46,9 @@
 | `permission/` | 螢幕錄影權限偵測與其通知 |
 | `library/` | 磁碟上的錄影檔：錄影檔分頁的資料庫、MP4 長度與輸出資料夾 |
 | `editing/` | 剪輯錄影（plan 085）：剪輯畫面的擁有者（`editing.ts`）、剪輯紀錄（`edit-store.ts`）、匯出 worker 的監管（`export-host.ts`）與 worker 本身（`export-process.ts`） |
-| `sharing/` | 分享錄影（plan 100）：拖曳時給出的版本（`sharing.ts`），在匯出 worker 中預先準備，以及版本所在的快取（`version-cache.ts`） |
+| `sharing/` | 分享錄影（plan 100）：拖曳時給出的版本（`sharing.ts`），在匯出 worker 中預先準備，版本所在的快取（`version-cache.ts`），版本何時為錄影讓路（`version-pacing.ts`、`governor.ts`），把版本拖曳、拷貝與儲存出去（`hand-over.ts`、`give.ts`），以及只在錄影還在時才保留屬於它的東西（`housekeeping.ts`；何時檢查與更換輸出資料夾在 `folder-upkeep.ts`） |
 | `shortcuts/` | 全域快捷鍵註冊：錄影鍵與設定鍵 |
-| `app/` | App 層級的語彙與生命週期：兩個介面共用的 action 與 context（`ui-model.ts`）、結束與其回饋、Windows 工作階段結束、再次開啟、未捕捉的錯誤、本機資料清除與更新檢查 |
+| `app/` | App 層級的語彙與生命週期：兩個介面共用的 action 與 context（`ui-model.ts`）、結束 App（`quit-coordinator.ts` 決定時機，`quit-steps.ts` 是各步驟，`quit-status.ts` 是顯示的內容）、Windows 工作階段結束、再次開啟、未捕捉的錯誤、本機資料清除與更新檢查 |
 | `settings/` | 偏好設定與其視窗：持久化 store、偏好設定的副作用、面板模型、視窗與其記住的大小 |
 | `menus/` | 選單列圖示（`tray.ts` 與 `tray-model.ts`）與應用程式選單 |
 | `actions/` | 每個 `AppAction` 實際做的事（`actions.ts`）：結束閘門、各偏好設定的鎖與每個指令，協作者由 `index.ts` 傳入 |
