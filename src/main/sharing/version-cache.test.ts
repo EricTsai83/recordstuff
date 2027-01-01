@@ -164,7 +164,7 @@ describe("the version cache (plan 100)", () => {
     const c = await made(versions, "/r/c.mp4", "video", 1);
     await versions.handOut(versions.get(a)!, "a.mp4");
     held.add(b);
-    await versions.moved("/r/a.mp4", "/r/x/a.mp4");
+    await versions.moved([["/r/a.mp4", "/r/x/a.mp4"]]);
     expect(versions.get(a)?.source).toBe("/r/x/a.mp4");
     expect(JSON.parse(fs.readFileSync(path.join(root, a, "entry.json"), "utf8"))).toMatchObject({ source: "/r/x/a.mp4" });
     fs.mkdirSync(path.join(root, ".copied", "abc"), { recursive: true });
@@ -187,19 +187,19 @@ describe("the version cache (plan 100)", () => {
     let last: Promise<void> | undefined;
     const back = second === "a";
     const sized = vi.spyOn(fs.promises, "stat").mockImplementation((async (file: string) => {
-      if (back && path.basename(file) === "content.mp4" && !moves++) await versions.moved(at("a"), at(first!));
+      if (back && path.basename(file) === "content.mp4" && !moves++) await versions.moved([[at("a"), at(first!)]]);
       return stat(file);
     }) as typeof stat);
     const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
       const entry = path.basename(String(from)).startsWith(".part-");
-      if (entry && back) await versions.moved(at(first!), at(second!));
-      else if (entry) await versions.moved(at("a"), at(first!));
+      if (entry && back) await versions.moved([[at(first!), at(second!)]]);
+      else if (entry) await versions.moved([[at("a"), at(first!)]]);
       return rename(from, to);
     });
     const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
       if (!back && !String(args[0]).includes(".part-") && !last) {
         // The first rename's write is slow to start: a later one that does not wait for it is done before it.
-        last = versions.moved(at(first!), at(second!));
+        last = versions.moved([[at(first!), at(second!)]]);
         await Promise.race([last, new Promise((resolve) => setTimeout(resolve, 200))]);
       }
       return open(...args);
@@ -211,5 +211,26 @@ describe("the version cache (plan 100)", () => {
     const next = cache();
     await next.scan();
     expect(next.get(key)?.source).toBe(at(second!));
+  });
+
+  it("keeps an older version handed out while the newer one's rename is being written (2027-01-01)", async () => {
+    const versions = cache();
+    const old = await made(versions, "/r/a.mp4", "video", 1, "first");
+    const { link, open, rename } = fs.promises;
+    let letGo!: () => void;
+    const released = new Promise<void>((resolve) => { letGo = resolve; });
+    const linked = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => { await released; return link(from, to); });
+    const handed = versions.handOut(versions.get(old)!, "a.mp4");
+    const placed = vi.spyOn(fs.promises, "rename").mockImplementation(async (from, to) => {
+      if (path.basename(String(from)).startsWith(".part-")) await versions.moved([["/r/a.mp4", "/r/b.mp4"]]);
+      return rename(from, to);
+    });
+    const written = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      // The drag ends as the new version's entry is written for its new name.
+      if (!String(args[0]).includes(".part-") && !String(args[0]).includes(old)) { letGo(); await handed; }
+      return open(...args);
+    });
+    try { await made(versions, "/r/a.mp4", "video", 1, "second"); } finally { for (const spy of [linked, placed, written]) spy.mockRestore(); }
+    expect(fs.existsSync(await handed), "a page may still be reading it").toBe(true);
   });
 });

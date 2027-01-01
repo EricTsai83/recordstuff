@@ -179,10 +179,14 @@ export class VersionCache {
       await fs.promises.rename(pending.dir, target);
     } finally { this.committing.delete(entry); }
     this.entries.set(entry.key, entry);
-    const older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind);
+    const older = [...this.entries.values()].filter((other) => other.key !== entry.key && other.source === entry.source && other.kind === entry.kind).map((other) => other.key);
     // Its recording was renamed meanwhile: the entry says so on disk too.
     if (entry.source !== written) await this.save(entry.key);
-    for (const other of older) if (!this.isHeld(other)) await this.remove(other.key, "its recording was edited again");
+    for (const key of older) {
+      // As it is now: it may have been handed out since.
+      const other = this.entries.get(key);
+      if (other && !this.isHeld(other)) await this.remove(key, "its recording was edited again");
+    }
     // Never the entry just made: it was asked for and has not been handed out yet (Codex F6).
     await this.trim(entry.key);
     return entry;
@@ -261,12 +265,21 @@ export class VersionCache {
     return new Set([...this.entries.values()].map((entry) => entry.source));
   }
 
-  /** A recording renamed or moved in the Recordings tab: its entries follow it (their content is the same). */
-  async moved(from: string, to: string): Promise<void> {
-    for (const entry of this.committing) if (entry.source === from) entry.source = to;
-    const following = [...this.entries.values()].filter((entry) => entry.source === from);
-    for (const entry of following) this.entries.set(entry.key, { ...entry, source: to });
-    for (const entry of following) await this.save(entry.key);
+  /**
+   * Recordings renamed or moved in the Recordings tab: their entries follow them (their content is the same), every one
+   * before any is written.
+   */
+  async moved(moves: ReadonlyArray<readonly [from: string, to: string]>): Promise<void> {
+    const paths = new Map(moves);
+    for (const entry of this.committing) entry.source = paths.get(entry.source) ?? entry.source;
+    const following: string[] = [];
+    for (const entry of this.entries.values()) {
+      const to = paths.get(entry.source);
+      if (to === undefined) continue;
+      this.entries.set(entry.key, { ...entry, source: to });
+      following.push(entry.key);
+    }
+    for (const key of following) await this.save(key);
   }
 
   /** The cache's size: every finished entry's file. */
