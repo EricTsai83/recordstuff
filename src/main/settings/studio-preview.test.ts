@@ -21,7 +21,7 @@ function setup() {
   const settings = { quality: { frameRate: 60 }, outputDir: "/Movies" };
   const studio = new StudioPreview({ recorder, sources, settings, editable: { next: () => false }, strips: () => null,
     sessionWindow: (window: WindowInfo) => ({ id: window.id }), log: () => undefined } as unknown as StudioPreviewDeps);
-  studio.open = true;
+  studio.setOpen(true);
   return { studio, recorder, sources, settings, find: async (resolved: unknown) => { found(resolved); await vi.advanceTimersByTimeAsync(0); } };
 }
 
@@ -39,7 +39,7 @@ describe("starting a Live preview", () => {
       const { studio, recorder, sources, find } = setup();
       sources.source = { kind: "window" };
       studio.start();
-      studio.open = open;
+      studio.setOpen(open);
       await find({ kind: "window", window: WINDOW });
       expect(recorder.startPreview.mock.calls).toEqual(open ? [[{ id: 5 }]] : []);
     }
@@ -68,14 +68,23 @@ describe("following the settings", () => {
     expect([recorder.startPreview.mock.calls.length, recorder.stopPreview.mock.calls.length]).toEqual([1, 0]);
     settings.outputDir = "/Elsewhere";
     studio.follow();
+    // The old one's end is told before the next one begins.
+    expect([recorder.startPreview.mock.calls.length, recorder.stopPreview.mock.calls.length]).toEqual([1, 1]);
     vi.runAllTimers();
     expect([recorder.startPreview.mock.calls.length, recorder.stopPreview.mock.calls.length]).toEqual([2, 1]);
     studio.follow();
     settings.outputDir = "/Movies";
-    studio.open = false;
     studio.follow();
+    studio.setOpen(false);
     vi.runAllTimers();
-    expect([recorder.startPreview.mock.calls.length, recorder.stopPreview.mock.calls.length]).toEqual([2, 2]);
+    expect(recorder.startPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the preview go as the Studio closes", () => {
+    const { studio, recorder } = setup();
+    studio.start();
+    studio.setOpen(false);
+    expect([recorder.stopPreview.mock.calls.length, recorder.preview, studio.open]).toEqual([1, undefined, false]);
   });
 });
 

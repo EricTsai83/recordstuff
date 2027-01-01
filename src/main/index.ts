@@ -905,7 +905,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     monitor: (open) => microphoneMonitor.window(open),
     // A Live preview lasts while the Studio is open in sight (D20); a recording it became goes on.
     // The window grid is listed as the Studio comes into sight (plan 103, D4).
-    studio: (open) => { studio.open = open; if (!open) recorder.stopPreview(); else void gallery.refresh(); },
+    studio: (open) => { studio.setOpen(open); if (open) void gallery.refresh(); },
     state: () => recorder.state,
     context: appContext,
     act: handleAction,

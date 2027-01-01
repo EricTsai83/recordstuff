@@ -38,7 +38,7 @@ App 的這些部分擁有自己的狀態，`index.ts` 只負責接線：
 | [`HandOver`](../../../src/main/sharing/hand-over.ts) | `drag` 給出影片，按住 ⌥ 則給原始檔；`share` 開啟、拖曳、拷貝或儲存所選版本。拖曳需要每個檔案都已備妥，否則一個也不開始；各自回覆未能進行的原因 |
 | [`VersionPacing`](../../../src/main/sharing/version-pacing.ts) | 把 main 得知的事交給 governor：擷取狀態、錄影健康狀況、過熱；準備版本期間立即並每 30 秒讀取低耗電模式，閒置時不讀 |
 | [`FolderUpkeep`](../../../src/main/sharing/folder-upkeep.ts) | 追蹤輸出資料夾，在變動或列出之後執行整理檢查；`chooseFolder` 詢問舊資料夾的剪輯如何處理，`folderChanged` 照答案執行 |
-| [`NextRecording`](../../../src/main/settings/next-recording.ts) | 下一個 session 使用的內容，在開始時讀取：使用者的設定，或開發用無人值守錄影自己的設定。系統拒絕的麥克風或相機會略過，最近一次列出時沒有相機也會略過 |
+| [`NextRecording`](../../../src/main/settings/next-recording.ts) | 下一個 session 使用的內容，在開始時讀取：使用者的設定，或開發用無人值守錄影自己的設定。依設定錄影時，系統拒絕的麥克風或相機會略過，最近一次列出時沒有相機也會略過；無人值守錄影不論權限都會要求麥克風，相機則要已允許才使用 |
 | [`StudioPreview`](../../../src/main/settings/studio-preview.ts) | `start` 開始所選來源的即時預覽，視窗要先找到；`follow` 在工作室開著時，若預覽所依據的設定已變更就重新準備；`reported` 記住無法開始的原因；`showPicture` 隱藏某一段錄影的畫面 |
 | [`RecordedArea`](../../../src/main/display/recorded-area.ts) | `start`：螢幕上不錄的系統部分與去掉其保留條後的裁切範圍，並保留尺寸供工作室使用；`strips`：哪些變動會改變該裁切；`centre`：Windows 用來找到螢幕的實體座標點 |
 

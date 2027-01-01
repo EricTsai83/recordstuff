@@ -65,8 +65,8 @@ export class NextRecording {
   /** An unattended run's microphone is the system default, mixed in only when its configuration says so (plan 074); the user's is the one Settings chose. */
   microphone(): ReturnType<NonNullable<RecorderDeps["microphone"]>> {
     const { unattended, settings } = this.deps;
-    const { microphones } = this.deps.devices();
     const device = unattended ? undefined : settings.microphoneDevice;
+    const { microphones } = this.deps.devices();
     const named = device ? microphones?.find((candidate) => candidate.id === device.id)?.name ?? device.label
       : microphones?.find((candidate) => candidate.default)?.name;
     // Refused by macOS (its switch is turned off at the next launch or press): left out, so the recording still starts.

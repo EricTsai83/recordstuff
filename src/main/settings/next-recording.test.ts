@@ -10,7 +10,7 @@ const stored = {
   microphone: true, microphoneDevice: { id: "usb", label: "Stored name" }, camera: true, cameraDevice: { id: "webcam", label: "Webcam" },
   cameraLayout: { ...DEFAULT_CAMERA_LAYOUT }, audioVolume: { ...DEFAULT_AUDIO_VOLUME },
 } as unknown as NextRecordingDeps["settings"];
-const run: AutoRecordConfig = { seconds: 5, quality: DEFAULT_QUALITY, countdown: 0, countdownSound: false, microphone: false };
+const run: AutoRecordConfig = { seconds: 5, quality: { ...DEFAULT_QUALITY, frameRate: 60 }, countdown: 0, countdownSound: false, microphone: false };
 
 function setup(over: Partial<NextRecordingDeps> = {}) {
   const lines: string[] = [];
@@ -29,7 +29,7 @@ it("takes the person's settings in an ordinary run", () => {
 it("takes nothing stored in an unattended run but the folder it does not name", () => {
   const { next } = setup({ unattended: run });
   expect([next.outputDir, next.countdown, next.countdownSound, next.systemAudio]).toEqual(["/Movies", 0, false, true]);
-  expect(next.quality.frameRate).toBe(DEFAULT_QUALITY.frameRate);
+  expect([next.quality.frameRate, setup({ unattended: run, platform: "win32" }).next.quality.frameRate]).toEqual([60, 30]);
   expect([next.microphone(), next.camera()]).toEqual([{ enabled: false }, undefined]);
   expect(setup({ unattended: { ...run, outputDir: "/Volumes/Test" } }).next.outputDir).toBe("/Volumes/Test");
 });

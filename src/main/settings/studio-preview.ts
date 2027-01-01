@@ -29,8 +29,7 @@ export interface StudioPreviewDeps {
 }
 
 export class StudioPreview {
-  /** Whether the Recording Studio is open in a window in sight, which a Live preview lasts as long as. */
-  open = false;
+  private inSight = false;
   /** Why the last Live preview could not start, until the next one begins. */
   private failure: ErrorCode | undefined;
   /** The recording whose picture Live preview was switched off for (2026-10-21); the next session shows its own again. */
@@ -39,6 +38,16 @@ export class StudioPreview {
   private prepared: string | undefined;
 
   constructor(private readonly deps: StudioPreviewDeps) {}
+
+  /** Whether the Recording Studio is open in a window in sight, which a Live preview lasts as long as. */
+  get open(): boolean {
+    return this.inSight;
+  }
+
+  setOpen(open: boolean): void {
+    this.inSight = open;
+    if (!open) this.deps.recorder.stopPreview();
+  }
 
   /** The picture of the recording that runs is switched off. */
   get pictureHidden(): boolean {
