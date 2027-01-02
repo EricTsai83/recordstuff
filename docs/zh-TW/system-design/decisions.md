@@ -77,7 +77,9 @@
 
 現有建置採 electron-vite、打包採 electron-builder，原生模組由 Cargo 建置。依賴維持穩定版本路線；升级需重新跑相關檢查及媒體驗證，不能只因套件更新就沿用舊平台結論。
 
-原生擷取引擎是一個 Rust crate（`native/capture/`），隨 App 由 Cargo 建置。沒有為未來先引入 Effect、schema framework、monorepo 或完整 PlatformRecorder。設定、倒數、播放器與視窗選擇器是 React 頁面（前三者於 3e0f58e3 改寫，選擇器於 #26 加入），main 不使用任何 UI 框架。原生引擎在擷取 utility process 內直接把錄影寫入磁碟：renderer 收到的只有預覽或播放，從不是正在寫入的錄影位元組。新的擷取能力放進引擎，維持 Recorder 既有的契約。沒有排程的錄影庫、編輯、快捷鍵、自動更新、Windows 實機驗證，以及 macOS 與 Windows x64 以外的平台支援，不是目前下載版的必要前置。
+原生擷取引擎是一個 Rust crate（`native/capture/`），隨 App 由 Cargo 建置。沒有為未來先引入 schema framework、monorepo 或完整 PlatformRecorder。設定、倒數、播放器與視窗選擇器是 React 頁面（前三者於 3e0f58e3 改寫，選擇器於 #26 加入），main 不使用任何 UI 框架。原生引擎在擷取 utility process 內直接把錄影寫入磁碟：renderer 收到的只有預覽或播放，從不是正在寫入的錄影位元組。新的擷取能力放進引擎，維持 Recorder 既有的契約。沒有排程的錄影庫、編輯、快捷鍵、自動更新、Windows 實機驗證，以及 macOS 與 Windows x64 以外的平台支援，不是目前下載版的必要前置。
+
+主程序中會等待、逾時、取消或需要清理的工作使用 [Effect](https://effect.website) 4，一次轉換一個模組（維護者 2027-01-02 的決定，[issue #128](https://github.com/EricTsai83/recordstuff/issues/128)）：程式多由 AI agent 撰寫，漏掉清理或某種失敗應該很難寫出來，也要容易測試。它不會讓錯的規則變對。目前有匯出 worker 的監管（`editing/export-host.ts`），以及它製作的副本（`editing/owned-copy.ts`，匯出與救回錄影則在 `editing.ts`）。單純的計算與規則、React 頁面、preload 與 `shared/` 不使用；每秒執行很多次的路徑也不用，因為執行一個 effect 約需十微秒。不使用它的 Schema 模組：那會讓 Effect 增加的載入時間變成兩倍以上，而訊息檢查原本就有。它刻意列為開發相依套件，建置時只把用到的部分打包進去（約 120 KB），不隨附整個套件（約 80 MB）。
 
 歷史原生引擎候選與第三方比較未當成現有實作或未來承諾；需要採用時重新調查相應 API 與依賴。
 

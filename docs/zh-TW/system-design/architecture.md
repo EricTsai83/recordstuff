@@ -66,7 +66,7 @@ Tray、選單與通知全在 main，使用原生 Electron API。設定面板是�
 | `main/recording/native-host-process.ts` | 載入引擎、協定的 host 端、由品質快照決定輸出尺寸與位元率、把引擎失敗對應到協定代碼 | 不管資料夾、檔名、期限或發布 |
 | `main/recording/capture-exclusion.ts` | Windows 上，嘗試期間把 RecordStuff 的視窗標為不被擷取 | 不決定嘗試何時開始或結束 |
 | `main/recording/engine-file-writer.ts` / `file-writer.ts` | 預留暫存檔、等待引擎結果並發布、保留部分檔案／發布、寫入錯誤分類與資料夾檢查 | 不決定 UI 狀態，也不碰媒體 bytes |
-| `main/editing/editing.ts`／`edit-store.ts` | 剪輯畫面的狀態、admission、匯出的暫存檔、journal 與發布／userData 中的剪輯紀錄（[剪輯錄影](editing.md)） | 不碰媒體位元組，它們留在匯出 worker 內 |
+| `main/editing/editing.ts`／`owned-copy.ts`／`edit-store.ts` | 剪輯畫面的狀態與 admission／製作中的副本：暫存檔、journal、取消與發布／userData 中的剪輯紀錄（[剪輯錄影](editing.md)） | 不碰媒體位元組，它們留在匯出 worker 內 |
 | `main/editing/export-host.ts`／`export-process.ts` | 匯出 `utilityProcess`：就緒、ping、訊息驗證、1 秒的取消時限／載入引擎並一次處理一個請求 | 不管檔名、發布或剪輯紀錄 |
 | `native/capture`（Rust） | 擷取、畫格節奏、聲音對齊與混音、H.264／AAC 編碼、hybrid MP4、寫入並完成檔案、寫入積壓上限 | 不管檔名、發布、sentinel、歷史，或單一 session 以外的任何狀態 |
 | `main/settings/settings.ts` | 已提交設定、序列化保存佇列 | 不修改正在錄影的設定快照 |

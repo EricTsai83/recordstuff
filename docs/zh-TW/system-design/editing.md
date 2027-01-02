@@ -2,7 +2,7 @@
 
 [English](../../system-design/editing.md) | [繁體中文](editing.md)
 
-來源：剪輯畫面在 main 的[擁有者](../../../src/main/editing/editing.ts)、[剪輯紀錄](../../../src/main/editing/edit-store.ts)、匯出 worker 的[監管](../../../src/main/editing/export-host.ts)與[程序](../../../src/main/editing/export-process.ts)、[共用契約](../../../src/shared/editing.ts)、頁面的 [controller](../../../src/renderer/settings/controller/editor.ts) 與[對話框](../../../src/renderer/settings/tabs/library/editor.tsx)；引擎中的[來源讀取](../../../native/capture/src/edit/source.rs)、[剪輯規劃](../../../native/capture/src/edit/plan.rs)、[remux](../../../native/capture/src/edit/remux.rs)、[JavaScript 介面](../../../native/capture/src/export_api.rs)，以及 [macOS](../../../native/capture/src/mac/edit.rs) 與 [Windows](../../../native/capture/src/win/edit.rs) 的平台 codec。可剪輯錄影（plan 087）另加[共用的描述與場景](../../../src/shared/editable.ts)、頁面的[相機與音量](../../../src/renderer/settings/tabs/library/editor-scene.tsx)、引擎的[描述](../../../native/capture/src/editable.rs)、[算繪匯出](../../../native/capture/src/edit/render.rs)與其 [macOS](../../../native/capture/src/mac/render.rs) 和 [Windows](../../../native/capture/src/win/render.rs) 部分。
+來源：剪輯畫面在 main 的[擁有者](../../../src/main/editing/editing.ts)、[剪輯紀錄](../../../src/main/editing/edit-store.ts)、[製作中的副本](../../../src/main/editing/owned-copy.ts)與其[名稱](../../../src/main/editing/copy-names.ts)、匯出 worker 的[監管](../../../src/main/editing/export-host.ts)與[程序](../../../src/main/editing/export-process.ts)、[共用契約](../../../src/shared/editing.ts)、頁面的 [controller](../../../src/renderer/settings/controller/editor.ts) 與[對話框](../../../src/renderer/settings/tabs/library/editor.tsx)；引擎中的[來源讀取](../../../native/capture/src/edit/source.rs)、[剪輯規劃](../../../native/capture/src/edit/plan.rs)、[remux](../../../native/capture/src/edit/remux.rs)、[JavaScript 介面](../../../native/capture/src/export_api.rs)，以及 [macOS](../../../native/capture/src/mac/edit.rs) 與 [Windows](../../../native/capture/src/win/edit.rs) 的平台 codec。可剪輯錄影（plan 087）另加[共用的描述與場景](../../../src/shared/editable.ts)、頁面的[相機與音量](../../../src/renderer/settings/tabs/library/editor-scene.tsx)、引擎的[描述](../../../native/capture/src/editable.rs)、[算繪匯出](../../../native/capture/src/edit/render.rs)與其 [macOS](../../../native/capture/src/mac/render.rs) 和 [Windows](../../../native/capture/src/win/render.rs) 部分。
 
 Plan 085 加入剪輯階段的第一個切片：錄影分頁中錄影的選單提供「編輯…」，開啟剪輯畫面；可以移除錄影的任何部分（開頭、結尾或中間，數量不限），「匯出」把保留的片段寫成錄影旁的新檔案。剪輯會被記住，再次開啟時回到上次的狀態。錄影本身從不改變。錄影不受影響：這裡的一切都不在錄影期間執行，一般存檔也完全不依賴它。Plan 087 加入第二個切片：開啟「可編輯錄影」錄下的錄影會把相機與每個聲音輸入分開保存，因此剪輯畫面也能擺放相機與調整音量（[可剪輯錄影](#可剪輯錄影)）。
 
@@ -36,7 +36,8 @@ flowchart LR
 
 | 部分 | 負責 | 不負責 |
 | --- | --- | --- |
-| `main/editing/editing.ts` | 開啟中剪輯畫面的狀態、錄影身分檢查、儲存剪輯、admission、匯出的暫存檔、其 journal 與發布、啟動時的清理 | 媒體，永遠不進入 main |
+| `main/editing/editing.ts` | 開啟中剪輯畫面的狀態、錄影身分檢查、儲存剪輯、admission、畫面如何顯示匯出 | 媒體，永遠不進入 main |
+| `main/editing/owned-copy.ts` | 製作中的副本（匯出或救回的錄影）：暫存檔、其 journal、取消、以空著的名稱發布，以及無論如何結束與啟動時的清理 | 複製什麼、畫面說什麼 |
 | `main/editing/edit-store.ts` | 剪輯紀錄：位置、格式、原子寫入、有上限的讀取、身分規則 | 錄影檔 |
 | `main/editing/export-host.ts` | worker 程序：延遲 fork、就緒、訊息驗證、ping、取消時限、當機與卡住的處理 | 檔案或決策 |
 | `main/editing/export-process.ts` | 載入引擎，一次處理一個請求 | 路徑的選擇、發布 |
@@ -77,7 +78,7 @@ worker 是獨立的 `utilityProcess`（服務名稱 `RecordStuff Export`），�
 1. main 在 worker 建立暫存檔之前，把它的路徑記入 journal（`userData/edits/exports-in-flight.json`，原子寫入）；暫存檔位於錄影旁：`.<name>.recordstuff-export-<12 個十六進位字元>.part`，為隱藏檔，錄影分頁不會列出。
 2. worker 只在該檔不存在時建立它，remux 進去，並在 muxer 的 finish 中 sync；進度約每秒十次送到畫面。
 3. main 以第一個空著的 `<name> (edited).mp4`、`<name> (edited 2).mp4`……發布（再次編輯的匯出檔沿用其來源的名稱接續編號：`Talk（已編輯）` 匯出為 `Talk（已編輯 2）`，而非 `Talk（已編輯）（已編輯）`，不論是哪種語言命名的）：用失敗而非取代的 hard link，接著移除暫存檔名。不支援 hard link 的磁碟先把佔位檔記入 journal，以獨佔建立取得檔名，再把檔案 rename 到該空白佔位檔上；Node 沒有不取代的 rename，因此在這種磁碟上，其他程式恰好在兩次呼叫之間放到該名稱的檔案會被取代，這是僅存的暴露。佔位檔的路徑在建立前記入 journal，建立後再記下其 inode；只有在仍是那個空白檔時才會再被移除。匯出一旦被取消，即使 worker 已完成也不會發布。
-4. 取消、worker 當機或卡住、磁碟已滿、link 或 rename 被拒、結束 App，都只移除暫存檔。journal 項目只在檔案確實不在之後才移除；無法移除的（例如磁碟暫時不在）留到下次啟動。啟動時（在 journal 自己的佇列中執行，期間開始的匯出會排在它之後記入）：journal 中名稱屬於匯出的暫存檔，以及仍是所記 inode 的空白佔位檔，都會被移除；沒有記下 inode 的佔位檔與其他名稱一律不動。暫時無法檢查或移除的檔案保留其項目。
+4. 取消會在副本等待 worker 時，或在兩個步驟之間生效，不會停在檔案操作的中途；等待 worker 時，先等它回答才移除檔案。hard link 或 rename 已把副本放到它的名稱之後才到的取消已經太晚，副本視為已儲存。取消、worker 當機或卡住、磁碟已滿、link 或 rename 被拒、結束 App，都只移除暫存檔。journal 項目只在檔案確實不在之後才移除；無法移除的（例如磁碟暫時不在）留到下次啟動。啟動時（在 journal 自己的佇列中執行，期間開始的匯出會排在它之後記入）：journal 中名稱屬於匯出的暫存檔，以及仍是所記 inode 的空白佔位檔，都會被移除；沒有記下 inode 的佔位檔與其他名稱一律不動。暫時無法檢查或移除的檔案保留其項目。
 
 列表會更新，新的錄影以獨立的一筆出現。
 
