@@ -575,9 +575,10 @@ export class Editing {
       Effect.flatMap((outcome) => Effect.sync(() => {
         this.exportRun = undefined;
         if (outcome) open.export = outcome;
+        // Before what may throw, so whoever asked is always answered.
+        started(false);
         if (run.started && this.open !== open) this.deps.runner.closeIdle();
         this.deps.changed();
-        started(false);
       })),
     );
   }
@@ -691,9 +692,10 @@ export class Editing {
         })),
         Effect.flatMap((answer) => Effect.sync(() => {
           if (this.recoveryRun === run) this.recoveryRun = undefined;
+          // Before what may throw, so whoever asked is always answered.
+          answer();
           if (!this.open && !this.exportRun) this.deps.runner.closeIdle();
           this.deps.changed();
-          answer();
         })),
       ));
     });

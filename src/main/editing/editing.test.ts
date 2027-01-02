@@ -817,6 +817,14 @@ describe("a copy whose code throws", () => {
     expect(ctx.editing.exporting).toBe(false);
     expect(beside()).toEqual([path.basename(partial)]);
   });
+
+  it("answers a recovery even when the view cannot be drawn again", async () => {
+    const partial = path.join(dir, "Movies", "2026-10-24 11-00-00.recording.mp4");
+    fs.writeFileSync(partial, "fragments");
+    const ctx = setup({ changed: () => { throw new Error("no window to draw in"); } });
+    expect(path.basename((await ctx.editing.recover(partial, () => "x.mp4", () => undefined)).file)).toBe("x.mp4");
+    expect(ctx.editing.exporting).toBe(false);
+  });
 });
 
 describe("the edit view's worker", () => {
