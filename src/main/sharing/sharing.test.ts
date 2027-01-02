@@ -1384,7 +1384,8 @@ describe("a version cancelled, step by step", () => {
   /** Each step of making one. `asked`: whether the worker is asked to stop. */
   const steps: Array<{ step: string; kind: "video" | "sound" | "sources"; asked: number; hold(held: Gate): void }> = [
     { step: "its edit is looked for", kind: "video", asked: 0, hold: (held) => {
-      loadGate = { entered: false, open: held.at(async () => undefined), release: () => undefined };
+      // Reached as the edit store is asked, not before.
+      loadGate = { entered: false, get open() { return held.at(async () => undefined); }, release: () => undefined };
     } },
     { step: "the worker says what it holds", kind: "video", asked: 0, hold: first("inspect") },
     { step: "its folder is made", kind: "video", asked: 0, hold: (held) => {
@@ -1477,14 +1478,72 @@ describe("a version cancelled, step by step", () => {
   it("goes on to the next version when the cards cannot be drawn as one ends", async () => {
     const [one, two] = [recording("One.mp4"), recording("Two.mp4")];
     for (const file of [one, two]) edits.set(file, { removed: [[0, 9000]] });
-    const held = gate();
-    first("export")(held);
+    let thrown = 0;
+    drawing = () => {
+      // As the first ends: no longer made, nor waiting.
+      if (thrown || sharing.videoState(one)) return;
+      thrown++;
+      throw new Error("cannot draw");
+    };
     sharing.prepare(one);
     sharing.prepare(two);
-    await held.reached;
-    drawing = () => { drawing = undefined; throw new Error("cannot draw"); };
-    held.go();
     await vi.waitFor(() => expect(sharing.working).toBe(false));
+    expect(thrown).toBe(1);
+    for (const file of [one, two]) expect(await sharing.handOut(file, "video")).toMatchObject({ file: expect.any(String) });
+    expect(count("export")).toBe(2);
+  });
+
+  it("goes on to the next version when the log cannot be written as one fails", async () => {
+    const [one, two] = [recording("One.mp4"), recording("Two.mp4")];
+    for (const file of [one, two]) edits.set(file, { removed: [[0, 9000]] });
+    vi.spyOn(runner, "export").mockRejectedValueOnce(new ExportFailure("encode_failed", "the encoder refused"));
+    vi.spyOn(logs, "push").mockImplementation(() => { throw new Error("the disk is full"); });
+    sharing.prepare(one);
+    sharing.prepare(two);
+    await vi.waitFor(() => expect(sharing.working).toBe(false));
+    vi.mocked(logs.push).mockRestore();
+    expect(sharing.videoState(one)).toEqual({ state: "failed" });
     expect(await sharing.handOut(two, "video")).toMatchObject({ file: expect.any(String) });
+  });
+
+  it("asks nothing of the worker for a recording renamed once it has answered", async () => {
+    const from = recording("Meeting.mp4"), to = path.join(dir, "Renamed.mp4");
+    edits.set(from, { removed: [[0, 9000]] });
+    noLinks = true;
+    let finish!: () => void;
+    const moving = new Promise<void>((resolve) => { finish = resolve; });
+    const render = runner.export.bind(runner);
+    let during: Promise<void> | undefined;
+    vi.spyOn(runner, "export").mockImplementationOnce(async (...args) => {
+      const result = await render(...args);
+      // The rename is under way as the worker answers, and the versions hear of it only after.
+      during = sharing.during(async () => {
+        fs.renameSync(from, to);
+        edits.set(to, { removed: [[0, 9000]] });
+        await moving;
+        await sharing.moved(from, to);
+      });
+      return result;
+    });
+    sharing.prepare(from);
+    await vi.waitFor(() => expect(during).toBeDefined());
+    await tick();
+    finish();
+    await during;
+    await vi.waitFor(() => expect(sharing.working).toBe(false));
+    expect([count("cancel"), count("export")]).toEqual([0, 2]);
+    expect(await sharing.handOut(to, "video")).toMatchObject({ file: expect.any(String) });
+  });
+
+  it("removes only the folder the recording was linked in once it is put into place", async () => {
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    const abandon = vi.spyOn(cache, "abandon");
+    expect(await sharing.handOut(file, "original")).toMatchObject({ file: expect.any(String) });
+    expect(abandon).toHaveBeenCalledTimes(0);
+    sharing.prepare(file);
+    await sharing.idle();
+    expect(abandon).toHaveBeenCalledTimes(1);
+    expect(parts()).toEqual([]);
   });
 });

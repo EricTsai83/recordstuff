@@ -271,7 +271,7 @@ export class Sharing {
   yield(why: string): void {
     const running = this.running;
     if (!running || running.run.cancelled) return;
-    this.deps.log(`versions: pausing the ${running.job.kind} of ${running.job.source} (${why})`);
+    this.log(`versions: pausing the ${running.job.kind} of ${running.job.source} (${why})`);
     running.run.cancel();
   }
 
@@ -371,7 +371,8 @@ export class Sharing {
       job.source = to;
       job.generation = this.invalidated.get(to) ?? 0;
       job.moves++;
-      if (job.byPath && !this.running?.run.cancelled) this.deps.runner.cancel();
+      // Read by the path it has just left: made again from the new one, as after a pause.
+      if (job.byPath) this.running?.run.cancel();
     }
     // A Copy or Save waiting for one of its versions ends now: it asked for the file at a path the recording has left,
     // and nothing is ever given from that path again (a running job wakes only its id as it ends, and another
@@ -428,7 +429,7 @@ export class Sharing {
       // A plain recording's Original is a link, made now: there is nothing to wait for.
       if (kind === "original") {
         const given = (cause: unknown): Effect.Effect<undefined> => Effect.sync(() => {
-          this.deps.log(`versions: no link to ${source} for its Original (${String(cause)}); giving the recording itself`);
+          this.log(`versions: no link to ${source} for its Original (${String(cause)}); giving the recording itself`);
           return undefined;
         });
         // Another recording at its path is refused: its bytes are never given as this one's.
@@ -550,7 +551,7 @@ export class Sharing {
     if (!job) return;
     const run = new CancellableRun();
     this.running = { job, run };
-    run.start(this.preparing(job, run).pipe(Effect.andThen(Effect.sync(() => {
+    run.start(this.preparing(job, run).pipe(Effect.ensuring(Effect.sync(() => {
       this.running = undefined;
       // Requeued after a pause, it is still awaited; otherwise those waiting look again.
       if (!this.queue.some((queued) => jobId(queued.source, queued.kind) === jobId(job.source, job.kind))) this.wake(jobId(job.source, job.kind));
@@ -561,12 +562,17 @@ export class Sharing {
     }))));
   }
 
+  /** A failure to write the log never stops the versions. */
+  private log(line: string): void {
+    try { this.deps.log(line); } catch { /* there is nowhere to say so */ }
+  }
+
   /** The cards' state changed. A failure to draw it is the page's: it is logged, and the next version is made. */
   private redraw(): void {
     try {
       this.deps.changed();
     } catch (cause) {
-      this.deps.log(`versions: the cards could not be drawn: ${String(cause)}`);
+      this.log(`versions: the cards could not be drawn: ${String(cause)}`);
     }
   }
 
@@ -599,7 +605,7 @@ export class Sharing {
       if (!needsMaking(described.subject, job.kind)) return;
       if (this.deps.cache.get(keyOf(described, job.kind))) return;
       yield* this.maker.make(job, described);
-      this.deps.log(`versions: prepared the ${job.kind} of ${job.source} in ${Date.now() - started} ms`);
+      this.log(`versions: prepared the ${job.kind} of ${job.source} in ${Date.now() - started} ms`);
       // A Sound waiting for this Video has come as far as its Video takes it.
       if (job.kind === "video") for (const waiting of this.queue) if (waiting.source === job.source && waiting.kind === "sound") waiting.progress = SOUND_AFTER_VIDEO;
     });
@@ -617,7 +623,7 @@ export class Sharing {
       // Its recording was dropped.
       if (run.cancelled || cancelled) return;
       this.failed.add(jobId(job.source, job.kind));
-      this.deps.log(`versions: the ${job.kind} of ${job.source} could not be prepared: ${String(cause)}`);
+      this.log(`versions: the ${job.kind} of ${job.source} could not be prepared: ${String(cause)}`);
     }));
   }
 

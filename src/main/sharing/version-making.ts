@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { Data, Effect, type Scope } from "effect";
+import { Data, Effect, Exit, type Scope } from "effect";
 import type { CopyTrack, CopyTracksRequest, ExportPlan, ExportRequest } from "../../shared/editing";
 import { exportRender, VOLUME_INPUTS, volumeStretchesOf, type EditableDescription, type EditScene } from "../../shared/editable";
 import { sourceFiles, videoIsOriginal, type VersionKind, type VersionSubject } from "../../shared/versions";
@@ -137,7 +137,7 @@ export class VersionMaker {
   make(job: Job, described: Described): Effect.Effect<CacheEntry, MakingFailure> {
     const { cache } = this.deps;
     return Effect.scoped(Effect.gen({ self: this }, function* () {
-      const pending = yield* this.folder(keyOf(described, job.kind));
+      const pending = yield* this.folder(keyOf(described, job.kind), (exit) => Exit.isSuccess(exit));
       const content = job.kind === "original" ? yield* this.original(job.source, described, pending.dir) : yield* this.made(job, described, pending.dir);
       yield* stopIfCancelled;
       const entry = yield* files(() => cache.commit(pending, { source: job.source, kind: job.kind, content }));
@@ -150,10 +150,10 @@ export class VersionMaker {
     }));
   }
 
-  /** A folder of the cache to make the entry `key` in, gone with the scope unless it was put into place. */
-  private folder(key: string): Effect.Effect<PendingEntry, FileFailure, Scope.Scope> {
+  /** A folder of the cache to work on the entry `key` in, gone with the scope unless it was put into place by then. */
+  private folder(key: string, placed: (exit: Exit.Exit<unknown, unknown>) => boolean = () => false): Effect.Effect<PendingEntry, FileFailure, Scope.Scope> {
     const { cache } = this.deps;
-    return Effect.acquireRelease(files(() => cache.begin(key)), (pending) => Effect.promise(() => cache.abandon(pending)));
+    return Effect.acquireRelease(files(() => cache.begin(key)), (pending, exit) => (placed(exit) ? Effect.void : Effect.promise(() => cache.abandon(pending))));
   }
 
   /** The plain recording itself, linked into `dir`. */

@@ -1,6 +1,6 @@
 /** Asking the export worker (export-host.ts) from work written with Effect. */
 import { Effect } from "effect";
-import { FileFailure } from "../lib/cancellable";
+import { FileFailure, stopIfCancelled } from "../lib/cancellable";
 import { ExportFailure } from "./export-host";
 
 const noop = (): void => undefined;
@@ -11,14 +11,15 @@ export function asked<A>(ask: () => Promise<A>): Effect.Effect<A, ExportFailure 
 }
 
 /**
- * Asks the worker and waits for its answer. A cancel asks it to stop (`cancel`), and the work goes on to its clean-up
- * only once the worker has answered: until then it may still be writing the file.
+ * Asks the worker and waits for its answer, unless cancelled already. A cancel asks it to stop (`cancel`), and the work
+ * goes on to its clean-up only once the worker has answered: until then it may still be writing the file. Asking and
+ * being ready for a cancel are one step, so one that arrives while the worker is asked finds it asked.
  */
 export function workerStep<A>(ask: () => Promise<A>, cancel: () => void): Effect.Effect<A, ExportFailure | FileFailure> {
-  return Effect.interruptible(Effect.suspend(() => {
+  return Effect.uninterruptible(Effect.andThen(stopIfCancelled, Effect.suspend(() => {
     const answer = ask();
-    return asked(() => answer).pipe(
+    return Effect.interruptible(asked(() => answer)).pipe(
       Effect.onInterrupt(() => Effect.ensuring(Effect.sync(cancel), Effect.promise(() => answer.then(noop, noop)))),
     );
-  }));
+  })));
 }

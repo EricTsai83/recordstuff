@@ -32,10 +32,16 @@ export class CancellableRun {
     return this.asked;
   }
 
-  /** Runs `work`, which handles every way it can end: a cancel reaches it only where it lets one in. */
+  /**
+   * Runs `work`, which handles every way it can end: a cancel reaches it only where it lets one in. Its first steps run
+   * before this returns, so the fiber is known to a cancel, and hears of an earlier one, before any of them.
+   */
   start(work: Effect.Effect<void>): void {
-    this.fiber = Effect.runFork(Effect.uninterruptible(work));
-    if (this.asked) this.fiber.interruptUnsafe();
+    Effect.runFork(Effect.uninterruptible(Effect.withFiber<void>((fiber) => {
+      this.fiber = fiber as Fiber.Fiber<void>;
+      if (this.asked) fiber.interruptUnsafe();
+      return work;
+    })));
   }
 
   cancel(): void {
@@ -43,7 +49,10 @@ export class CancellableRun {
     this.fiber?.interruptUnsafe();
   }
 
-  /** Settles when the work has ended, clean-up included, or after `boundMs`: a volume that stops answering is not waited for longer. */
+  /**
+   * Settles when the work has ended, clean-up included, or after `boundMs`: a volume that stops answering is not waited
+   * for longer.
+   */
   ended(boundMs?: number): Promise<void> {
     if (!this.fiber) return Promise.resolve();
     const end = Effect.asVoid(Fiber.await(this.fiber));
