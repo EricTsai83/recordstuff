@@ -30,7 +30,7 @@ export function roundWindowFrame(screens: readonly CocoaScreen[]): WindowFrame {
 
 /**
  * The files an export of `base` (a recording's name without `.mp4`) may have left in its folder: `<base>（已編輯）.mp4`,
- * `<base> (edited).mp4` and their numbered forms (main/editing/editing.ts names them so), among `names`.
+ * `<base> (edited).mp4` and their numbered forms (main/editing/copy-names.ts names them so), among `names`.
  */
 export function exportsOf(base: string, names: readonly string[]): string[] {
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

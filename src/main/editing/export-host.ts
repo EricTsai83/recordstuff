@@ -16,6 +16,7 @@ import { pipeLines } from "../lib/pipe-lines";
 
 /** A failed inspection or export: the engine's code, or the worker's own. */
 export class ExportFailure extends Error {
+  readonly _tag = "ExportFailure";
   constructor(readonly code: ExportFailureCode, readonly detail: string) {
     super(`${code}: ${detail}`);
   }
