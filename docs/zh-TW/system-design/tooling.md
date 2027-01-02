@@ -580,9 +580,12 @@ pnpm native:input -- press 錄影設定            # 點擊標題完全相符、
 pnpm native:input -- scroll 900 600 6          # 在 bundle 視窗內的一點捲動整數行
 pnpm native:input -- click 1273 459            # 點擊 bundle 視窗內的一點
 pnpm native:input -- shortcut                  # 已註冊的錄影快捷鍵；`shortcut settings` 送 ⌥⌘,
+pnpm native:input -- allow-prompt              # 對 macOS「RecordStuff 能不能錄製」的詢問按「允許」
 ```
 
 2026-10-23 依 077 的回合新增。不是 runner，也不判定任何結果：在[引導式實機回合](../../../.agents/skills/native-acceptance/SKILL.md)中，沒有 runner 涵蓋的操作（錄影中改設定、選擇輸入、維護者處理硬體時開始錄影）由執行者操作受測 bundle，這是維護者 2026-10-18 允許、以執行檔路徑與 pid 比對受測 bundle 的做法。它只作用於本 checkout 的 `dist/mac-*/RecordStuff.app`，且必須恰好執行一份（以執行檔路徑 `pgrep`）。`elements` 與 `press` 會開啟 Chromium 的輔助使用樹（`AXManualAccessibility`），再透過 `native-ax.mts` 的 `elements` 讀取視窗中的按鈕、彈出按鈕、開關、欄位、連結、分頁、列與選單項目，並最多等 5 s 讓 Chromium 建好輔助使用樹；展開中的下拉選單選項在 AX 中是清單裡的純文字，會回報為 `AXOption`，捲出畫面的元素在 Chromium 中只剩視窗邊緣的一條細線，會標為 `offscreen`。`press` 遇到標題不存在、停用、捲出畫面或重複時會拒絕並列出現有標題，讓選擇依人看得到的文字，而不是從截圖量出的座標。`press`、`click` 與 `scroll` 拒絕程序視窗以外的點，也拒絕以輔助使用命中測試發現被其他程序視窗蓋住的點，因為事件會送到最上層的視窗；`press` 另外在命中元素及其上層都不帶所選標題時拒絕（展開的彈出選單或 bundle 自己的另一個視窗蓋在上面）；工作階段鎖定時（`CGSSessionScreenIsLocked`）一律以受阻拒絕任何輸入；`scroll` 每一格滾輪送一行。`shortcut` 讀取 App log，若最新的啟動不是這個 pid 與執行檔就拒絕（/Applications 中同 bundle ID 的舊版可能在權限變更後被 macOS 重開，並寫入同一份 log），再透過 System Events 送出已註冊的快捷鍵，數字用 key code（按住 Shift 的 `keystroke "1"` 會打出 `!`）。每個指令輸出一行含 `"input": "executor"`、pid 與執行檔的 JSON，供回合報告引用。Exit 0 完成、1 拒絕或失敗、2 受阻（非 macOS、bundle 未執行或執行兩份、螢幕已鎖定、輔助使用或對 System Events 的自動化權限被拒、參數無效）。游標與按鍵都是真的，因此仍須桌面交接；回合只把設定當作前置條件時，也可以像 runner 一樣在 App 結束時寫入 `settings.json`，結束後逐位元組還原。
+
+`allow-prompt`（2027-01-02）是唯一不需要本 checkout bundle 的指令：macOS 詢問 RecordStuff 能不能錄製時，不論是哪一份 RecordStuff 在問，都按下「允許」；依[規則](../acceptance.md#依影響追加案例)，agent 不必先問。它透過 System Events 讀取 `UserNotificationCenter` 的視窗，只有在第一段文字以引號中的 RecordStuff 名稱開頭（所以不含「Terminal」想控制「RecordStuff」這類提示）、內容與畫面、音訊、麥克風或相機有關，而且視窗恰好有一個可按的「允許」或 "Allow" 時才動作。它透過輔助使用按下，不會移動游標，提示真的關閉後才算完成；5 秒後仍在就回報 macOS 忽略了輸入。目前只在真的 Mac 上讀過繁體中文的私密視窗選擇器提示，其他文字是預期的寫法；認不得的提示不會動，只會列出內容。
 
 ## 設定快捷鍵驗收
 

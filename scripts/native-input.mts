@@ -2,7 +2,7 @@
  * `pnpm native:input -- <command>`: an executor's own input to the RecordStuff bundle under test, for the guided
  * hands-on rounds of the native acceptance skill, where no committed runner covers an operation (changing a setting
  * mid-recording, choosing an input, starting a recording while the maintainer handles hardware). macOS only; never
- * shipped. It acts only on this checkout's packaged bundle (`dist/mac-*\/RecordStuff.app`), running once, found by its
+ * shipped. But for `allow-prompt`, which answers macOS's question whether any RecordStuff may record, it acts only on this checkout's packaged bundle (`dist/mac-*\/RecordStuff.app`), running once, found by its
  * executable path and pid; pointer input must land inside that process's windows, and a shortcut is sent only when the
  * log's latest start is that process. Every result is one JSON line marked as executor input, for the round's report.
  * Commands and exit codes: `USAGE` in scripts/lib/acceptance/native-input.mts.
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { acceleratorToKeystroke, keystrokeScript, registeredAccelerator, registeredSettingsAccelerator } from "./lib/acceptance/acceptance.mts";
 import { setTimeout as delay } from "node:timers/promises";
 import { AccessibilityBlockedError, osascriptAx, type NativeAx, type PointHit, type WindowElements } from "./lib/runner/native-ax.mts";
-import { USAGE, UsageError, centreOf, chooseElement, lockRefusal, overlayRefusal, parseInputCommand, pointRefusal, startMismatch, systemEventsDenied, visible, type InputCommand } from "./lib/acceptance/native-input.mts";
+import { PRESS_PROMPT, PROMPT_PROCESS, READ_PROMPTS, USAGE, UsageError, centreOf, chooseElement, choosePrompt, lockRefusal, overlayRefusal, parseInputCommand, pointRefusal, startMismatch, systemEventsDenied, visible, type InputCommand, type Prompt } from "./lib/acceptance/native-input.mts";
 import { macProbe } from "./lib/runner/desktop-session.mts";
 import { recordStuffPids } from "./lib/runner/processes.mts";
 import { APP_LOG_PATH, runnerArgs } from "./lib/runner/runner-env.mts";
@@ -56,8 +56,36 @@ async function checkPoint(ax: NativeAx, pid: number, x: number, y: number, windo
 
 const print = (value: Record<string, unknown>): void => console.log(JSON.stringify({ time: new Date().toISOString(), input: "executor", ...value }));
 
+/** Runs a System Events script and returns what it printed. */
+function systemEvents(...args: string[]): string {
+  const sent = spawnSync("osascript", args, { encoding: "utf8", timeout: 10_000 });
+  if (!sent.error && sent.status === 0) return sent.stdout.trim();
+  const detail = sent.error?.message ?? sent.stderr.trim();
+  if (systemEventsDenied(detail)) throw new Blocked(`System Events was refused: ${detail}`);
+  throw new Error(`osascript failed: ${detail}`);
+}
+
+const readPrompts = (): Prompt[] => JSON.parse(systemEvents("-l", "JavaScript", "-e", READ_PROMPTS, PROMPT_PROCESS)) as Prompt[];
+
+/** Allows RecordStuff's recording prompt and waits up to 5 s for it to close; one that stays ignored the press. */
+async function allowPrompt(): Promise<Record<string, unknown>> {
+  checkUnlocked();
+  const before = readPrompts();
+  const choice = choosePrompt(before);
+  if (!choice.ok) throw new Refused(choice.reason);
+  const showing = (prompts: readonly Prompt[]): number => prompts.filter((prompt) => prompt.texts.includes(choice.headline)).length;
+  const pressed = systemEvents("-l", "JavaScript", "-e", PRESS_PROMPT, PROMPT_PROCESS, choice.headline, choice.button);
+  if (pressed !== "pressed") throw new Refused(`the prompt closed before it was answered: "${choice.headline}"`);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await delay(250);
+    if (showing(readPrompts()) < showing(before)) return { command: "allow-prompt", prompt: choice.headline, pressed: choice.button };
+  }
+  throw new Refused(`macOS ignored the press; leave the prompt open and ask the maintainer: "${choice.headline}"`);
+}
+
 async function main(command: InputCommand): Promise<Record<string, unknown>> {
   if (process.platform !== "darwin") throw new Blocked("native:input runs on macOS only");
+  if (command.kind === "allow-prompt") return allowPrompt();
   const pids = recordStuffPids(bundle);
   if (pids.length !== 1) throw new Blocked(pids.length === 0 ? `${bundle} is not running; start it with pnpm start:app or pnpm open:app` : `${bundle} runs ${pids.length} times (${pids.join(", ")})`);
   const pid = pids[0]!;
@@ -96,12 +124,7 @@ async function main(command: InputCommand): Promise<Record<string, unknown>> {
       const keystroke = acceleratorToKeystroke(accelerator);
       if (!keystroke) throw new Refused(`System Events cannot type ${accelerator}`);
       checkUnlocked();
-      const sent = spawnSync("osascript", ["-e", keystrokeScript(keystroke)], { encoding: "utf8", timeout: 10_000 });
-      if (sent.error || sent.status !== 0) {
-        const detail = sent.error?.message ?? sent.stderr.trim();
-        if (systemEventsDenied(detail)) throw new Blocked(`System Events was refused: ${detail}`);
-        throw new Error(`osascript failed: ${detail}`);
-      }
+      systemEvents("-e", keystrokeScript(keystroke));
       return { ...target, command: "shortcut", which: command.which, accelerator };
     }
   }

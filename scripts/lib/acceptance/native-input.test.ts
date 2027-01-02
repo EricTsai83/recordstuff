@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UsageError, chooseElement, insideAny, lockRefusal, overlayRefusal, parseInputCommand, pointRefusal, startMismatch, systemEventsDenied } from "./native-input.mts";
+import { UsageError, chooseElement, choosePrompt, insideAny, lockRefusal, overlayRefusal, parseInputCommand, pointRefusal, startMismatch, systemEventsDenied } from "./native-input.mts";
 import { scrollDeltas, type WindowElement } from "../runner/native-ax.mts";
 
 describe("parseInputCommand", () => {
@@ -11,12 +11,13 @@ describe("parseInputCommand", () => {
     expect(parseInputCommand(["scroll", "900", "600", "-3"])).toEqual({ kind: "scroll", x: 900, y: 600, lines: -3 });
     expect(parseInputCommand(["shortcut"])).toEqual({ kind: "shortcut", which: "record" });
     expect(parseInputCommand(["shortcut", "settings"])).toEqual({ kind: "shortcut", which: "settings" });
+    expect(parseInputCommand(["allow-prompt"])).toEqual({ kind: "allow-prompt" });
   });
 
   it("refuses what it cannot act on exactly", () => {
     for (const args of [[], ["tap"], ["press"], ["press", "  "], ["click", "1"], ["click", "1", "y"], ["click", "1", ""], ["scroll", "1", "2", "0"],
       ["scroll", "1", "2", "1.5"], ["scroll", "1", "2", "101"], ["shortcut", "quit"], ["shortcut", "record", "--window", "x"], ["elements", "--window"],
-      ["elements", "extra"]]) {
+      ["elements", "extra"], ["allow-prompt", "Terminal"], ["allow-prompt", "--window", "x"]]) {
       expect(() => parseInputCommand(args), args.join(" ")).toThrow(UsageError);
     }
   });
@@ -134,5 +135,37 @@ describe("scrollDeltas", () => {
     expect(scrollDeltas(6)).toEqual([-1, -1, -1, -1, -1, -1]);
     expect(scrollDeltas(-3)).toEqual([1, 1, 1]);
     for (const lines of [1, 6, -3, 100]) expect(scrollDeltas(lines).reduce((a, b) => a + b, 0)).toBe(-lines);
+  });
+});
+
+describe("choosePrompt", () => {
+  const prompt = (headline: string, ...titles: string[]) => ({ texts: [headline, "說明"], buttons: titles.map((title) => ({ title, enabled: true })) });
+  // As macOS 26 showed it on 2027-01-02.
+  const capture = prompt("「RecordStuff」正在要求略過系統私密視窗選擇器並直接取用你的畫面和音訊。", "允許", "打開「系統設定」");
+
+  it("allows RecordStuff's own recording prompt, past another app's", () => {
+    const other = prompt("「Terminal」想要取用麥克風。", "不允許", "允許");
+    expect(choosePrompt([other, capture])).toEqual({ ok: true, headline: capture.texts[0], button: "允許" });
+    expect(choosePrompt([prompt("“RecordStuff” would like to access the camera.", "Don’t Allow", "Allow")])).toMatchObject({ ok: true, button: "Allow" });
+  });
+
+  it("leaves every other prompt to the maintainer and names it", () => {
+    for (const headline of [
+      "「Terminal」想要取用麥克風。",
+      "“Terminal” wants access to control “RecordStuff”. It can then record your screen.",
+      "「RecordStuff Helper」想要取用麥克風。",
+      "「RecordStuff」想要取用「下載項目」檔案夾中的檔案。",
+      "“RecordStuff” wants access to control “Finder”.",
+    ]) {
+      const choice = choosePrompt([prompt(headline, "不允許", "允許", "Allow")]);
+      expect(choice.ok, headline).toBe(false);
+      expect(!choice.ok && choice.reason).toContain(headline);
+    }
+    expect(choosePrompt([])).toEqual({ ok: false, reason: "no recording prompt of RecordStuff is up" });
+  });
+
+  it("refuses a prompt without exactly one enabled Allow button", () => {
+    const disabled = { ...capture, buttons: [{ title: "允許", enabled: false }] };
+    for (const one of [disabled, prompt(capture.texts[0]!, "打開「系統設定」"), prompt(capture.texts[0]!, "允許", "Allow")]) expect(choosePrompt([one]).ok).toBe(false);
   });
 });
