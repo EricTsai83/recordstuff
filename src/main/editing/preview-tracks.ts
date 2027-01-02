@@ -59,18 +59,22 @@ export class PreviewTracks {
         return false;
       }));
       if (!folder) return;
+      // A track is there whether or not the view could be drawn again with it.
+      const changed = Effect.sync(() => deps.changed()).pipe(
+        Effect.catchDefect((defect) => Effect.sync(() => deps.log(`editing: the edit view of ${view.path} could not be drawn: ${String(defect)}`))),
+      );
       const stem = createHash("sha256").update(view.path).digest("hex").slice(0, 16);
       for (const { track, extract } of tracks) {
         const file = path.join(deps.dir, `${stem}-${view.number}-${track}.mp4`);
-        const failed = (cause: ExportFailure | FileFailure, missing: boolean): Effect.Effect<false> => Effect.sync(() => {
+        const failed = (cause: ExportFailure | FileFailure, missing: boolean): Effect.Effect<false> => Effect.gen(function* () {
           deps.log(`editing: the preview's ${track} of ${view.path} could not be made: ${String(cause)}`);
           // A recording that ended before its camera wrote anything has none to place (the engine's reader leaves the
           // empty track out): the view offers no bubble rather than waiting for one.
           if (track === "camera" && missing) {
             editable.description = { ...editable.description, camera: null };
-            deps.changed();
+            yield* changed;
           }
-          return false;
+          return false as const;
         });
         yield* this.remove(file);
         const ready = yield* this.copied(view, extract, file).pipe(
@@ -83,7 +87,7 @@ export class PreviewTracks {
         if (!ready) continue;
         editable.preview[track] = file;
         deps.log(`editing: the preview's ${track} of ${view.path} is ready (the file's ${extract})`);
-        deps.changed();
+        yield* changed;
       }
       yield* Effect.never;
     });

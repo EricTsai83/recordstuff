@@ -1053,6 +1053,48 @@ describe("the edit view closed, step by step", () => {
     expect(ctx.editing.view()).toMatchObject({ state: "ready", removed: [], revision: 0 });
   });
 
+  it("and another recording opened while its edit is being written: that one does not wait for it", async () => {
+    const held = gate();
+    const ctx = two();
+    await editedOnce(ctx);
+    const real = fs.promises.rename;
+    vi.spyOn(fs.promises, "rename").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    expect(ctx.editing.view()).toMatchObject({ id: "other", state: "ready" });
+    held.go();
+    expect(await saving).toBe(true);
+    expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
+  });
+
+  it("because its recording was gone when its edit had been discarded: the worker goes too", async () => {
+    let listed = true;
+    const ctx = setup({ find: () => (listed ? { path: source, name: path.basename(source) } : undefined) });
+    await editedOnce(ctx);
+    listed = false;
+    const drawn = ctx.views.length;
+    expect(await ctx.editing.choose("rec", { action: "discard" })).toBe(false);
+    expect(ctx.editing.view()).toBeUndefined();
+    expect([ctx.worker.calls.closeIdle, ctx.views.length]).toEqual([1, drawn + 1]);
+  });
+
+  it("is not what a failure to draw it does: its preview stays, and an edit on disk counts as saved", async () => {
+    let broken = false;
+    const ctx = setup({ changed: () => { if (broken) throw new Error("cannot draw"); } }, runner(undefined, DESCRIPTION));
+    const held = gate();
+    track("camera")(held, ctx.worker, store());
+    await ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    broken = true;
+    held.go();
+    await vi.waitFor(() => expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2));
+    for (const url of Object.values(ctx.editing.view()!.editable!.preview)) expect((await ctx.editing.previewResponse(new Request(url))!).status).toBe(200);
+    expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 })).toBe(true);
+    expect(ctx.editing.view()!.revision).toBe(1);
+    expect(await onDisk()).toEqual({ revision: 1, removed: [[0, 90_000]] });
+  });
+
   it("while its folder dialog is open: the folder chosen is no later view's", async () => {
     const held = gate();
     const chosen = path.join(dir, "Elsewhere");

@@ -313,8 +313,9 @@ export class Editing {
     );
     return shown.pipe(
       Effect.andThen(Effect.sync(() => {
-        this.deps.changed();
+        // Before what may throw, so whoever asked is always answered.
         answer(true);
+        this.deps.changed();
       })),
       Effect.andThen(this.previews.hold(view)),
       // The view was answered: what fails here is told nowhere else.
@@ -435,6 +436,8 @@ export class Editing {
         catch: (cause) => new FileFailure(cause),
       }).pipe(Effect.match({
         onSuccess: () => {
+          // On disk, so saved, whatever drawing it does.
+          saved();
           if (!open.closed) {
             open.record = record;
             open.plan = plan;
@@ -442,7 +445,6 @@ export class Editing {
             if (open.export.phase !== "exporting") open.export = { phase: "idle" };
             this.deps.changed();
           }
-          saved();
         },
         onFailure: (failure) => {
           this.deps.log(`editing: the edit of ${open.path} could not be saved: ${String(failure)}`);
@@ -472,7 +474,13 @@ export class Editing {
     // Opened again from nothing.
     open.close();
     this.open = undefined;
-    return this.openEditor(id);
+    if (await this.openEditor(id)) return true;
+    // Gone from the listing meanwhile: nothing is open, and the worker goes as on a close.
+    if (!this.open) {
+      if (!this.exporting) this.deps.runner.closeIdle();
+      this.deps.changed();
+    }
+    return false;
   }
 
   private async startExport(id: string, form: CopyForm): Promise<boolean> {
