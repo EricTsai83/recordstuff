@@ -72,6 +72,7 @@ export class PreviewTracks {
           }
           return false;
         });
+        yield* this.remove(file);
         const ready = yield* this.copied(view, extract, file).pipe(
           Effect.as(true),
           Effect.catchTags({
@@ -91,8 +92,7 @@ export class PreviewTracks {
   /** `file`, written by the worker and removed as the view closes, or at once when it could not be written. */
   private copied(view: OpenView, track: ExtractTrack, file: string): Effect.Effect<void, ExportFailure | FileFailure, Scope.Scope> {
     return Effect.acquireRelease(
-      this.remove(file).pipe(
-        Effect.andThen(this.deps.extract({ source: view.path, track, output: file })),
+      this.deps.extract({ source: view.path, track, output: file }).pipe(
         Effect.tapError(() => this.remove(file)),
         Effect.asVoid,
       ),

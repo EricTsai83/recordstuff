@@ -981,6 +981,78 @@ describe("the edit view closed, step by step", () => {
     expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
   });
 
+  it("before its first preview track is asked for: the worker is not asked, so none is started again", async () => {
+    const held = gate();
+    const worker = runner(undefined, DESCRIPTION);
+    const real = fs.promises.rm;
+    vi.spyOn(fs.promises, "rm").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const ctx = setup({}, worker);
+    await ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    held.go();
+    for (let i = 0; i < 20; i++) await sourceIdentity(source);
+    expect(worker.extract).not.toHaveBeenCalled();
+  });
+
+  /** Two recordings, so one's view can give way to the other's. */
+  function two(worker = runner(), edits = store()) {
+    const other = path.join(dir, "Movies", "other.mp4");
+    fs.writeFileSync(other, Buffer.alloc(1024, 5));
+    const files: Record<string, string> = { rec: source, other };
+    return setup({ store: edits, find: (id) => ({ path: files[id]!, name: path.basename(files[id]!) }) }, worker);
+  }
+
+  it("by another recording's view opening: its plan, its files and its unwritten save end with it", async () => {
+    const worker = runner(undefined, DESCRIPTION);
+    const ctx = two(worker);
+    await ctx.editing.choose("rec", { action: "open" });
+    await vi.waitFor(() => expect(previewFiles()).toHaveLength(2));
+    const [first] = previewFiles();
+    const held = gate();
+    plan(held, worker, store());
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    held.go();
+    expect(await saving).toBe(false);
+    expect(await onDisk()).toBe("none");
+    await vi.waitFor(() => {
+      expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2);
+      expect(previewFiles()).toHaveLength(2);
+    });
+    expect(previewFiles()).not.toContain(first);
+  });
+
+  it("by another recording's view opening while its own opens: only the later one is shown", async () => {
+    const held = gate();
+    const worker = runner();
+    plan(held, worker, store());
+    const ctx = two(worker);
+    const first = ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    const drawn = ctx.views.length;
+    held.go();
+    expect(await first).toBe(false);
+    expect([ctx.editing.view()!.id, ctx.views.length, worker.calls.closeIdle]).toEqual(["other", drawn, 0]);
+  });
+
+  it("and opened again while its edit is being discarded: the later view starts from nothing and stays", async () => {
+    const held = gate();
+    const ctx = setup();
+    await editedOnce(ctx);
+    const real = fs.promises.rm;
+    vi.spyOn(fs.promises, "rm").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const discarding = ctx.editing.choose("rec", { action: "discard" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    held.go();
+    expect(await Promise.all([discarding, opening])).toEqual([true, true]);
+    expect(ctx.editing.view()).toMatchObject({ state: "ready", removed: [], revision: 0 });
+  });
+
   it("while its folder dialog is open: the folder chosen is no later view's", async () => {
     const held = gate();
     const chosen = path.join(dir, "Elsewhere");

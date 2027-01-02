@@ -55,6 +55,23 @@ describe("edit records", () => {
     }
   });
 
+  it("being written are waited for by their own recording alone, whether the write succeeds or not", async () => {
+    let fail!: (cause: unknown) => void;
+    const rename = vi.spyOn(fs.promises, "rename").mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const saving = store.save(await record()).catch(() => "failed");
+    let waited = false;
+    const own = store.written(recording).then(() => { waited = true; });
+    // Another recording's write, queued behind it, delays nothing of a third one's.
+    const other = store.discard(path.join(dir, "other.mp4"));
+    await store.written(path.join(dir, "third.mp4"));
+    await vi.waitFor(() => expect(rename).toHaveBeenCalled());
+    expect(waited).toBe(false);
+    fail(new Error("EIO"));
+    expect(await saving).toBe("failed");
+    await Promise.all([own, other, store.written(recording)]);
+    rename.mockRestore();
+  });
+
   it("are none for a recording never edited", async () => {
     expect(await store.load(recording, await sourceIdentity(recording))).toEqual({ kind: "none" });
   });

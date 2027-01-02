@@ -284,6 +284,8 @@ export class Editing {
     this.deps.opening?.();
     // The view the person opened wins over a recovery, which would hold the worker it needs.
     this.cancelRecovery("the edit view opened", translate("Recovery stopped because the edit view opened. Close it, then try again.", this.deps.language()));
+    // Another recording's view gives way: what it was doing ends with it.
+    this.open?.close();
     const view = new OpenView(++this.opened, id, file.path, file.name);
     this.open = view;
     this.deps.changed();
@@ -325,8 +327,8 @@ export class Editing {
       const identity = yield* Effect.tryPromise({ try: () => sourceIdentity(view.path), catch: (cause) => new FileFailure(cause) }).pipe(
         Effect.mapError((failure) => new NotEditable({ state: failure.code === "ENOENT" ? "missing" : "unsupported", reason: failure.message })),
       );
-      // A save the view before this one was writing is on disk first, so the edit read is the last one made.
-      yield* Effect.promise(() => this.deps.store.flush());
+      // A save an earlier view of it was writing is on disk first, so the edit read is the last one made.
+      yield* Effect.promise(() => this.deps.store.written(view.path));
       const loaded = yield* Effect.promise(() => this.deps.store.load(view.path, identity));
       view.identity = identity;
       if (loaded.kind === "stale") {
@@ -465,10 +467,10 @@ export class Editing {
       return false;
     }
     this.deps.log(`editing: discarded the edit of ${open.path}`);
-    // Closed, or another recording opened, while the record was being removed: that view stays as it is.
-    if (this.open?.id !== id) return true;
+    // Closed, or another view opened, while the record was being removed: that one stays as it is.
+    if (this.open !== open) return true;
     // Opened again from nothing.
-    this.open.close();
+    open.close();
     this.open = undefined;
     return this.openEditor(id);
   }
