@@ -561,6 +561,44 @@ describe("Share… (plan 100 step 3)", () => {
   });
 });
 
+describe("a quit that is put off", () => {
+  it("takes up every version that waited, and whoever waits for one gets it", async () => {
+    const [one, two] = [recording("One.mp4"), recording("Two.mp4")];
+    for (const file of [one, two]) edits.set(file, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    const waiting = [one, two].map((file) => sharing.whenReady(file, "video"));
+    await vi.waitFor(() => {
+      expect(runner.hold?.progress).toBeDefined();
+      expect([one, two].map((file) => sharing.videoState(file)?.state)).toEqual(["preparing", "preparing"]);
+    });
+    paused = "quitting";
+    await sharing.shutdown(500);
+    expect(sharing.working).toBe(true);
+    await tick();
+    expect(runner.calls.filter((call) => call.type === "export")).toHaveLength(1);
+    // The recording still being saved kept the app open.
+    paused = undefined;
+    sharing.resume();
+    for (const file of await Promise.all(waiting)) expect(fs.existsSync(file)).toBe(true);
+  });
+});
+
+describe("a version cleared while it is handed out", () => {
+  it.each(["sources", "original"] as const)("keeps the %s until its link is made", async (kind) => {
+    const file = recording("Talk.mp4", kind === "sources" ? MIXED : undefined);
+    if (kind === "original") edits.set(file, { removed: [[0, 9000]] });
+    else { sharing.prepare(file, kind); await settle(); }
+    const handOut = cache.handOut.bind(cache);
+    // Settings' Clear lands after the version is found, or made, and before its link is.
+    vi.spyOn(cache, "handOut").mockImplementationOnce(async (...args) => { await cache.clear(); return handOut(...args); });
+    const given = await sharing.handOut(file, kind);
+    expect("file" in given && fs.existsSync(given.file)).toBe(true);
+    expect(cache.size()).toBeGreaterThan(0);
+    await cache.clear();
+    expect(cache.size()).toBe(0);
+  });
+});
+
 describe("Share…'s edges (Codex review)", () => {
   it("refuses for good a version the recording does not offer, so a copy waiting for it ends", async () => {
     const file = recording("NoCamera.recordstuff.mp4", NO_CAMERA);

@@ -629,7 +629,7 @@ async function main(earlyReopens: EarlyReopens): Promise<void> {
     holdNotices: held => { savedNotification.setQuitting(held); captureNotices.setQuitting(held); },
     resumeAdmission: () => recorder.resumeAdmission(),
     // Work held back while the quit made the app unsettled applies now, not at the next recording.
-    flushHeld: () => { updates.flush(); shortcuts.flush(); },
+    flushHeld: () => { updates.flush(); shortcuts.flush(); sharing.resume(); },
     refresh: () => refreshUi(),
   });
   const clearData = new DataCleanupRequest({
