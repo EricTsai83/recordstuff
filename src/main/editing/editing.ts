@@ -25,13 +25,15 @@ import { MAX_EDIT_RANGES, normalizeRanges, type CopyTracksRequest, type EditorCh
 import { provenanceText, type CopyForm } from "../../shared/provenance";
 import type { VersionSubject } from "../../shared/versions";
 import { defaultScene, exportRender, fitScene, parseEditableDescription, sameScene, type EditableDescription, type EditScene } from "../../shared/editable";
+import { FileFailure, stopIfCancelled } from "../lib/cancellable";
 import { editRecord, sameSource, sourceIdentity, type EditStore } from "./edit-store";
 import { copyName } from "./copy-names";
 import { ExportFailure } from "./export-host";
-import { FileFailure, CopyRun, OwnedCopies, defaultFiles, asked, partName, stopIfCancelled, workerStep, type FileMark, type PublicationFiles } from "./owned-copy";
+import { CopyRun, OwnedCopies, defaultFiles, partName, type FileMark, type PublicationFiles } from "./owned-copy";
 import { OpenView } from "./open-view";
 import { PreviewTracks } from "./preview-tracks";
 import { writeProvenance } from "./provenance";
+import { asked, workerStep } from "./worker-step";
 
 /** Why an export cannot start now. */
 export type ExportBlock = "recording" | "preview" | "saving" | "quitting";
