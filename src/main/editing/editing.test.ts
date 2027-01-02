@@ -778,6 +778,19 @@ describe("a copy cancelled, step by step", () => {
     expect(journalled()).toEqual([]);
   });
 
+  it("while it cleans up after a failure: the view still says why it failed", async () => {
+    const held = gate();
+    const ctx = setup({ files: { unlink: (file) => held.at(() => fs.promises.unlink(file)) } }, runner(() => Promise.reject(new ExportFailure("disk_full", "no space"))));
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await held.reached;
+    ctx.editing.yieldToCapture();
+    held.go();
+    await settled(ctx.editing);
+    expect(ctx.editing.view()?.export).toMatchObject({ phase: "failed", message: expect.stringContaining("the disk is full") });
+    expect(beside()).toEqual([]);
+  });
+
   it("keeps its file until the worker has let go of it", async () => {
     const answer = deferred();
     const ctx = setup();

@@ -12,7 +12,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Effect, Fiber, type Scope } from "effect";
+import { Cause, Effect, Fiber, type Scope } from "effect";
 import { writeFileAtomic } from "../lib/atomic-file";
 import { SerialQueue } from "../lib/serial-queue";
 import type { Language } from "../../shared/i18n";
@@ -249,10 +249,7 @@ export function workerStep<A>(ask: () => Promise<A>, cancel: () => void): Effect
   return Effect.interruptible(Effect.suspend(() => {
     const answer = ask();
     return Effect.tryPromise({ try: () => answer, catch: (cause) => (cause instanceof ExportFailure ? cause : new CopyFailure(cause)) }).pipe(
-      Effect.onInterrupt(() => {
-        cancel();
-        return Effect.promise(() => answer.then(noop, noop));
-      }),
+      Effect.onInterrupt(() => Effect.ensuring(Effect.sync(cancel), Effect.promise(() => answer.then(noop, noop)))),
     );
   }));
 }
@@ -338,7 +335,7 @@ export class OwnedCopies {
 
   /**
    * A placeholder was published onto, removed by `publish`, or holds someone else's file now; the journal keeps it only
-   * while it is an empty file, which this copy may have left.
+   * while it is an empty file, which this copy may have left. Never fails: the copy has its result by then.
    */
   private letGo(copy: OwnedCopy): Effect.Effect<void> {
     const { files, log } = this.deps;
@@ -350,7 +347,7 @@ export class OwnedCopies {
         if (!empty) gone.push(target);
       }
       yield* this.journal((entries) => entries.filter((entry) => !gone.includes(entryPath(entry))));
-    }).pipe(Effect.catch((failure) => Effect.sync(() => log(`editing: the export journal could not be written: ${failure.message}`))));
+    }).pipe(Effect.catchCause((cause) => Effect.sync(() => log(`editing: the export journal could not be written: ${String(Cause.squash(cause))}`))));
   }
 
   private journal(change: (entries: JournalEntry[]) => JournalEntry[]): Effect.Effect<void, CopyFailure> {

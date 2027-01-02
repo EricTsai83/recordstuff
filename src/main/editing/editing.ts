@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Cause, Data, Effect } from "effect";
+import { Cause, Data, Effect, type Scope } from "effect";
 import { translate, type Language, type PlainMessageKey } from "../../shared/i18n";
 import { MAX_EDIT_RANGES, normalizeRanges, type CopyTracksRequest, type EditorChoice, type EditorCopy, type EditorExport, type EditorView, type EditRange, type ExportPlan, type ExportRequest, type ExtractTrack, PREVIEW_TRACKS, type PreviewTrack } from "../../shared/editing";
 import { provenanceText, type CopyForm } from "../../shared/provenance";
@@ -561,8 +561,7 @@ export class Editing {
       return run.cancelled || failure?.code === "cancelled" ? { phase: "idle" } : { phase: "failed", message: this.failureText(failure, "export", rendered) };
     };
     // Every expected failure has its line here: one without would not compile.
-    const handled: Effect.Effect<EditorExport | undefined> = this.exportSteps(open, form, run, started).pipe(
-      Effect.scoped,
+    const handled: Effect.Effect<EditorExport | undefined, never, Scope.Scope> = this.exportSteps(open, form, run, started).pipe(
       Effect.catchTags({
         NotStarted: ({ shown }) => Effect.succeed<EditorExport | undefined>(shown === undefined ? undefined : { phase: "failed", message: shown }),
         ExportFailure: (failure) => Effect.sync(() => failed(failure, failure)),
@@ -572,6 +571,8 @@ export class Editing {
     return handled.pipe(
       // Cancelled, or something threw: before it started the view says nothing of it.
       Effect.catchCause((cause) => Effect.sync(() => (run.started ? failed(Cause.squash(cause)) : undefined))),
+      // The clean-up comes after the result is known, so a cancel during it does not hide why the export failed.
+      Effect.scoped,
       Effect.flatMap((outcome) => Effect.sync(() => {
         this.exportRun = undefined;
         if (outcome) open.export = outcome;
@@ -675,8 +676,7 @@ export class Editing {
         return () => reject(run.stopped ? new RecoveryRefused(run.stopped) : failure);
       };
       const cancelled = (cause: unknown): ExportFailure => new ExportFailure("cancelled", String(cause));
-      const handled: Effect.Effect<() => void> = this.recoverySteps(partial, named, progress, run).pipe(
-        Effect.scoped,
+      const handled: Effect.Effect<() => void, never, Scope.Scope> = this.recoverySteps(partial, named, progress, run).pipe(
         Effect.map((done) => () => resolve(done)),
         Effect.catchTags({
           ExportFailure: (failure) => Effect.sync(() => failed(failure, run.cancelled ? cancelled(failure) : failure)),
@@ -690,6 +690,8 @@ export class Editing {
           const thrown = Cause.squash(cause);
           return failed(thrown, run.cancelled ? cancelled("the recovery was cancelled") : thrown instanceof Error ? thrown : new Error(String(thrown)));
         })),
+        // The clean-up comes after the result is known, as an export's does.
+        Effect.scoped,
         Effect.flatMap((answer) => Effect.sync(() => {
           if (this.recoveryRun === run) this.recoveryRun = undefined;
           // Before what may throw, so whoever asked is always answered.
