@@ -595,6 +595,30 @@ describe("a copy asked for just before its recording leaves", () => {
     look.go();
     await expect(waiting).rejects.toThrow("was deleted");
   });
+
+  it("ends when its recording is deleted in Finder, which the folder's check finds", async () => {
+    const file = recording("Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    fs.rmSync(file);
+    await sharing.sweep(dir);
+    recording("Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("was deleted");
+  });
+
+  it.each(["moved", "was deleted"])("has nothing made at the old path once it %s", async (how) => {
+    const file = recording("Meeting.mp4"), to = path.join(dir, "New.mp4"), look = looking();
+    edits.set(file, { removed: [[0, 9000]] });
+    paused = "editing";
+    const waiting = sharing.whenReady(file, "video");
+    await look.reached();
+    if (how === "moved") await sharing.during(async () => { fs.renameSync(file, to); await sharing.moved(file, to); });
+    else { fs.rmSync(file); await sharing.removed(file); }
+    look.go();
+    await expect(waiting).rejects.toThrow(how);
+    expect(sharing.working).toBe(false);
+  });
 });
 
 describe("a quit that is put off", () => {

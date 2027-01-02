@@ -176,7 +176,7 @@ export class Sharing {
    * long as that takes (a recording in progress pauses it). Rejects when it could not be made.
    */
   whenReady(source: string, kind: VersionKind): Promise<string> {
-    return Effect.runPromise(this.waits.wait(source, kind, (failed) => this.handingOut(source, kind, failed)));
+    return Effect.runPromise(this.waits.wait(source, kind, (over) => this.handingOut(source, kind, over)));
   }
 
   /** Every recording with a version being prepared or that could not be, by path, with each version's state. */
@@ -311,9 +311,11 @@ export class Sharing {
   async sweep(dir: string): Promise<void> {
     await this.movesSettled();
     // Versions made, waiting or being made alike: one made after its recording left would stay.
-    for (const source of this.sources()) {
+    // One only waited for, not being made yet, matters here when it is gone.
+    const kept = this.sources();
+    for (const source of new Set([...kept, ...this.waits.sources()])) {
       if (await this.gone(source)) await this.removed(source, "its recording is gone");
-      else if (!inOutputFolder(dir, source)) {
+      else if (kept.has(source) && !inOutputFolder(dir, source)) {
         // Not made again: its jobs end for good, and what was handed out in the last day stays for a page still reading.
         this.invalidated.set(source, (this.invalidated.get(source) ?? 0) + 1);
         this.drop(source);
@@ -373,8 +375,8 @@ export class Sharing {
     return Effect.runPromise(this.handingOut(source, kind));
   }
 
-  /** `failed`: whether its making failed since it was asked for, when it is not prepared again. */
-  private handingOut(source: string, kind: VersionKind, failed = () => false): Effect.Effect<HandOut, FileFailure | Replaced> {
+  /** `over`: whether whoever asked no longer waits for it to be made, so that it is not prepared. */
+  private handingOut(source: string, kind: VersionKind, over = () => false): Effect.Effect<HandOut, FileFailure | Replaced> {
     return Effect.scoped(Effect.gen({ self: this }, function* () {
       // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
       yield* Effect.promise(() => this.movesSettled());
@@ -401,7 +403,7 @@ export class Sharing {
       let entry = cache.get(key);
       if (!entry) {
         if (kind !== "original") {
-          if (failed()) return { failed: true };
+          if (over()) return { failed: true };
           // Not ready (or failed before: asked again, it is tried again).
           this.prepare(source, kind);
           return { preparing: true };

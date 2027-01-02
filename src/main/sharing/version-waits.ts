@@ -38,9 +38,10 @@ export class VersionWaits {
 
   /**
    * The file `look` gives once it gives one: it looks again each time the version's making ends, until that fails. `look`
-   * is told whether it has failed since this was asked for, so as not to start it again.
+   * is told whether the wait is over already (it failed since this was asked for, or its recording left), so as not to
+   * have it made.
    */
-  wait<E>(source: string, kind: VersionKind, look: (failed: () => boolean) => Effect.Effect<HandOut, E>): Effect.Effect<string, E | VersionFailed | RecordingLeft> {
+  wait<E>(source: string, kind: VersionKind, look: (over: () => boolean) => Effect.Effect<HandOut, E>): Effect.Effect<string, E | VersionFailed | RecordingLeft> {
     return Effect.acquireUseRelease(
       Effect.sync(() => {
         const waiting: Waiting = { source, kind, ended: Deferred.makeUnsafe(), failed: false };
@@ -53,7 +54,7 @@ export class VersionWaits {
         for (;;) {
           // Before the look: a version that ends while it looks is heard.
           const ended = waiting.ended = Deferred.makeUnsafe<void>();
-          const given = yield* look(() => waiting.failed);
+          const given = yield* look(() => waiting.failed || waiting.left !== undefined);
           yield* stayed;
           if ("file" in given) return given.file;
           if ("preparing" in given) {

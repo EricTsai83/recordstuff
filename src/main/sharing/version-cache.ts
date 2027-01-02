@@ -338,13 +338,15 @@ export class VersionCache {
   /** Oldest first, entries not held go until the cache is within its limit. */
   async trim(keep?: string): Promise<void> {
     const limit = await this.limit();
-    if (this.size() <= limit) return;
+    let total = this.size();
+    if (total <= limit) return;
     const oldest = [...this.entries.values()].sort((a, b) => Math.max(a.made, a.handedOut ?? 0) - Math.max(b.made, b.handedOut ?? 0));
-    for (const { key } of oldest) {
-      if (this.size() <= limit) break;
+    for (const { key, bytes } of oldest) {
+      if (total <= limit) break;
       // As it is by its turn: it may have been handed out while an earlier one was removed.
       const entry = this.entries.get(key);
-      if (!entry || this.isHeld(entry) || key === keep) continue;
+      if (entry && (this.isHeld(entry) || key === keep)) continue;
+      total -= bytes;
       await this.remove(key, "the cache is over its limit");
     }
   }
