@@ -693,7 +693,7 @@ export class Editing {
     this.cancelRecovery("a recording or Live preview started");
   }
 
-  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the open view's work and the worker. */
+  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the worker. */
   async shutdown(): Promise<void> {
     const run = this.exportRun ?? this.recoveryRun;
     if (run) {
@@ -703,8 +703,7 @@ export class Editing {
       // this: its temporary file stays journalled, and the next launch removes it.
       await run.ended(SHUTDOWN_BOUND_MS);
     }
-    // First, so nothing of it asks the worker again and starts another.
-    this.open?.close();
+    // An open view stays as it is: a quit that cannot finish leaves the app running, and its next save asks a new worker.
     this.deps.runner.close();
   }
 

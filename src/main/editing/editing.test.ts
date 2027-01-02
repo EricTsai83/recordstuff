@@ -972,21 +972,13 @@ describe("the edit view closed, step by step", () => {
     expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
   });
 
-  it("by quit while its camera is being copied: the worker is ended and not asked again", async () => {
-    const worker = runner(undefined, DESCRIPTION);
-    let fail!: (cause: unknown) => void;
-    worker.extract.mockImplementationOnce(() => new Promise<number>((_resolve, reject) => { fail = reject; }));
-    const ctx = setup({}, worker);
-    await ctx.editing.choose("rec", { action: "open" });
-    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
-    // The worker's end fails the request it had, as export-host.ts does.
-    worker.close = () => { worker.calls.close++; fail(new ExportFailure("cancelled", "RecordStuff is quitting")); };
+  it("is not what a quit does: one that could not finish leaves the view open, and it still saves", async () => {
+    const ctx = setup();
+    await editedOnce(ctx);
     await ctx.editing.shutdown();
-    expect(worker.calls.close).toBe(1);
-    // A save answers at once, and only after what was left of the preview could have asked again.
-    expect(await ctx.editing.choose("rec", { action: "save", removed: [], revision: 0 })).toBe(false);
-    for (let i = 0; i < 20; i++) await sourceIdentity(source);
-    expect([worker.extract.mock.calls.length, worker.inspect.mock.calls.length, previewFiles()]).toEqual([1, 1, []]);
+    expect(ctx.worker.calls.close).toBe(1);
+    expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 })).toBe(true);
+    expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
   });
 
   it("while its folder dialog is open: the folder chosen is no later view's", async () => {
