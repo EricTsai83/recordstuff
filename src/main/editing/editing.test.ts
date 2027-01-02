@@ -1080,14 +1080,16 @@ describe("the edit view closed, step by step", () => {
   });
 
   it("is not what a failure to draw it does: its preview stays, and an edit on disk counts as saved", async () => {
+    // From its plan on, every drawing fails: as it is ready, with each preview track and with the save.
     let broken = false;
     const ctx = setup({ changed: () => { if (broken) throw new Error("cannot draw"); } }, runner(undefined, DESCRIPTION));
     const held = gate();
-    track("camera")(held, ctx.worker, store());
-    await ctx.editing.choose("rec", { action: "open" });
+    plan(held, ctx.worker, store());
+    const opening = ctx.editing.choose("rec", { action: "open" });
     await held.reached;
     broken = true;
     held.go();
+    expect(await opening).toBe(true);
     await vi.waitFor(() => expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2));
     for (const url of Object.values(ctx.editing.view()!.editable!.preview)) expect((await ctx.editing.previewResponse(new Request(url))!).status).toBe(200);
     expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 })).toBe(true);

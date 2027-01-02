@@ -124,7 +124,7 @@ export class Editing {
   constructor(private readonly deps: EditingDeps) {
     this.files = { ...defaultFiles, ...deps.files };
     this.copies = new OwnedCopies({ journal: deps.journal, files: this.files, log: deps.log });
-    this.previews = new PreviewTracks({ dir: deps.previewDir, extract: (request) => this.viewAsks(() => deps.runner.extract(request)), changed: deps.changed, log: deps.log });
+    this.previews = new PreviewTracks({ dir: deps.previewDir, extract: (request) => this.viewAsks(() => deps.runner.extract(request)), changed: () => this.redraw(), log: deps.log });
   }
 
   /** Whether an export, or a recovery, runs. */
@@ -213,7 +213,7 @@ export class Editing {
         if (!chosen) return;
         if (path.resolve(chosen) === path.resolve(path.dirname(open.path))) delete open.copyFolder;
         else open.copyFolder = chosen;
-        this.deps.changed();
+        this.redraw();
         answer(true);
       }),
     ), false);
@@ -292,6 +292,15 @@ export class Editing {
     return view.run((answer) => this.opening(view, answer), false);
   }
 
+  /** The open view changed. A failure to draw it is the page's: it is logged, and the view's work goes on. */
+  private redraw(): void {
+    try {
+      this.deps.changed();
+    } catch (cause) {
+      this.deps.log(`editing: the edit view could not be drawn: ${String(cause)}`);
+    }
+  }
+
   /** A view from its first read to its close: answered once it can be drawn, its preview tracks copied and held after. */
   private opening(view: OpenView, answer: (opened: true) => void): Effect.Effect<void, never, Scope.Scope> {
     const unsupported = (cause: unknown, failure?: ExportFailure): Effect.Effect<void> => Effect.sync(() => {
@@ -313,9 +322,8 @@ export class Editing {
     );
     return shown.pipe(
       Effect.andThen(Effect.sync(() => {
-        // Before what may throw, so whoever asked is always answered.
+        this.redraw();
         answer(true);
-        this.deps.changed();
       })),
       Effect.andThen(this.previews.hold(view)),
       // The view was answered: what fails here is told nowhere else.
@@ -382,7 +390,7 @@ export class Editing {
       if (this.open === open) {
         this.deps.log(`editing: ${open.path} changed while its edit view was open`);
         open.state = now ? "stale" : "missing";
-        this.deps.changed();
+        this.redraw();
       }
       return false;
     }));
@@ -413,7 +421,7 @@ export class Editing {
     const language = this.deps.language();
     const failed = (message: string): Effect.Effect<void> => Effect.sync(() => {
       open.saveFailure = message;
-      this.deps.changed();
+      this.redraw();
     });
     return Effect.gen({ self: this }, function* () {
       const { record: before, identity } = open;
@@ -436,21 +444,20 @@ export class Editing {
         catch: (cause) => new FileFailure(cause),
       }).pipe(Effect.match({
         onSuccess: () => {
-          // On disk, so saved, whatever drawing it does.
-          saved();
           if (!open.closed) {
             open.record = record;
             open.plan = plan;
             delete open.saveFailure;
             if (open.export.phase !== "exporting") open.export = { phase: "idle" };
-            this.deps.changed();
+            this.redraw();
           }
+          saved();
         },
         onFailure: (failure) => {
           this.deps.log(`editing: the edit of ${open.path} could not be saved: ${String(failure)}`);
           if (open.closed) return;
           open.saveFailure = translate("The edit could not be saved. Check free disk space, then try again.", language);
-          this.deps.changed();
+          this.redraw();
         },
       })));
     }).pipe(Effect.catchTags({
