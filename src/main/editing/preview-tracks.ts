@@ -10,10 +10,10 @@ import path from "node:path";
 import { Effect, type Scope } from "effect";
 import type { EditableDescription } from "../../shared/editable";
 import { PREVIEW_TRACKS, type ExtractTrack, type PreviewTrack } from "../../shared/editing";
+import type { FileFailure } from "../lib/cancellable";
 import { fileResponse } from "../lib/file-response";
 import type { ExportFailure } from "./export-host";
 import type { OpenView } from "./open-view";
-import type { FileFailure } from "./owned-copy";
 
 /** The tracks' URLs: `recordstuff-media://preview/<the view's number>/<track>`, served by `response`. */
 const PREVIEW_HOST = "preview";

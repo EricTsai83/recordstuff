@@ -5,19 +5,19 @@
  * under a name nothing holds, never replacing a file.
  *
  * Written with Effect. `claim` is a scoped resource, so the clean-up cannot be forgotten on any way out. A copy runs
- * uninterruptible (`CopyRun`) and a cancel stops it only where it says so: while it waits for the worker
- * (`workerStep`) and between steps (`stopIfCancelled`). A file operation is never left half done, and a copy already
- * published counts as published whatever arrives after. The publication itself (`publish`) is one step, plain code.
+ * uninterruptible (`CopyRun`, lib/cancellable.ts) and a cancel stops it only while it waits for the worker and between
+ * steps, so a copy already published counts as published whatever arrives after. The publication itself (`publish`) is
+ * one step, plain code.
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Cause, Effect, Fiber, type Scope } from "effect";
+import { Cause, Effect, type Scope } from "effect";
 import { writeFileAtomic } from "../lib/atomic-file";
+import { CancellableRun, FileFailure } from "../lib/cancellable";
 import { SerialQueue } from "../lib/serial-queue";
 import type { Language } from "../../shared/i18n";
 import { editedName } from "./copy-names";
-import { ExportFailure } from "./export-host";
 
 /** The file operations publication uses. */
 export interface PublicationFiles {
@@ -226,67 +226,12 @@ export async function removeLeftovers(journal: string, log: (message: string) =>
   return removed;
 }
 
-/** Something failed outside the worker: a file, its folder or the journal. `code` is the system's, or `publish`'s own. */
-export class FileFailure extends Error {
-  readonly _tag = "FileFailure";
-  readonly code: string | undefined;
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
-    this.code = (cause as NodeJS.ErrnoException | undefined)?.code;
-  }
-}
-
-const noop = (): void => undefined;
-
-/** A point between two steps where a cancelled copy stops. */
-export const stopIfCancelled: Effect.Effect<void> = Effect.interruptible(Effect.void);
-
-/** An answer of the worker's. Left to itself a request is never given up, so its caller says what an interrupt does to it. */
-export function asked<A>(ask: () => Promise<A>): Effect.Effect<A, ExportFailure | FileFailure> {
-  return Effect.tryPromise({ try: ask, catch: (cause) => (cause instanceof ExportFailure ? cause : new FileFailure(cause)) });
-}
-
-/**
- * Asks the worker and waits for its answer. A cancel asks it to stop (`cancel`), and the copy goes on to its clean-up
- * only once the worker has answered: until then it may still be writing the file.
- */
-export function workerStep<A>(ask: () => Promise<A>, cancel: () => void): Effect.Effect<A, ExportFailure | FileFailure> {
-  return Effect.interruptible(Effect.suspend(() => {
-    const answer = ask();
-    return asked(() => answer).pipe(
-      Effect.onInterrupt(() => Effect.ensuring(Effect.sync(cancel), Effect.promise(() => answer.then(noop, noop)))),
-    );
-  }));
-}
-
-/** One copy being made, from the moment its place is taken until its clean-up is done. */
-export class CopyRun {
+/** One copy being made. */
+export class CopyRun extends CancellableRun {
   /** Past its checks: the worker has it, or had. */
   started = false;
   /** Why a recovery was stopped, when its row says more than that it was cancelled. */
   stopped: string | undefined;
-  private asked = false;
-  private fiber: Fiber.Fiber<void> | undefined;
-
-  get cancelled(): boolean {
-    return this.asked;
-  }
-
-  /** Runs `work`, which handles every way it can end: a cancel reaches it only where it lets one in. */
-  start(work: Effect.Effect<void>): void {
-    this.fiber = Effect.runFork(Effect.uninterruptible(work));
-    if (this.asked) this.fiber.interruptUnsafe();
-  }
-
-  cancel(): void {
-    this.asked = true;
-    this.fiber?.interruptUnsafe();
-  }
-
-  /** Settles when the copy has ended, clean-up included, or after `boundMs`: a volume that stops answering is not waited for longer. */
-  ended(boundMs: number): Promise<void> {
-    return this.fiber ? Effect.runPromise(Fiber.await(this.fiber).pipe(Effect.timeoutOption(boundMs), Effect.asVoid)) : Promise.resolve();
-  }
 }
 
 /** What a copy holds on disk: its temporary files, and the placeholders it reserved on a volume without hard links. */

@@ -17,6 +17,8 @@ let loadGate: { entered: boolean; open: Promise<void>; release(): void } | undef
 let noLinks = false;
 /** Awaited just before the cache links to a recording. */
 let linking: (() => Promise<void>) | undefined;
+/** Called whenever the cards are to be drawn. */
+let drawing: (() => void) | undefined;
 const logs: string[] = [];
 
 const MIXED = JSON.stringify({ version: 2, mix: true, sounds: ["system", "microphone"], camera: { width: 0.2, height: 0.2, rounding: 1, x: 1, y: 1, mirror: true } });
@@ -117,6 +119,7 @@ beforeEach(async () => {
   loadGate = undefined;
   noLinks = false;
   linking = undefined;
+  drawing = undefined;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "sharing-"));
   paused = undefined;
   logs.length = 0;
@@ -151,7 +154,7 @@ beforeEach(async () => {
     },
     paused: () => paused,
     language: () => "en",
-    changed: () => { changes++; },
+    changed: () => { changes++; drawing?.(); },
     log: (line) => logs.push(line),
   });
 });
@@ -1359,5 +1362,129 @@ describe("preparing alongside what the person does (D2)", () => {
     await sharing.shutdown(500);
     expect(runner.calls.map((call) => call.type)).toContain("cancel");
     expect(fs.readdirSync(cache.root)).toEqual([]);
+  });
+});
+
+describe("a version cancelled, step by step", () => {
+  /** Holds the first task given to it until `go`. */
+  function gate() {
+    let reach!: () => void, open!: () => void;
+    const reached = new Promise<void>((resolve) => { reach = resolve; });
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    return { reached, go: () => open(), at: async <T>(task: () => Promise<T>): Promise<T> => { reach(); await opened; return task(); } };
+  }
+  type Gate = ReturnType<typeof gate>;
+  const count = (type: string): number => runner.calls.filter((call) => call.type === type).length;
+  const first = (method: "inspect" | "export" | "copyTracks", nth = 1) => (held: Gate): void => {
+    const real = runner[method].bind(runner) as (...args: unknown[]) => Promise<unknown>;
+    let calls = 0;
+    vi.spyOn(runner, method).mockImplementation(((...args: unknown[]) => (++calls === nth ? held.at(() => real(...args)) : real(...args))) as never);
+  };
+
+  /** Each step of making one. `asked`: whether the worker is asked to stop. */
+  const steps: Array<{ step: string; kind: "video" | "sound" | "sources"; asked: number; hold(held: Gate): void }> = [
+    { step: "its edit is looked for", kind: "video", asked: 0, hold: (held) => {
+      loadGate = { entered: false, open: held.at(async () => undefined), release: () => undefined };
+    } },
+    { step: "the worker says what it holds", kind: "video", asked: 0, hold: first("inspect") },
+    { step: "its folder is made", kind: "video", asked: 0, hold: (held) => {
+      const begin = cache.begin.bind(cache);
+      vi.spyOn(cache, "begin").mockImplementationOnce((key) => held.at(() => begin(key)));
+    } },
+    { step: "the recording is linked to", kind: "video", asked: 0, hold: (held) => { linking = () => held.at(async () => undefined); } },
+    { step: "its Video is rendered", kind: "video", asked: 1, hold: first("export") },
+    { step: "the Video its sound comes from is rendered", kind: "sound", asked: 1, hold: first("export") },
+    { step: "its sound is copied out of its Video", kind: "sound", asked: 1, hold: first("copyTracks") },
+    { step: "the second of its sources is copied", kind: "sources", asked: 1, hold: first("copyTracks", 2) },
+  ];
+  const parts = (): string[] => (fs.existsSync(cache.root) ? fs.readdirSync(cache.root).filter((name) => name.startsWith(".part-")) : []);
+
+  for (const { step, kind, asked, hold } of steps) {
+    it(`while ${step}: nothing half-made is left, and it is made once nothing pauses it`, async () => {
+      const file = recording("Talk.mp4", MIXED);
+      edits.set(file, { removed: [[0, 9000]] });
+      const held = gate();
+      hold(held);
+      sharing.prepare(file, kind);
+      await held.reached;
+      paused = "editing";
+      sharing.yield("the edit view opened");
+      sharing.yield("a recording is being recovered");
+      // The step under way ends by itself first: nothing is removed from under it.
+      expect(sharing.working).toBe(true);
+      linking = undefined;
+      held.go();
+      await sharing.idle();
+      loadGate = undefined;
+      expect([count("cancel"), parts(), sharing.versionStates(file)[kind]]).toEqual([asked, [], preparing(0)]);
+      paused = undefined;
+      sharing.resume();
+      await sharing.idle();
+      expect(sharing.versionStates(file)[kind]).toBeUndefined();
+      expect(await sharing.handOut(file, kind)).toMatchObject({ file: expect.any(String) });
+      expect(parts()).toEqual([]);
+    });
+
+    it(`by quit while ${step}: it waits for the clean-up and makes nothing again`, async () => {
+      const file = recording("Talk.mp4", MIXED);
+      edits.set(file, { removed: [[0, 9000]] });
+      const held = gate();
+      hold(held);
+      sharing.prepare(file, kind);
+      await held.reached;
+      let over = false;
+      const quitting = sharing.shutdown().then(() => { over = true; });
+      await tick();
+      expect(over).toBe(false);
+      paused = "quitting";
+      linking = undefined;
+      held.go();
+      await quitting;
+      expect([count("cancel"), parts()]).toEqual([asked, []]);
+    });
+  }
+
+  it("as it is put into place: it is kept, and not made again", async () => {
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    const held = gate(), commit = cache.commit.bind(cache);
+    vi.spyOn(cache, "commit").mockImplementationOnce((...args) => held.at(() => commit(...args)));
+    sharing.prepare(file);
+    await held.reached;
+    sharing.yield("the edit view opened");
+    held.go();
+    await sharing.idle();
+    expect(sharing.videoState(file)).toBeUndefined();
+    expect(await sharing.handOut(file, "video")).toMatchObject({ file: expect.any(String) });
+    expect(count("export")).toBe(1);
+  });
+
+  it("is not waited for past quit's bound when a volume stops answering", async () => {
+    const file = recording("Meeting.mp4");
+    edits.set(file, { removed: [[0, 9000]] });
+    const held = gate(), begin = cache.begin.bind(cache);
+    vi.spyOn(cache, "begin").mockImplementationOnce((key) => held.at(() => begin(key)));
+    sharing.prepare(file);
+    await held.reached;
+    paused = "quitting";
+    await sharing.shutdown(1);
+    expect(sharing.working).toBe(true);
+    held.go();
+    await sharing.idle();
+    expect(parts()).toEqual([]);
+  });
+
+  it("goes on to the next version when the cards cannot be drawn as one ends", async () => {
+    const [one, two] = [recording("One.mp4"), recording("Two.mp4")];
+    for (const file of [one, two]) edits.set(file, { removed: [[0, 9000]] });
+    const held = gate();
+    first("export")(held);
+    sharing.prepare(one);
+    sharing.prepare(two);
+    await held.reached;
+    drawing = () => { drawing = undefined; throw new Error("cannot draw"); };
+    held.go();
+    await vi.waitFor(() => expect(sharing.working).toBe(false));
+    expect(await sharing.handOut(two, "video")).toMatchObject({ file: expect.any(String) });
   });
 });
