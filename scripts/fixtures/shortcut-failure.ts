@@ -83,7 +83,7 @@ const boundary = {
   Tray: TestTray,
   Notification: ObservedNotification,
   desktopCapturer: { getSources: async () => [{ id: 'test-display' }] },
-  systemPreferences: { getMediaAccessStatus: () => 'granted' },
+  systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => true, askForMediaAccess: async () => true },
   dialog: { showErrorBox: (_title: string, detail: string) => finish(new Error(detail)) },
   globalShortcut: {
     register(value: string, callback: () => void) {
