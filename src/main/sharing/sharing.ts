@@ -176,7 +176,7 @@ export class Sharing {
    * long as that takes (a recording in progress pauses it). Rejects when it could not be made.
    */
   whenReady(source: string, kind: VersionKind): Promise<string> {
-    return Effect.runPromise(this.waits.wait(source, kind, this.handingOut(source, kind), () => this.failed.has(jobId(source, kind))));
+    return Effect.runPromise(this.waits.wait(source, kind, (failed) => this.handingOut(source, kind, failed)));
   }
 
   /** Every recording with a version being prepared or that could not be, by path, with each version's state. */
@@ -259,6 +259,7 @@ export class Sharing {
   /** A recording deleted, or gone from the folder: its versions go, held or not, and none is made for it. */
   async removed(source: string, why = "its recording was deleted"): Promise<void> {
     this.invalidated.set(source, (this.invalidated.get(source) ?? 0) + 1);
+    this.waits.deleted(source);
     this.drop(source);
     await this.deps.cache.removeSource(source, why);
   }
@@ -297,7 +298,8 @@ export class Sharing {
   /** A category folder renamed: the versions of the recordings directly in it follow them. */
   async folderMoved(from: string, to: string): Promise<void> {
     const folder = path.resolve(from);
-    const inside = [...this.sources()].filter((source) => path.dirname(source) === folder);
+    // Whoever waits for one that is not being made yet hears of it too.
+    const inside = [...new Set([...this.sources(), ...this.waits.sources()])].filter((source) => path.dirname(source) === folder);
     await this.follow(inside.map((source) => [source, path.join(to, path.basename(source))]));
   }
 
@@ -354,7 +356,7 @@ export class Sharing {
       const job = this.queue[index]!;
       if (job.source !== source) continue;
       this.queue.splice(index, 1);
-      this.waits.ended(job.source, job.kind);
+      this.waits.ended(job.source, job.kind, false);
       dropped = true;
     }
     // Its card no longer says it is being prepared, and what follows the work hears it ended.
@@ -371,7 +373,8 @@ export class Sharing {
     return Effect.runPromise(this.handingOut(source, kind));
   }
 
-  private handingOut(source: string, kind: VersionKind): Effect.Effect<HandOut, FileFailure | Replaced> {
+  /** `failed`: whether its making failed since it was asked for, when it is not prepared again. */
+  private handingOut(source: string, kind: VersionKind, failed = () => false): Effect.Effect<HandOut, FileFailure | Replaced> {
     return Effect.scoped(Effect.gen({ self: this }, function* () {
       // A card just renamed or moved is offered before its edit has followed it: without it, it would read as unedited.
       yield* Effect.promise(() => this.movesSettled());
@@ -398,6 +401,7 @@ export class Sharing {
       let entry = cache.get(key);
       if (!entry) {
         if (kind !== "original") {
+          if (failed()) return { failed: true };
           // Not ready (or failed before: asked again, it is tried again).
           this.prepare(source, kind);
           return { preparing: true };
@@ -531,7 +535,7 @@ export class Sharing {
     run.start(this.preparing(job, run).pipe(Effect.ensuring(Effect.sync(() => {
       this.running = undefined;
       // Requeued after a pause, it is still awaited; otherwise those waiting look again.
-      if (!this.queue.some((queued) => jobId(queued.source, queued.kind) === jobId(job.source, job.kind))) this.waits.ended(job.source, job.kind);
+      if (!this.queue.some((queued) => jobId(queued.source, queued.kind) === jobId(job.source, job.kind))) this.waits.ended(job.source, job.kind, this.failed.has(jobId(job.source, job.kind)));
       this.redraw();
       if (this.queue.length) this.pump();
       // Nothing left: the worker goes, unless the edit view or anything else keeps it (closeIdle ends only an idle one).

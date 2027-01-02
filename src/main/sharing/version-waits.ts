@@ -14,51 +14,66 @@ export class VersionFailed extends Error {
   readonly _tag = "VersionFailed";
 }
 
-/** The recording left the path it was asked for at: another may come there, which is never given in its place. */
-export class MovedAway extends Data.TaggedError("MovedAway")<{ readonly message: string }> {}
+/** The recording left the path it was asked for at, or was deleted: another may come there, never given in its place. */
+export class RecordingLeft extends Data.TaggedError("RecordingLeft")<{ readonly message: string }> {}
 
 interface Waiting {
   readonly source: string;
   readonly kind: VersionKind;
-  /** Done when the version's making ends, however it ends, or its recording moves; a new one for each look. */
+  /** Done when the version's making ends, however it ends, or its recording leaves; a new one for each look. */
   ended: Deferred.Deferred<void>;
-  movedTo?: string;
+  /** The making failed since this was asked for: it is not tried again for it. */
+  failed: boolean;
+  /** Where its recording went, once it left. */
+  left?: string;
 }
 
 export class VersionWaits {
   private readonly waiting = new Set<Waiting>();
 
-  /** The file `look` gives once it gives one: it is asked again each time the version's making ends. `failed`: it ended so. */
-  wait<E>(source: string, kind: VersionKind, look: Effect.Effect<HandOut, E>, failed: () => boolean): Effect.Effect<string, E | VersionFailed | MovedAway> {
+  /** The recordings someone waits for. */
+  sources(): string[] {
+    return [...this.waiting].map(({ source }) => source);
+  }
+
+  /**
+   * The file `look` gives once it gives one: it looks again each time the version's making ends, until that fails. `look`
+   * is told whether it has failed since this was asked for, so as not to start it again.
+   */
+  wait<E>(source: string, kind: VersionKind, look: (failed: () => boolean) => Effect.Effect<HandOut, E>): Effect.Effect<string, E | VersionFailed | RecordingLeft> {
     return Effect.acquireUseRelease(
       Effect.sync(() => {
-        const waiting: Waiting = { source, kind, ended: Deferred.makeUnsafe() };
+        const waiting: Waiting = { source, kind, ended: Deferred.makeUnsafe(), failed: false };
         this.waiting.add(waiting);
         return waiting;
       }),
       (waiting) => Effect.gen(function* () {
-        const stayed = Effect.suspend(() => (waiting.movedTo === undefined ? Effect.void
-          : Effect.fail(new MovedAway({ message: `the recording moved from ${source} to ${waiting.movedTo}` }))));
-        const couldNot = Effect.suspend(() => Effect.fail(new VersionFailed(`the ${kind} of ${source} could not be made`)));
+        const stayed = Effect.suspend(() => (waiting.left === undefined ? Effect.void
+          : Effect.fail(new RecordingLeft({ message: `the recording ${waiting.left}` }))));
         for (;;) {
-          // Before the look: a version that ends while it looks is looked for again.
+          // Before the look: a version that ends while it looks is heard.
           const ended = waiting.ended = Deferred.makeUnsafe<void>();
-          const given = yield* look;
+          const given = yield* look(() => waiting.failed);
           yield* stayed;
           if ("file" in given) return given.file;
-          if ("failed" in given) return yield* couldNot;
-          yield* Deferred.await(ended);
-          yield* stayed;
-          if (failed()) return yield* couldNot;
+          if ("preparing" in given) {
+            yield* Deferred.await(ended);
+            yield* stayed;
+          }
+          if ("failed" in given || waiting.failed) return yield* Effect.fail(new VersionFailed(`the ${kind} of ${source} could not be made`));
         }
       }),
       (waiting) => Effect.sync(() => { this.waiting.delete(waiting); }),
     );
   }
 
-  /** The making of a version ended, however it ended: whoever waits for it looks again. */
-  ended(source: string, kind: VersionKind): void {
-    for (const waiting of this.waiting) if (waiting.source === source && waiting.kind === kind) Deferred.doneUnsafe(waiting.ended, Effect.void);
+  /** The making of a version ended: whoever waits for it looks again, or hears that it failed. */
+  ended(source: string, kind: VersionKind, failed: boolean): void {
+    for (const waiting of this.waiting) {
+      if (waiting.source !== source || waiting.kind !== kind) continue;
+      waiting.failed ||= failed;
+      Deferred.doneUnsafe(waiting.ended, Effect.void);
+    }
   }
 
   /**
@@ -66,9 +81,18 @@ export class VersionWaits {
    * that path again. Asked again, it is the recording at its new path.
    */
   moved(from: string, to: string): void {
+    this.left(from, `moved from ${from} to ${to}`);
+  }
+
+  /** The recording at `source` was deleted: whoever waits for one of its versions hears so now. */
+  deleted(source: string): void {
+    this.left(source, `at ${source} was deleted`);
+  }
+
+  private left(source: string, how: string): void {
     for (const waiting of this.waiting) {
-      if (waiting.source !== from) continue;
-      waiting.movedTo = to;
+      if (waiting.source !== source) continue;
+      waiting.left = how;
       Deferred.doneUnsafe(waiting.ended, Effect.void);
     }
   }

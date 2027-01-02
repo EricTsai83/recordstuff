@@ -561,6 +561,42 @@ describe("Share… (plan 100 step 3)", () => {
   });
 });
 
+describe("a copy asked for just before its recording leaves", () => {
+  /** Holds the first look at the edit, which everything a hand-out does waits for. */
+  function looking() {
+    let open!: () => void;
+    loadGate = { entered: false, open: new Promise<void>((resolve) => { open = resolve; }), release: () => open() };
+    return { reached: () => vi.waitFor(() => expect(loadGate?.entered).toBe(true)), go: () => { loadGate = undefined; open(); } };
+  }
+
+  it("ends when its category is renamed, never given what comes to the old path", async () => {
+    const folder = path.join(dir, "Talks"), renamed = path.join(dir, "Old talks");
+    fs.mkdirSync(folder);
+    const file = recording("Talks/Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    await sharing.during(async () => {
+      fs.renameSync(folder, renamed);
+      await sharing.folderMoved(folder, renamed);
+    });
+    fs.mkdirSync(folder);
+    recording("Talks/Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("moved");
+  });
+
+  it("ends when its recording is deleted, never given what comes to the old path", async () => {
+    const file = recording("Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    fs.rmSync(file);
+    await sharing.removed(file);
+    recording("Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("was deleted");
+  });
+});
+
 describe("a quit that is put off", () => {
   it("takes up every version that waited, and whoever waits for one gets it", async () => {
     const [one, two] = [recording("One.mp4"), recording("Two.mp4")];

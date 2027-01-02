@@ -145,6 +145,24 @@ describe("the version cache (plan 100)", () => {
     expect(versions.isHeld(versions.get(ready)!)).toBe(true);
   });
 
+  it("never trims an entry handed out while an earlier one is being removed", async () => {
+    const versions = cache();
+    free = 2000;
+    const [oldest, older] = [await made(versions, "/r/1.mp4", "video", 80), (now += 1, await made(versions, "/r/2.mp4", "video", 80))];
+    now += 1;
+    // Neither fits any longer.
+    free = 500;
+    const remove = versions.remove.bind(versions);
+    let given: string | undefined;
+    versions.remove = async (key, why) => {
+      if (key === oldest) given = await versions.handOut(versions.get(older)!, "2.mp4");
+      await remove(key, why);
+    };
+    await versions.trim();
+    expect(versions.get(oldest)).toBeUndefined();
+    expect(given && fs.existsSync(given)).toBe(true);
+  });
+
   it("removes a recording's entries at once when it is deleted or leaves the folder, held or not", async () => {
     const versions = cache();
     const a = await made(versions, "/r/a.mp4", "video", 1);

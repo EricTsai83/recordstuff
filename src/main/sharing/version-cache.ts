@@ -279,7 +279,12 @@ export class VersionCache {
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
   async removeSource(source: string, why: string, keepHeld = false): Promise<void> {
     for (const entry of this.committing) if (entry.source === source) this.committing.delete(entry);
-    for (const entry of [...this.entries.values()]) if (entry.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(entry.key, why);
+    for (const { key } of [...this.entries.values()].filter((entry) => entry.source === source)) {
+      // As it is by its turn: another removal is waited for meanwhile, and it may have been handed out or have followed
+      // its recording since.
+      const entry = this.entries.get(key);
+      if (entry?.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(key, why);
+    }
   }
 
   /** The recordings whose versions the cache holds. */
@@ -333,14 +338,14 @@ export class VersionCache {
   /** Oldest first, entries not held go until the cache is within its limit. */
   async trim(keep?: string): Promise<void> {
     const limit = await this.limit();
-    let total = this.size();
-    if (total <= limit) return;
+    if (this.size() <= limit) return;
     const oldest = [...this.entries.values()].sort((a, b) => Math.max(a.made, a.handedOut ?? 0) - Math.max(b.made, b.handedOut ?? 0));
-    for (const entry of oldest) {
-      if (total <= limit) break;
-      if (this.isHeld(entry) || entry.key === keep) continue;
-      total -= entry.bytes;
-      await this.remove(entry.key, "the cache is over its limit");
+    for (const { key } of oldest) {
+      if (this.size() <= limit) break;
+      // As it is by its turn: it may have been handed out while an earlier one was removed.
+      const entry = this.entries.get(key);
+      if (!entry || this.isHeld(entry) || key === keep) continue;
+      await this.remove(key, "the cache is over its limit");
     }
   }
 }
