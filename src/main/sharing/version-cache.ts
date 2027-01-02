@@ -1,5 +1,5 @@
 /**
- * Where versions are made into files (plan 100): a cache the app owns, in the system's place for files that can be made
+ * Where versions are made into files: a cache the app owns, in the system's place for files that can be made
  * again (`~/Library/Caches/RecordStuff/Versions`, `%LOCALAPPDATA%\RecordStuff\Cache\Versions`), which Time Machine leaves
  * out and which holds no only copy of anything. The person never manages it: an entry is made when a version is needed,
  * reused while the recording and its edit are unchanged, and cleaned by the app.
@@ -12,7 +12,7 @@
  * **Handing out.** What leaves is a hard link to the entry's file under its outgoing name, in the entry's own `out/`
  * folder, so a name costs no copy and two versions never meet in one folder.
  *
- * **Cleaning (D5).** At most 10 GB or 10% of the free space, whichever is smaller, oldest first. A file handed out in the
+ * **Cleaning.** At most 10 GB or 10% of the free space, whichever is smaller, oldest first. A file handed out in the
  * last 24 hours, or held for another reason (`held`), is kept even past the limit: a web page may still be reading it
  * after the drop. A recording deleted or moved out of the folder takes its entries with it at once, held or not; one
  * edited again leaves its older entries to go once they are not held. Settings' Clear is the person asking for the space
@@ -21,11 +21,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Effect, type Scope } from "effect";
 import { COPIED_FOLDER } from "./give";
 import { writeFileAtomic } from "../lib/atomic-file";
+import { files } from "../lib/cancellable";
 import { isVersionKind, type VersionKind } from "../../shared/versions";
 
-/** D5: the cache's largest size, and its share of the free space. */
+/** The cache's largest size, and its share of the free space. */
 export const CACHE_LIMIT_BYTES = 10 * 1024 ** 3;
 export const CACHE_FREE_SHARE = 0.1;
 /** How long a file handed out is kept whatever the limit. */
@@ -77,7 +79,7 @@ export interface PendingEntry { dir: string; key: string }
 
 export class VersionCache {
   private readonly entries = new Map<string, CacheEntry>();
-  /** Entries being handed out now: never trimmed or cleared until they are held (Codex pass 2). */
+  /** Entries being handed out now: never trimmed or cleared until they are held. */
   private readonly pinned = new Map<string, number>();
   /** Entries being put into place, which follow their recording (`moved`) and go with it (`removeSource`) too. */
   private readonly committing = new Set<CacheEntry>();
@@ -121,7 +123,7 @@ export class VersionCache {
         await this.removeDir(dir, "unreadable");
         continue;
       }
-      // A recording deleted or moved away while RecordStuff was not following the folder (Codex F4).
+      // A recording deleted or moved away while RecordStuff was not following the folder.
       if (!(await fs.promises.access(entry.source).then(() => true, () => false))) {
         await this.removeDir(dir, "its recording is gone");
         continue;
@@ -195,31 +197,34 @@ export class VersionCache {
       const other = this.entries.get(key);
       if (other && !this.isHeld(other)) await this.remove(key, "its recording was edited again");
     }
-    // Never the entry just made: it was asked for and has not been handed out yet (Codex F6).
+    // Never the entry just made: it was asked for and has not been handed out yet.
     await this.trim(entry.key);
     return entry;
   }
 
   /**
    * A path to give `entry` out by under `name`: a hard link to its file in the entry's `out/` folder, or for Sources a
-   * folder `name` of links named by `files` (track file → outgoing name). The entry is marked handed out now, so it is
+   * folder `name` of links named by `tracks` (track file → outgoing name). The entry is marked handed out now, so it is
    * held for the next 24 hours.
    */
-  async handOut(entry: CacheEntry, name: string, files?: ReadonlyArray<{ from: string; name: string }>): Promise<string> {
-    this.pinned.set(entry.key, (this.pinned.get(entry.key) ?? 0) + 1);
-    try {
-      return await this.link(entry, name, files);
-    } finally {
-      const count = (this.pinned.get(entry.key) ?? 1) - 1;
-      if (count > 0) this.pinned.set(entry.key, count);
-      else this.pinned.delete(entry.key);
-    }
+  handOut(entry: CacheEntry, name: string, tracks?: ReadonlyArray<{ from: string; name: string }>): Promise<string> {
+    return Effect.runPromise(Effect.scoped(Effect.andThen(this.pin(entry.key), files(() => this.link(entry, name, tracks)))));
+  }
+
+  /** Holds the entry `key`, there already or not yet, for as long as the scope lasts: it is not trimmed nor cleared. */
+  pin(key: string): Effect.Effect<void, never, Scope.Scope> {
+    const count = (by: number): void => {
+      const pins = (this.pinned.get(key) ?? 0) + by;
+      if (pins > 0) this.pinned.set(key, pins);
+      else this.pinned.delete(key);
+    };
+    return Effect.acquireRelease(Effect.sync(() => count(1)), () => Effect.sync(() => count(-1)));
   }
 
   private async link(entry: CacheEntry, name: string, files?: ReadonlyArray<{ from: string; name: string }>): Promise<string> {
     const outDir = path.join(this.deps.root, entry.key, "out");
     await fs.promises.mkdir(outDir, { recursive: true });
-    // Earlier names stay: a page may still be reading a file handed out under one (Codex F5). They go with the entry.
+    // Earlier names stay: a page may still be reading a file handed out under one. They go with the entry.
     const target = path.join(outDir, name);
     const link = (from: string, to: string): Promise<void> => fs.promises.link(from, to).catch((cause: NodeJS.ErrnoException) => {
       if (cause.code !== "EEXIST") throw cause;
@@ -274,7 +279,12 @@ export class VersionCache {
   /** A recording deleted or moved out of the folder: its entries go at once, held or not. */
   async removeSource(source: string, why: string, keepHeld = false): Promise<void> {
     for (const entry of this.committing) if (entry.source === source) this.committing.delete(entry);
-    for (const entry of [...this.entries.values()]) if (entry.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(entry.key, why);
+    for (const { key } of [...this.entries.values()].filter((entry) => entry.source === source)) {
+      // As it is by its turn: another removal is waited for meanwhile, and it may have been handed out or have followed
+      // its recording since.
+      const entry = this.entries.get(key);
+      if (entry?.source === source && !(keepHeld && this.isHeld(entry))) await this.remove(key, why);
+    }
   }
 
   /** The recordings whose versions the cache holds. */
@@ -319,7 +329,7 @@ export class VersionCache {
     await fs.promises.rm(path.join(this.deps.root, COPIED_FOLDER), { recursive: true, force: true });
   }
 
-  /** The cache's limit now (D5): 10 GB or 10% of the free space, whichever is smaller. */
+  /** The cache's limit now: 10 GB or 10% of the free space, whichever is smaller. */
   async limit(): Promise<number> {
     const free = await (this.deps.freeSpace ?? freeSpace)(this.deps.root).catch(() => undefined);
     return free === undefined ? CACHE_LIMIT_BYTES : Math.min(CACHE_LIMIT_BYTES, Math.floor(free * CACHE_FREE_SHARE));
@@ -331,11 +341,13 @@ export class VersionCache {
     let total = this.size();
     if (total <= limit) return;
     const oldest = [...this.entries.values()].sort((a, b) => Math.max(a.made, a.handedOut ?? 0) - Math.max(b.made, b.handedOut ?? 0));
-    for (const entry of oldest) {
+    for (const { key, bytes } of oldest) {
       if (total <= limit) break;
-      if (this.isHeld(entry) || entry.key === keep) continue;
-      total -= entry.bytes;
-      await this.remove(entry.key, "the cache is over its limit");
+      // As it is by its turn: it may have been handed out while an earlier one was removed.
+      const entry = this.entries.get(key);
+      if (entry && (this.isHeld(entry) || key === keep)) continue;
+      total -= bytes;
+      await this.remove(key, "the cache is over its limit");
     }
   }
 }

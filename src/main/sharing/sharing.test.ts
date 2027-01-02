@@ -561,6 +561,104 @@ describe("Share… (plan 100 step 3)", () => {
   });
 });
 
+describe("a copy asked for just before its recording leaves", () => {
+  /** Holds the first look at the edit, which everything a hand-out does waits for. */
+  function looking() {
+    let open!: () => void;
+    loadGate = { entered: false, open: new Promise<void>((resolve) => { open = resolve; }), release: () => open() };
+    return { reached: () => vi.waitFor(() => expect(loadGate?.entered).toBe(true)), go: () => { loadGate = undefined; open(); } };
+  }
+
+  it("ends when its category is renamed, never given what comes to the old path", async () => {
+    const folder = path.join(dir, "Talks"), renamed = path.join(dir, "Old talks");
+    fs.mkdirSync(folder);
+    const file = recording("Talks/Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    await sharing.during(async () => {
+      fs.renameSync(folder, renamed);
+      await sharing.folderMoved(folder, renamed);
+    });
+    fs.mkdirSync(folder);
+    recording("Talks/Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("moved");
+  });
+
+  it("ends when its recording is deleted, never given what comes to the old path", async () => {
+    const file = recording("Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    fs.rmSync(file);
+    await sharing.removed(file);
+    recording("Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("was deleted");
+  });
+
+  it("ends when its recording is deleted in Finder, which the folder's check finds", async () => {
+    const file = recording("Meeting.mp4"), look = looking();
+    const waiting = sharing.whenReady(file, "original");
+    await look.reached();
+    fs.rmSync(file);
+    await sharing.sweep(dir);
+    recording("Meeting.mp4");
+    look.go();
+    await expect(waiting).rejects.toThrow("was deleted");
+  });
+
+  it.each(["moved", "was deleted"])("has nothing made at the old path once it %s", async (how) => {
+    const file = recording("Meeting.mp4"), to = path.join(dir, "New.mp4"), look = looking();
+    edits.set(file, { removed: [[0, 9000]] });
+    paused = "editing";
+    const waiting = sharing.whenReady(file, "video");
+    await look.reached();
+    if (how === "moved") await sharing.during(async () => { fs.renameSync(file, to); await sharing.moved(file, to); });
+    else { fs.rmSync(file); await sharing.removed(file); }
+    look.go();
+    await expect(waiting).rejects.toThrow(how);
+    expect(sharing.working).toBe(false);
+  });
+});
+
+describe("a quit that is put off", () => {
+  it("takes up every version that waited, and whoever waits for one gets it", async () => {
+    const [one, two] = [recording("One.mp4"), recording("Two.mp4")];
+    for (const file of [one, two]) edits.set(file, { removed: [[0, 9000]] });
+    runner.hold = { release: () => undefined };
+    const waiting = [one, two].map((file) => sharing.whenReady(file, "video"));
+    await vi.waitFor(() => {
+      expect(runner.hold?.progress).toBeDefined();
+      expect([one, two].map((file) => sharing.videoState(file)?.state)).toEqual(["preparing", "preparing"]);
+    });
+    paused = "quitting";
+    await sharing.shutdown(500);
+    expect(sharing.working).toBe(true);
+    await tick();
+    expect(runner.calls.filter((call) => call.type === "export")).toHaveLength(1);
+    // The recording still being saved kept the app open.
+    paused = undefined;
+    sharing.resume();
+    for (const file of await Promise.all(waiting)) expect(fs.existsSync(file)).toBe(true);
+  });
+});
+
+describe("a version cleared while it is handed out", () => {
+  it.each(["sources", "original"] as const)("keeps the %s until its link is made", async (kind) => {
+    const file = recording("Talk.mp4", kind === "sources" ? MIXED : undefined);
+    if (kind === "original") edits.set(file, { removed: [[0, 9000]] });
+    else { sharing.prepare(file, kind); await settle(); }
+    const handOut = cache.handOut.bind(cache);
+    // Settings' Clear lands after the version is found, or made, and before its link is.
+    vi.spyOn(cache, "handOut").mockImplementationOnce(async (...args) => { await cache.clear(); return handOut(...args); });
+    const given = await sharing.handOut(file, kind);
+    expect("file" in given && fs.existsSync(given.file)).toBe(true);
+    expect(cache.size()).toBeGreaterThan(0);
+    await cache.clear();
+    expect(cache.size()).toBe(0);
+  });
+});
+
 describe("Share…'s edges (Codex review)", () => {
   it("refuses for good a version the recording does not offer, so a copy waiting for it ends", async () => {
     const file = recording("NoCamera.recordstuff.mp4", NO_CAMERA);
