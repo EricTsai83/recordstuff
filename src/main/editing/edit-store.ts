@@ -138,6 +138,8 @@ async function confirmedAbsent(file: string): Promise<boolean> {
 export class EditStore {
   /** Writes in order, one record at a time: a later save never lands before an earlier one. */
   private readonly queue = new SerialQueue();
+  /** The last write in the queue of each record being written, by its file. */
+  private readonly writing = new Map<string, Promise<void>>();
   /**
    * The recordings that hold an edit, by path, with the size their record was made for (2026-10-26, the maintainer's
    * request: the Recordings tab marks an edited recording and offers Continue editing…). Read from the folder once by
@@ -248,10 +250,23 @@ export class EditStore {
   save(record: EditRecord): Promise<void> {
     const file = this.fileFor(record.source.path);
     const text = `${JSON.stringify(record, null, 2)}\n`;
-    return this.queue.run(async () => {
+    return this.write(file, async () => {
       await writeFileAtomic(file, text, { syncDirectory: true, retryHeldOpen: true });
       this.note(record);
     });
+  }
+
+  /** Settles once the saves and removals given so far for the recording at `source` are done, well or not: `load` then reads what they left. */
+  async written(source: string): Promise<void> {
+    await this.writing.get(this.fileFor(source));
+  }
+
+  /** A write of `file` in the queue, known by it until it is done. */
+  private write(file: string, task: () => Promise<void>): Promise<void> {
+    const run = this.queue.run(task);
+    const ended: Promise<void> = run.catch(() => undefined).then(() => { if (this.writing.get(file) === ended) this.writing.delete(file); });
+    this.writing.set(file, ended);
+    return run;
   }
 
   /** Settles once every save and removal given so far is done, one waiting for a held file included (before quitting). */
@@ -262,7 +277,7 @@ export class EditStore {
   /** Removes the edit for `source` (Discard): only the record, never the recording. */
   discard(source: string): Promise<void> {
     const file = this.fileFor(source);
-    return this.queue.run(async () => {
+    return this.write(file, async () => {
       await retryWhileHeldOpen(() => fs.promises.rm(file, { force: true }));
       this.forget(source);
     });

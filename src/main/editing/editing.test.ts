@@ -122,6 +122,18 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+type Gate = { reached: Promise<void>; go(): void; at<T>(task: () => Promise<T>): Promise<T> };
+function deferred(): { promise: Promise<void>; resolve(): void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+/** Holds the first task given to it until `go`. */
+function gate(): Gate {
+  const reached = deferred(), open = deferred();
+  return { reached: reached.promise, go: () => open.resolve(), at: async (task) => { reached.resolve(); await open.promise; return task(); } };
+}
+
 async function editedOnce(ctx: ReturnType<typeof setup>): Promise<void> {
   expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
   expect(await ctx.editing.choose("rec", { action: "save", removed: [[91_000, 179_000]], revision: ctx.editing.view()!.revision })).toBe(true);
@@ -688,17 +700,6 @@ describe("recovering a recording cut short (2026-12-03)", () => {
 describe("a copy cancelled, step by step", () => {
   const journalled = (): unknown => JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"));
   const noLinks = async (): Promise<void> => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); };
-  type Gate = { reached: Promise<void>; go(): void; at<T>(task: () => Promise<T>): Promise<T> };
-  function deferred(): { promise: Promise<void>; resolve(): void } {
-    let resolve!: () => void;
-    const promise = new Promise<void>((done) => { resolve = done; });
-    return { promise, resolve };
-  }
-  /** Holds the first task given to it until `go`. */
-  function gate(): Gate {
-    const reached = deferred(), open = deferred();
-    return { reached: reached.promise, go: () => open.resolve(), at: async (task) => { reached.resolve(); await open.promise; return task(); } };
-  }
   const exists = (file: string): Promise<boolean> => fs.promises.lstat(file).then(() => true, () => false);
   const markOf = (file: string) => fs.promises.lstat(file).then(({ ino, dev, size }) => ({ ino, dev, size }), () => undefined);
 
@@ -853,6 +854,270 @@ describe("the edit view's worker", () => {
     answer(planFor([]));
     expect(await opening).toBe(false);
     expect(worker.calls.closeIdle).toBe(2);
+  });
+});
+
+describe("the edit view closed, step by step", () => {
+  const previewFiles = (): string[] => { try { return fs.readdirSync(path.join(dir, "userData", "edits", "preview")); } catch { return []; } };
+  const store = (): EditStore => new EditStore(path.join(dir, "userData", "edits"));
+  const onDisk = async (): Promise<unknown> => {
+    const loaded = await store().load(source, await sourceIdentity(source));
+    return loaded.kind === "ok" ? { revision: loaded.record.revision, removed: loaded.record.removed } : loaded.kind;
+  };
+  type Hold = (held: Gate, worker: ReturnType<typeof runner>, edits: EditStore) => void;
+  const plan: Hold = (held, worker) => {
+    const real = worker.inspect.getMockImplementation()!;
+    worker.inspect.mockImplementationOnce((request) => held.at(() => real(request)));
+  };
+  const track = (name: string): Hold => (held, worker) => {
+    const real = worker.extract.getMockImplementation()!;
+    worker.extract.mockImplementation((request) => (request.track === name ? held.at(() => real(request)) : real(request)));
+  };
+
+  /** Each step of an opening. `opened`: what whoever opened it heard; `busy`: the worker has a request of it then. */
+  const steps: Array<{ step: string; opened: boolean; busy: boolean; hold: Hold }> = [
+    { step: "the recording is read", opened: false, busy: false, hold: (held) => {
+      const real = fs.promises.open;
+      vi.spyOn(fs.promises, "open").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    } },
+    { step: "its edit is read", opened: false, busy: false, hold: (held, _worker, edits) => {
+      const real = edits.load.bind(edits);
+      vi.spyOn(edits, "load").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    } },
+    { step: "its plan is being made", opened: false, busy: true, hold: plan },
+    { step: "its camera is being copied", opened: true, busy: true, hold: track("camera") },
+    { step: "its second sound is being copied", opened: true, busy: true, hold: track("sound1") },
+  ];
+  for (const { step, opened, busy, hold } of steps) {
+    it(`while ${step}: nothing more is asked or shown, its files go and the worker with them`, async () => {
+      const held = gate();
+      const worker = runner(undefined, DESCRIPTION);
+      const edits = store();
+      hold(held, worker, edits);
+      const ctx = setup({ store: edits }, worker);
+      const opening = ctx.editing.choose("rec", { action: "open" });
+      await held.reached;
+      await ctx.editing.choose("rec", { action: "close" });
+      const asked = () => [worker.inspect.mock.calls.length, worker.extract.mock.calls.length];
+      const before = { asked: asked(), drawn: ctx.views.length, freed: worker.calls.closeIdle };
+      held.go();
+      expect(await opening).toBe(opened);
+      await vi.waitFor(() => expect([worker.calls.closeIdle, previewFiles()]).toEqual([before.freed + (busy ? 1 : 0), []]));
+      expect({ asked: asked(), drawn: ctx.views.length }).toEqual({ asked: before.asked, drawn: before.drawn });
+      expect(ctx.editing.view()).toBeUndefined();
+      expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+      await vi.waitFor(() => expect(Object.keys(ctx.editing.view()!.editable!.preview)).toEqual(["camera", "secondSound"]));
+      expect(previewFiles()).toHaveLength(2);
+      // The second view's own requests and no more: nothing of the first went on meanwhile.
+      expect(asked()).toEqual([before.asked[0]! + 1, before.asked[1]! + 2]);
+      await ctx.editing.choose("rec", { action: "close" });
+      await vi.waitFor(() => expect(previewFiles()).toEqual([]));
+    });
+  }
+
+  it("opened again while its camera is still being copied: the earlier view's file goes, the later keeps its own", async () => {
+    const held = gate();
+    const worker = runner(undefined, DESCRIPTION);
+    const real = worker.extract.getMockImplementation()!;
+    worker.extract.mockImplementationOnce((request) => held.at(() => real(request)));
+    const ctx = setup({}, worker);
+    await ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    await ctx.editing.choose("rec", { action: "open" });
+    await vi.waitFor(() => expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2));
+    const freed = worker.calls.closeIdle;
+    held.go();
+    await vi.waitFor(() => expect(worker.extract.mock.results[0]!.value).resolves.toBe(9));
+    await vi.waitFor(() => expect(previewFiles()).toHaveLength(2));
+    const { camera } = ctx.editing.view()!.editable!.preview;
+    expect((await ctx.editing.previewResponse(new Request(camera!))!).status).toBe(200);
+    // The worker is the open view's now.
+    expect(worker.calls.closeIdle).toBe(freed);
+  });
+
+  it("while a save's plan is being made: the edit is not saved, and the saves after it are refused", async () => {
+    const held = gate();
+    const ctx = setup();
+    await editedOnce(ctx);
+    plan(held, ctx.worker, store());
+    const first = ctx.editing.choose("rec", { action: "save", removed: [], revision: 1 });
+    const second = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    held.go();
+    expect(await Promise.all([first, second])).toEqual([false, false]);
+    expect(await onDisk()).toEqual({ revision: 1, removed: [[90_000, 180_000]] });
+  });
+
+  it("while its edit is being written: the edit is saved, and a view opened meanwhile shows it", async () => {
+    const held = gate();
+    const edits = store();
+    const ctx = setup({ store: edits });
+    await editedOnce(ctx);
+    // Held in the store's own queue, as a slow disk holds it.
+    const real = fs.promises.rename;
+    vi.spyOn(fs.promises, "rename").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    const read = vi.spyOn(edits, "load");
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    // Time enough for the opening to have read the recording many times over: it waits for the edit being written.
+    for (let i = 0; i < 20; i++) await sourceIdentity(source);
+    expect(read).not.toHaveBeenCalled();
+    held.go();
+    expect(await Promise.all([saving, opening])).toEqual([true, true]);
+    expect(ctx.editing.view()).toMatchObject({ revision: 2, removed: [[0, 90_000]] });
+    expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
+  });
+
+  it("is not what a quit does: one that could not finish leaves the view open, and it still saves", async () => {
+    const ctx = setup();
+    await editedOnce(ctx);
+    await ctx.editing.shutdown();
+    expect(ctx.worker.calls.close).toBe(1);
+    expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 })).toBe(true);
+    expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
+  });
+
+  it("before its first preview track is asked for: the worker is not asked, so none is started again", async () => {
+    const held = gate();
+    const worker = runner(undefined, DESCRIPTION);
+    const real = fs.promises.rm;
+    vi.spyOn(fs.promises, "rm").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const ctx = setup({}, worker);
+    await ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    held.go();
+    for (let i = 0; i < 20; i++) await sourceIdentity(source);
+    expect(worker.extract).not.toHaveBeenCalled();
+  });
+
+  /** Two recordings, so one's view can give way to the other's. */
+  function two(worker = runner(), edits = store()) {
+    const other = path.join(dir, "Movies", "other.mp4");
+    fs.writeFileSync(other, Buffer.alloc(1024, 5));
+    const files: Record<string, string> = { rec: source, other };
+    return setup({ store: edits, find: (id) => ({ path: files[id]!, name: path.basename(files[id]!) }) }, worker);
+  }
+
+  it("by another recording's view opening: its plan, its files and its unwritten save end with it", async () => {
+    const worker = runner(undefined, DESCRIPTION);
+    const ctx = two(worker);
+    await ctx.editing.choose("rec", { action: "open" });
+    await vi.waitFor(() => expect(previewFiles()).toHaveLength(2));
+    const [first] = previewFiles();
+    const held = gate();
+    plan(held, worker, store());
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    held.go();
+    expect(await saving).toBe(false);
+    expect(await onDisk()).toBe("none");
+    await vi.waitFor(() => {
+      expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2);
+      expect(previewFiles()).toHaveLength(2);
+    });
+    expect(previewFiles()).not.toContain(first);
+  });
+
+  it("by another recording's view opening while its own opens: only the later one is shown", async () => {
+    const held = gate();
+    const worker = runner();
+    plan(held, worker, store());
+    const ctx = two(worker);
+    const first = ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    const drawn = ctx.views.length;
+    held.go();
+    expect(await first).toBe(false);
+    expect([ctx.editing.view()!.id, ctx.views.length, worker.calls.closeIdle]).toEqual(["other", drawn, 0]);
+  });
+
+  it("and opened again while its edit is being discarded: the later view starts from nothing and stays", async () => {
+    const held = gate();
+    const ctx = setup();
+    await editedOnce(ctx);
+    const real = fs.promises.rm;
+    vi.spyOn(fs.promises, "rm").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const discarding = ctx.editing.choose("rec", { action: "discard" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    held.go();
+    expect(await Promise.all([discarding, opening])).toEqual([true, true]);
+    expect(ctx.editing.view()).toMatchObject({ state: "ready", removed: [], revision: 0 });
+  });
+
+  it("and another recording opened while its edit is being written: that one does not wait for it", async () => {
+    const held = gate();
+    const ctx = two();
+    await editedOnce(ctx);
+    const real = fs.promises.rename;
+    vi.spyOn(fs.promises, "rename").mockImplementationOnce((...args) => held.at(() => real(...args)));
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 1 });
+    await held.reached;
+    expect(await ctx.editing.choose("other", { action: "open" })).toBe(true);
+    expect(ctx.editing.view()).toMatchObject({ id: "other", state: "ready" });
+    held.go();
+    expect(await saving).toBe(true);
+    expect(await onDisk()).toEqual({ revision: 2, removed: [[0, 90_000]] });
+  });
+
+  it("because its recording was gone when its edit had been discarded: the worker goes too", async () => {
+    let listed = true;
+    const ctx = setup({ find: () => (listed ? { path: source, name: path.basename(source) } : undefined) });
+    await editedOnce(ctx);
+    listed = false;
+    const drawn = ctx.views.length;
+    expect(await ctx.editing.choose("rec", { action: "discard" })).toBe(false);
+    expect(ctx.editing.view()).toBeUndefined();
+    expect([ctx.worker.calls.closeIdle, ctx.views.length]).toEqual([1, drawn + 1]);
+  });
+
+  it("is not what a failure to draw it does: its preview stays, and an edit on disk counts as saved", async () => {
+    // From its plan on, every drawing fails: as it is ready, with each preview track and with the save.
+    let broken = false;
+    const ctx = setup({ changed: () => { if (broken) throw new Error("cannot draw"); } }, runner(undefined, DESCRIPTION));
+    const held = gate();
+    plan(held, ctx.worker, store());
+    const opening = ctx.editing.choose("rec", { action: "open" });
+    await held.reached;
+    broken = true;
+    held.go();
+    expect(await opening).toBe(true);
+    await vi.waitFor(() => expect(Object.keys(ctx.editing.view()!.editable!.preview)).toHaveLength(2));
+    for (const url of Object.values(ctx.editing.view()!.editable!.preview)) expect((await ctx.editing.previewResponse(new Request(url))!).status).toBe(200);
+    expect(await ctx.editing.choose("rec", { action: "save", removed: [[0, 90_000]], revision: 0 })).toBe(true);
+    expect(ctx.editing.view()!.revision).toBe(1);
+    expect(await onDisk()).toEqual({ revision: 1, removed: [[0, 90_000]] });
+  });
+
+  it("while its folder dialog is open: the folder chosen is no later view's", async () => {
+    const held = gate();
+    const chosen = path.join(dir, "Elsewhere");
+    const ctx = setup({ chooseFolder: () => held.at(async () => chosen) });
+    await ctx.editing.choose("rec", { action: "open" });
+    const choosing = ctx.editing.choose("rec", { action: "copyFolder" });
+    await held.reached;
+    await ctx.editing.choose("rec", { action: "close" });
+    await ctx.editing.choose("rec", { action: "open" });
+    held.go();
+    expect(await choosing).toBe(false);
+    expect(ctx.editing.view()!.copy!.folder).toBe("Movies");
+  });
+
+  it("shows a recording as one that cannot be cut when something unforeseen fails, never as loading for ever", async () => {
+    const edits = store();
+    vi.spyOn(edits, "load").mockRejectedValueOnce(new Error("unforeseen"));
+    const ctx = setup({ store: edits });
+    expect(await ctx.editing.choose("rec", { action: "open" })).toBe(true);
+    expect(ctx.editing.view()).toMatchObject({ state: "unsupported" });
+    expect(ctx.logs.join("\n")).toContain("unforeseen");
   });
 });
 
