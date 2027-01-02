@@ -62,6 +62,8 @@ function tools(bin: string, state: string): void {
   // Neither this checkout's Electron.app nor any RecordStuff is running, whatever the machine runs.
   write("pgrep", "exit 1");
   write("ioreg", `echo '<plist><dict><key>IOConsoleUsers</key><array/></dict></plist>'`);
+  // The display is on, whatever the machine's is doing: the stand-in `caffeinate` below cannot turn it on.
+  write("pmset", `echo '[0x1] "Powerd - Prevent sleep while display is on"'`);
   write("caffeinate", `[ "$1" = "-u" ] && exit 0\nwhile kill -0 "$4" 2>/dev/null; do /bin/sleep 0.2; done`);
 }
 
