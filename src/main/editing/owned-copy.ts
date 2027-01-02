@@ -226,9 +226,9 @@ export async function removeLeftovers(journal: string, log: (message: string) =>
   return removed;
 }
 
-/** A copy failed outside the worker: a file, its folder or the journal. `code` is the system's, or `publish`'s own. */
-export class CopyFailure extends Error {
-  readonly _tag = "CopyFailure";
+/** Something failed outside the worker: a file, its folder or the journal. `code` is the system's, or `publish`'s own. */
+export class FileFailure extends Error {
+  readonly _tag = "FileFailure";
   readonly code: string | undefined;
   constructor(cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
@@ -241,14 +241,19 @@ const noop = (): void => undefined;
 /** A point between two steps where a cancelled copy stops. */
 export const stopIfCancelled: Effect.Effect<void> = Effect.interruptible(Effect.void);
 
+/** An answer of the worker's. Left to itself a request is never given up, so its caller says what an interrupt does to it. */
+export function asked<A>(ask: () => Promise<A>): Effect.Effect<A, ExportFailure | FileFailure> {
+  return Effect.tryPromise({ try: ask, catch: (cause) => (cause instanceof ExportFailure ? cause : new FileFailure(cause)) });
+}
+
 /**
  * Asks the worker and waits for its answer. A cancel asks it to stop (`cancel`), and the copy goes on to its clean-up
  * only once the worker has answered: until then it may still be writing the file.
  */
-export function workerStep<A>(ask: () => Promise<A>, cancel: () => void): Effect.Effect<A, ExportFailure | CopyFailure> {
+export function workerStep<A>(ask: () => Promise<A>, cancel: () => void): Effect.Effect<A, ExportFailure | FileFailure> {
   return Effect.interruptible(Effect.suspend(() => {
     const answer = ask();
-    return Effect.tryPromise({ try: () => answer, catch: (cause) => (cause instanceof ExportFailure ? cause : new CopyFailure(cause)) }).pipe(
+    return asked(() => answer).pipe(
       Effect.onInterrupt(() => Effect.ensuring(Effect.sync(cancel), Effect.promise(() => answer.then(noop, noop)))),
     );
   }));
@@ -294,7 +299,7 @@ export class OwnedCopies {
   constructor(private readonly deps: { journal: string; files: PublicationFiles; log(message: string): void }) {}
 
   /** Journals `parts` before anything creates them. As the scope closes they are removed, and the journal forgets what is gone. */
-  claim(parts: readonly string[]): Effect.Effect<OwnedCopy, CopyFailure, Scope.Scope> {
+  claim(parts: readonly string[]): Effect.Effect<OwnedCopy, FileFailure, Scope.Scope> {
     return Effect.acquireRelease(
       Effect.as(this.journal((entries) => [...entries, ...parts]), { parts, reserved: [] }),
       (copy) => this.letGo(copy),
@@ -302,7 +307,7 @@ export class OwnedCopies {
   }
 
   /** Publishes `part` of `copy` as the first free name; nothing when `run` is cancelled before the name is taken. */
-  publish(copy: OwnedCopy, part: string, run: CopyRun, named: (attempt: number) => string, language: Language, linksOnly = false): Effect.Effect<string, CopyFailure> {
+  publish(copy: OwnedCopy, part: string, run: CopyRun, named: (attempt: number) => string, language: Language, linksOnly = false): Effect.Effect<string, FileFailure> {
     const { files, log } = this.deps;
     return Effect.tryPromise({
       try: () => publish(part, named, files, log, async (target, mark) => {
@@ -310,7 +315,7 @@ export class OwnedCopies {
         const entry: JournalEntry = mark ? { placeholder: target, ino: mark.ino, dev: mark.dev } : { placeholder: target };
         await this.change((entries) => [...entries.filter((e) => entryPath(e) !== target), entry]);
       }, () => run.cancelled, language, linksOnly),
-      catch: (cause) => new CopyFailure(cause),
+      catch: (cause) => new FileFailure(cause),
     }).pipe(Effect.catchIf((failure) => failure.code === "ECANCELED", () => Effect.interrupt));
   }
 
@@ -350,8 +355,8 @@ export class OwnedCopies {
     }).pipe(Effect.catchCause((cause) => Effect.sync(() => log(`editing: the export journal could not be written: ${String(Cause.squash(cause))}`))));
   }
 
-  private journal(change: (entries: JournalEntry[]) => JournalEntry[]): Effect.Effect<void, CopyFailure> {
-    return Effect.tryPromise({ try: () => this.change(change), catch: (cause) => new CopyFailure(cause) });
+  private journal(change: (entries: JournalEntry[]) => JournalEntry[]): Effect.Effect<void, FileFailure> {
+    return Effect.tryPromise({ try: () => this.change(change), catch: (cause) => new FileFailure(cause) });
   }
 
   private change(change: (entries: JournalEntry[]) => JournalEntry[]): Promise<void> {

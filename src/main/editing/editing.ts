@@ -12,24 +12,25 @@
  *
  * **An editable recording** describes itself through the engine's plan: its edit also holds a scene (the
  * camera's place and size, when it is shown, each input's volume), and its export is rendered rather than
- * remuxed, so it can be exported with no cut at all. While its view is open, its camera and second sound (with its
- * inputs mixed, both inputs' own sounds) are copied into files of their own in userData (`edits/preview`) for the page to
- * play beside the recording; they are removed when the view closes, and any left by a crash at the next launch.
+ * remuxed, so it can be exported with no cut at all. While its view is open, its camera and sounds are copied into
+ * files of their own for the preview (preview-tracks.ts).
+ *
+ * **The open view** is an `OpenView` (open-view.ts), which owns what runs for it: closing it ends its opening, its
+ * preview copies and a save not yet being written. An export is not its work; the view stays open while one runs.
  */
-import { createHash } from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { Cause, Data, Effect, type Scope } from "effect";
 import { translate, type Language, type PlainMessageKey } from "../../shared/i18n";
-import { MAX_EDIT_RANGES, normalizeRanges, type CopyTracksRequest, type EditorChoice, type EditorCopy, type EditorExport, type EditorView, type EditRange, type ExportPlan, type ExportRequest, type ExtractTrack, PREVIEW_TRACKS, type PreviewTrack } from "../../shared/editing";
+import { MAX_EDIT_RANGES, normalizeRanges, type CopyTracksRequest, type EditorChoice, type EditorCopy, type EditorExport, type EditorView, type EditRange, type ExportPlan, type ExportRequest, type ExtractTrack } from "../../shared/editing";
 import { provenanceText, type CopyForm } from "../../shared/provenance";
 import type { VersionSubject } from "../../shared/versions";
 import { defaultScene, exportRender, fitScene, parseEditableDescription, sameScene, type EditableDescription, type EditScene } from "../../shared/editable";
-import { fileResponse } from "../lib/file-response";
-import { editRecord, sameSource, sourceIdentity, type EditRecord, type EditStore, type SourceIdentity } from "./edit-store";
+import { editRecord, sameSource, sourceIdentity, type EditStore } from "./edit-store";
 import { copyName } from "./copy-names";
 import { ExportFailure } from "./export-host";
-import { CopyFailure, CopyRun, OwnedCopies, defaultFiles, partName, stopIfCancelled, workerStep, type FileMark, type PublicationFiles } from "./owned-copy";
+import { FileFailure, CopyRun, OwnedCopies, defaultFiles, asked, partName, stopIfCancelled, workerStep, type FileMark, type PublicationFiles } from "./owned-copy";
+import { OpenView } from "./open-view";
+import { PreviewTracks } from "./preview-tracks";
 import { writeProvenance } from "./provenance";
 
 /** Why an export cannot start now. */
@@ -65,7 +66,7 @@ export interface EditingDeps {
   reveal(file: string): void;
   /** In userData: the paths of exports in flight, removed at the next launch if a crash left them. */
   journal: string;
-  /** In userData: the folder of an editable recording's preview tracks, which only this class writes. */
+  /** In userData: the folder of an editable recording's preview tracks, which nothing else writes (preview-tracks.ts). */
   previewDir: string;
   log(message: string): void;
   /** File operations, for fault injection in tests. */
@@ -100,59 +101,30 @@ export function skippedRanges(plan: ExportPlan): EditRange[] {
   return out;
 }
 
-interface Open {
-  id: string;
-  path: string;
-  name: string;
-  state: EditorView["state"];
-  reason?: string;
-  identity?: SourceIdentity;
-  /** The saved edit, or a stale or unreadable one kept as found. */
-  record?: EditRecord;
-  plan?: ExportPlan;
-  saveFailure?: string;
-  export: EditorExport;
-  /** Save a copy…'s folder when the person changed it; the recording's own otherwise. */
-  copyFolder?: string;
-  /** An editable recording's description, and its preview tracks once copied. */
-  editable?: { description: EditableDescription; preview: Partial<Record<PreviewTrack, string>> };
-}
-
-/** The preview tracks' URLs: `recordstuff-media://preview/<generation>/<track>`, served by `previewResponse`. */
-const PREVIEW_HOST = "preview";
-
-/**
- * The track the worker copies for each preview track of a recording `description` describes, or none: the camera; the
- * second input's own sound, the file's first disabled one; and with a mix each input's own, both disabled.
- */
-function extractTrack(track: PreviewTrack, description: EditableDescription): ExtractTrack | undefined {
-  switch (track) {
-    case "camera": return description.camera ? "camera" : undefined;
-    case "firstSound": return description.mix ? "sound1" : undefined;
-    case "secondSound": return description.sounds.length < 2 ? undefined : description.mix ? "sound2" : "sound1";
-  }
-}
-
 /** An export that did not start: cancelled, blocked or its recording changed meanwhile, or, with `shown`, a failure the view tells. */
 class NotStarted extends Data.TaggedError("NotStarted")<{ readonly shown?: string }> {}
 
+/** A recording whose edit cannot be worked on now, and what the view shows for it. */
+class NotEditable extends Data.TaggedError("NotEditable")<{ readonly state: "missing" | "unsupported" | "stale" | "unreadable"; readonly reason?: string }> {}
+
 export class Editing {
-  private open: Open | undefined;
-  /** Increases with each open, so an answer for an earlier one is dropped. */
-  private generation = 0;
+  private open: OpenView | undefined;
+  /** The views opened so far. */
+  private opened = 0;
   private exportRun: CopyRun | undefined;
   /**
    * A recovery (2026-12-03): beside an export, never with one, as both need the worker; it holds nothing of the edit
    * view, which opens, saves and closes while it runs.
    */
   private recoveryRun: CopyRun | undefined;
-  private saving: Promise<void> = Promise.resolve();
+  private readonly previews: PreviewTracks;
   private readonly files: PublicationFiles;
   private readonly copies: OwnedCopies;
 
   constructor(private readonly deps: EditingDeps) {
     this.files = { ...defaultFiles, ...deps.files };
     this.copies = new OwnedCopies({ journal: deps.journal, files: this.files, log: deps.log });
+    this.previews = new PreviewTracks({ dir: deps.previewDir, extract: (request) => this.viewAsks(() => deps.runner.extract(request)), changed: deps.changed, log: deps.log });
   }
 
   /** Whether an export, or a recovery, runs. */
@@ -204,19 +176,19 @@ export class Editing {
   }
 
   /** The recording as Save a copy… names its copies. */
-  private subjectOf(open: Open): VersionSubject {
+  private subjectOf(open: OpenView): VersionSubject {
     const description = open.editable?.description;
     return { fileName: open.name, edited: true, ...(description ? { editable: { camera: description.camera !== null, sounds: description.sounds, ...(description.mix ? { mix: true as const } : {}) } } : {}) };
   }
 
   /** The forms the open recording can be saved in: the Video, without the camera when it has one, and its sound when it has any. */
-  private copyForms(open: Open): CopyForm[] {
+  private copyForms(open: OpenView): CopyForm[] {
     const description = open.editable?.description;
     const sound = description ? description.sounds.some((input) => input !== "silent") : open.plan?.hasAudio !== false;
     return ["video", ...(description?.camera ? ["screenOnly" as const] : []), ...(sound ? ["sound" as const] : [])];
   }
 
-  private copyView(open: Open): EditorCopy {
+  private copyView(open: OpenView): EditorCopy {
     const language = this.deps.language();
     const folder = open.copyFolder ?? path.dirname(open.path);
     const beside = open.copyFolder === undefined || path.resolve(open.copyFolder) === path.resolve(path.dirname(open.path));
@@ -232,117 +204,50 @@ export class Editing {
   }
 
   /** Save a copy…'s Change…: the folder the person picks becomes where copies of this recording are saved while its view is open. */
-  private async chooseCopyFolder(id: string): Promise<boolean> {
+  private chooseCopyFolder(id: string): Promise<boolean> {
     const open = this.open;
-    if (!open || open.id !== id || !this.deps.chooseFolder) return false;
-    const chosen = await this.deps.chooseFolder(open.copyFolder ?? path.dirname(open.path));
-    if (!chosen || this.open !== open) return false;
-    if (path.resolve(chosen) === path.resolve(path.dirname(open.path))) delete open.copyFolder;
-    else open.copyFolder = chosen;
-    this.deps.changed();
-    return true;
+    if (!open || open.id !== id || !this.deps.chooseFolder) return Promise.resolve(false);
+    const { chooseFolder } = this.deps;
+    return open.run((answer) => Effect.promise(() => chooseFolder(open.copyFolder ?? path.dirname(open.path))).pipe(
+      Effect.map((chosen) => {
+        if (!chosen) return;
+        if (path.resolve(chosen) === path.resolve(path.dirname(open.path))) delete open.copyFolder;
+        else open.copyFolder = chosen;
+        this.deps.changed();
+        answer(true);
+      }),
+    ), false);
   }
 
-  private editableView(open: Open, editable: NonNullable<Open["editable"]>): NonNullable<EditorView["editable"]> {
-    const { description, preview } = editable;
-    const urls: Partial<Record<PreviewTrack, string>> = {};
-    for (const track of PREVIEW_TRACKS) if (preview[track]) urls[track] = `recordstuff-media://${PREVIEW_HOST}/${this.generation}/${track}`;
+  private editableView(open: OpenView, editable: NonNullable<OpenView["editable"]>): NonNullable<EditorView["editable"]> {
+    const { description } = editable;
     return {
       sounds: description.sounds,
       ...(description.mix ? { mix: true as const } : {}),
       ...(description.camera ? { camera: { rounding: description.camera.rounding, mirror: description.camera.mirror } } : {}),
       scene: this.sceneOf(open, description),
       recorded: defaultScene(description),
-      preview: urls,
+      preview: this.previews.urls(open),
     };
   }
 
   /** The open editable recording's scene: as saved, or where the recording left everything. */
-  private sceneOf(open: Open, description: EditableDescription): EditScene {
+  private sceneOf(open: OpenView, description: EditableDescription): EditScene {
     return open.record?.scene ? fitScene(open.record.scene, description) : defaultScene(description);
   }
 
-  /**
-   * The open view's preview track a page asks for, as a media response; undefined for any other address,
-   * which the recordings library answers. Only the tracks of the view open now, by its generation, are served.
-   */
+  /** The open view's preview track a page asks for; undefined for any address that is not a preview's. */
   previewResponse(request: Request): Promise<Response> | undefined {
-    const url = new URL(request.url);
-    if (url.host !== PREVIEW_HOST) return undefined;
-    const [generation, track] = url.pathname.replace(/^\//, "").split("/");
-    const file = this.open?.editable?.preview[track as PreviewTrack];
-    if (request.method !== "GET" || generation !== String(this.generation) || !file) return Promise.resolve(new Response(null, { status: 404 }));
-    return fileResponse(file, track === "camera" ? "video/mp4" : "audio/mp4", request);
+    return this.previews.response(request, this.open);
   }
 
-  /**
-   * Copies the open editable recording's camera and second sound (with a mix, both inputs' own sounds) for its
-   * preview, each told when it is ready. Once it
-   * ends, however it ends, a worker it kept busy for a view since closed goes.
-   */
-  private async preparePreview(open: Open, generation: number): Promise<void> {
-    try {
-      await this.copyPreviewTracks(open, generation);
-    } finally {
-      if (!this.open && !this.exporting) this.deps.runner.closeIdle();
-    }
-  }
-
-  private async copyPreviewTracks(open: Open, generation: number): Promise<void> {
-    const editable = open.editable;
-    if (!editable) return;
-    const tracks = PREVIEW_TRACKS.flatMap((track) => {
-      const extract = extractTrack(track, editable.description);
-      return extract ? [{ track, extract }] : [];
-    });
-    if (!tracks.length) return;
-    try { await fs.promises.mkdir(this.deps.previewDir, { recursive: true }); } catch (cause) {
-      this.deps.log(`editing: no preview folder: ${String(cause)}`);
-      return;
-    }
-    const stem = createHash("sha256").update(open.path).digest("hex").slice(0, 16);
-    for (const { track, extract } of tracks) {
-      const file = path.join(this.deps.previewDir, `${stem}-${generation}-${track}.mp4`);
-      try {
-        await fs.promises.rm(file, { force: true });
-        await this.deps.runner.extract({ source: open.path, track: extract, output: file });
-      } catch (cause) {
-        this.deps.log(`editing: the preview's ${track} of ${open.path} could not be made: ${String(cause)}`);
-        await fs.promises.rm(file, { force: true }).catch(() => undefined);
-        // A recording that ended before its camera wrote anything has none to place (the engine's reader leaves the
-        // empty track out): the view offers no bubble rather than waiting for one.
-        if (track === "camera" && cause instanceof ExportFailure && cause.code === "unsupported" && this.open === open) {
-          editable.description = { ...editable.description, camera: null };
-          this.deps.changed();
-        }
-        continue;
-      }
-      // Closed or opened again meanwhile: the file is this view's no longer.
-      if (this.open !== open || this.generation !== generation) {
-        await fs.promises.rm(file, { force: true }).catch(() => undefined);
-        return;
-      }
-      editable.preview[track] = file;
-      this.deps.log(`editing: the preview's ${track} of ${open.path} is ready (the file's ${extract})`);
-      this.deps.changed();
-    }
-  }
-
-  /** Removes the preview tracks of a view that closed. */
-  private dropPreview(open: Open | undefined): void {
-    for (const file of Object.values(open?.editable?.preview ?? {})) {
-      void fs.promises.rm(file, { force: true }).catch((cause: unknown) => this.deps.log(`editing: could not remove ${file}: ${String(cause)}`));
-    }
-    if (open?.editable) open.editable.preview = {};
-  }
-
-  /** At launch: preview tracks a crash left, removed with their folder, which holds nothing else. */
-  async removePreviews(): Promise<void> {
-    await fs.promises.rm(this.deps.previewDir, { recursive: true, force: true }).catch((cause: unknown) => this.deps.log(`editing: preview tracks not removed: ${String(cause)}`));
+  /** At launch: removes the preview tracks a crash left. */
+  removePreviews(): Promise<void> {
+    return this.previews.clear();
   }
 
   /** Whether the open edit has anything to export: a cut, or for an editable recording always (it is rendered). */
-  private exportableEdit(open: Open): boolean {
+  private exportableEdit(open: OpenView): boolean {
     return open.editable !== undefined || (open.record?.removed.length ?? 0) > 0;
   }
 
@@ -379,81 +284,105 @@ export class Editing {
     this.deps.opening?.();
     // The view the person opened wins over a recovery, which would hold the worker it needs.
     this.cancelRecovery("the edit view opened", translate("Recovery stopped because the edit view opened. Close it, then try again.", this.deps.language()));
-    const generation = ++this.generation;
-    this.open = { id, path: file.path, name: file.name, state: "loading", export: { phase: "idle" } };
+    const view = new OpenView(++this.opened, id, file.path, file.name);
+    this.open = view;
     this.deps.changed();
-    const current = (): Open | undefined => (generation === this.generation && this.open?.id === id ? this.open : undefined);
-    let identity: SourceIdentity;
-    try {
-      identity = await sourceIdentity(file.path);
-    } catch (cause) {
-      const open = current();
-      if (!open) return false;
-      open.state = (cause as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unsupported";
-      open.reason = String((cause as Error).message ?? cause);
-      this.deps.changed();
-      return true;
-    }
-    const loaded = await this.deps.store.load(file.path, identity);
-    let open = current();
-    if (!open) return this.abandoned();
-    open.identity = identity;
-    if (loaded.kind === "stale" || loaded.kind === "unreadable") {
-      open.state = loaded.kind;
-      if (loaded.kind === "stale") open.record = loaded.record;
-      else this.deps.log(`editing: the edit of ${file.path} is unreadable: ${loaded.reason}`);
-      this.deps.changed();
-      return true;
-    }
-    const removed = loaded.kind === "ok" ? loaded.record.removed : [];
-    // A recovery this view stopped ends first, as long as quit would wait for it: its cancel may end the worker, and the
-    // view asks a fresh one; its clean-up on a volume that stops answering is not waited for longer.
-    if (this.recoveryRun) await this.recoveryRun.ended(SHUTDOWN_BOUND_MS);
-    if (!current()) return this.abandoned();
-    try {
-      const plan = await this.deps.runner.inspect({ source: file.path, removed: removed.map(([from, to]) => ({ from, to })) });
-      open = current();
-      if (!open) return this.abandoned();
-      open.plan = plan;
-      open.record = loaded.kind === "ok" ? loaded.record : editRecord({ source: identity, timescale: plan.timescale, removed: [], revision: 0 });
-      if (plan.editable !== undefined && plan.editable !== null) {
-        const description = parseEditableDescription(plan.editable);
-        if (!description) throw new ExportFailure("malformed", `its editable description could not be read: ${plan.editable.slice(0, 200)}`);
-        open.editable = { description, preview: {} };
-        void this.preparePreview(open, generation);
-      }
-      open.state = "ready";
-    } catch (cause) {
-      open = current();
-      if (!open) return this.abandoned();
-      const failure = cause instanceof ExportFailure ? cause : undefined;
-      open.state = "unsupported";
-      open.reason = this.failureText(failure, "inspect");
-      this.deps.log(`editing: ${file.path} cannot be edited: ${String(cause)}`);
-    }
-    this.deps.changed();
-    return true;
+    return view.run((answer) => this.opening(view, answer), false);
   }
 
-  /** An answer for a view closed meanwhile: the worker it kept busy goes, unless something else uses it. */
-  private abandoned(): false {
-    if (!this.open && !this.exporting) this.deps.runner.closeIdle();
-    return false;
+  /** A view from its first read to its close: answered once it can be drawn, its preview tracks copied and held after. */
+  private opening(view: OpenView, answer: (opened: true) => void): Effect.Effect<void, never, Scope.Scope> {
+    const unsupported = (cause: unknown, failure?: ExportFailure): Effect.Effect<void> => Effect.sync(() => {
+      view.state = "unsupported";
+      view.reason = this.failureText(failure, "inspect");
+      this.deps.log(`editing: ${view.path} cannot be edited: ${String(cause)}`);
+    });
+    // Every expected failure has its line here: one without would not compile.
+    const shown: Effect.Effect<void> = this.openingSteps(view).pipe(
+      Effect.catchTags({
+        NotEditable: ({ state, reason }) => Effect.sync(() => {
+          view.state = state;
+          if (reason !== undefined) view.reason = reason;
+        }),
+        ExportFailure: (failure) => unsupported(failure, failure),
+        FileFailure: (failure) => unsupported(failure),
+      }),
+      Effect.catchDefect((defect) => unsupported(defect)),
+    );
+    return shown.pipe(
+      Effect.andThen(Effect.sync(() => {
+        this.deps.changed();
+        answer(true);
+      })),
+      Effect.andThen(this.previews.hold(view)),
+      // The view was answered: what fails here is told nowhere else.
+      Effect.catchDefect((defect) => Effect.sync(() => this.deps.log(`editing: the edit view of ${view.path} failed: ${String(defect)}`))),
+    );
+  }
+
+  private openingSteps(view: OpenView) {
+    return Effect.gen({ self: this }, function* () {
+      const identity = yield* Effect.tryPromise({ try: () => sourceIdentity(view.path), catch: (cause) => new FileFailure(cause) }).pipe(
+        Effect.mapError((failure) => new NotEditable({ state: failure.code === "ENOENT" ? "missing" : "unsupported", reason: failure.message })),
+      );
+      // A save the view before this one was writing is on disk first, so the edit read is the last one made.
+      yield* Effect.promise(() => this.deps.store.flush());
+      const loaded = yield* Effect.promise(() => this.deps.store.load(view.path, identity));
+      view.identity = identity;
+      if (loaded.kind === "stale") {
+        view.record = loaded.record;
+        return yield* new NotEditable({ state: "stale" });
+      }
+      if (loaded.kind === "unreadable") {
+        this.deps.log(`editing: the edit of ${view.path} is unreadable: ${loaded.reason}`);
+        return yield* new NotEditable({ state: "unreadable" });
+      }
+      const saved = loaded.kind === "ok" ? loaded.record : undefined;
+      // A recovery this view stopped ends first, as long as quit would wait for it: its cancel may end the worker, and
+      // the view asks a fresh one; its clean-up on a volume that stops answering is not waited for longer.
+      const recovery = this.recoveryRun;
+      if (recovery) yield* Effect.promise(() => recovery.ended(SHUTDOWN_BOUND_MS));
+      const plan = yield* this.inspected(view, saved?.removed ?? []);
+      view.plan = plan;
+      view.record = saved ?? editRecord({ source: identity, timescale: plan.timescale, removed: [], revision: 0 });
+      if (plan.editable !== undefined && plan.editable !== null) {
+        const description = parseEditableDescription(plan.editable);
+        if (!description) return yield* Effect.fail(new ExportFailure("malformed", `its editable description could not be read: ${plan.editable.slice(0, 200)}`));
+        view.editable = { description, preview: {} };
+      }
+      view.state = "ready";
+    });
+  }
+
+  /** The engine's plan for the recording of `view` without `removed`. */
+  private inspected(view: OpenView, removed: readonly EditRange[]): Effect.Effect<ExportPlan, ExportFailure | FileFailure> {
+    return this.viewAsks(() => this.deps.runner.inspect({ source: view.path, removed: removed.map(([from, to]) => ({ from, to })) }));
+  }
+
+  /**
+   * What a view asks the worker. The worker cannot drop a request, so a close waits for the answer, and only then goes a
+   * worker nothing needs any longer: `closeIdle` leaves one that is working.
+   */
+  private viewAsks<A>(ask: () => Promise<A>): Effect.Effect<A, ExportFailure | FileFailure> {
+    return Effect.uninterruptible(asked(ask).pipe(Effect.ensuring(Effect.sync(() => {
+      if (!this.open && !this.exporting) this.deps.runner.closeIdle();
+    }))));
   }
 
   /**
    * Whether the open recording is still the file its edit was made for; when it is not, the view shows its edit as
    * stale (offering Discard) and nothing is saved or exported against it.
    */
-  private async stillSame(open: Open): Promise<boolean> {
-    const now = await sourceIdentity(open.path).catch(() => undefined);
-    if (now && open.identity && sameSource(now, open.identity)) return true;
-    if (this.open === open) {
-      this.deps.log(`editing: ${open.path} changed while its edit view was open`);
-      open.state = now ? "stale" : "missing";
-      this.deps.changed();
-    }
-    return false;
+  private stillSame(open: OpenView): Effect.Effect<boolean> {
+    return Effect.promise(() => sourceIdentity(open.path).catch(() => undefined)).pipe(Effect.map((now) => {
+      if (now && open.identity && sameSource(now, open.identity)) return true;
+      if (this.open === open) {
+        this.deps.log(`editing: ${open.path} changed while its edit view was open`);
+        open.state = now ? "stale" : "missing";
+        this.deps.changed();
+      }
+      return false;
+    }));
   }
 
   private close(id: string): void {
@@ -461,9 +390,8 @@ export class Editing {
     // An export goes on to its end with the view closed; its outcome is in the log and the listing.
     if (this.exportRun) return;
     const closed = this.open;
-    this.dropPreview(closed);
     this.open = undefined;
-    this.generation++;
+    closed.close();
     this.deps.runner.closeIdle();
     this.deps.changed();
     if (closed.state === "ready") this.deps.closed?.(closed.path);
@@ -472,57 +400,59 @@ export class Editing {
   private save(id: string, requested: EditRange[], revision: number, scene?: EditScene): Promise<boolean> {
     // A save asked for after Export would change the edit the export takes: refused. One asked for before it runs
     // first, and the export waits for it.
-    if (this.exportRun) return Promise.resolve(false);
-    const run = this.saving.then(() => this.saveNow(id, requested, revision, scene));
-    this.saving = run.then(() => undefined, () => undefined);
-    return run;
+    const open = this.open;
+    if (this.exportRun || !open || open.id !== id) return Promise.resolve(false);
+    return open.saves.run(() => open.run((answer) => this.saving(open, requested, revision, scene, () => answer(true)), false));
   }
 
-  private async saveNow(id: string, requested: EditRange[], revision: number, scene?: EditScene): Promise<boolean> {
-    const open = this.open;
-    if (!open || open.id !== id || open.state !== "ready" || !open.record || !open.identity || this.exportRun?.started) return false;
-    if (revision !== open.record.revision) return false;
-    if (!(await this.stillSame(open))) return false;
+  /** One save: `saved` hears that the edit is on disk, whether or not the view is still there to show it. */
+  private saving(open: OpenView, requested: EditRange[], revision: number, scene: EditScene | undefined, saved: () => void): Effect.Effect<void> {
     const language = this.deps.language();
-    const removed = normalizeRanges(requested).slice(0, MAX_EDIT_RANGES);
-    let plan: ExportPlan;
-    try {
-      plan = await this.deps.runner.inspect({ source: open.path, removed: removed.map(([from, to]) => ({ from, to })) });
-    } catch (cause) {
-      if (this.open !== open) return this.abandoned();
-      open.saveFailure = cause instanceof ExportFailure && cause.code === "nothing_kept"
-        ? translate("At least one part of the recording must be kept.", language)
-        : this.failureText(cause instanceof ExportFailure ? cause : undefined, "inspect");
+    const failed = (message: string): Effect.Effect<void> => Effect.sync(() => {
+      open.saveFailure = message;
       this.deps.changed();
-      return false;
-    }
-    if (this.open !== open) return this.abandoned();
-    const snapped: EditRange[] = plan.removed.map(({ from, to }) => [from, to]);
-    // An editable recording's scene: the one given, else the one saved, else where the recording left everything. The
-    // camera's hidden stretches are kept within the recording, sorted and merged.
-    const description = open.editable?.description;
-    const nextScene = description ? (scene ? fitScene(scene, description, plan.duration) : this.sceneOf(open, description)) : undefined;
-    const record = editRecord({ source: open.identity, timescale: plan.timescale, removed: snapped, revision: open.record.revision + 1, scene: nextScene });
-    // Nothing removed and the scene the recording's own: no edit is left, so its record goes rather than stay as an
-    // edit that changes nothing (2026-10-26: the Recordings tab marks a recording that holds one). The revision goes
-    // on in the view, so Undo saves it again.
-    const original = snapped.length === 0 && (!description || !nextScene || sameScene(nextScene, fitScene(defaultScene(description), description, plan.duration)));
-    try {
-      await (original ? this.deps.store.discard(open.path) : this.deps.store.save(record));
-    } catch (cause) {
-      this.deps.log(`editing: the edit of ${open.path} could not be saved: ${String(cause)}`);
-      if (this.open !== open) return false;
-      open.saveFailure = translate("The edit could not be saved. Check free disk space, then try again.", language);
-      this.deps.changed();
-      return false;
-    }
-    if (this.open !== open) return true;
-    open.record = record;
-    open.plan = plan;
-    delete open.saveFailure;
-    if (open.export.phase !== "exporting") open.export = { phase: "idle" };
-    this.deps.changed();
-    return true;
+    });
+    return Effect.gen({ self: this }, function* () {
+      const { record: before, identity } = open;
+      if (open.state !== "ready" || !before || !identity || revision !== before.revision) return;
+      if (!(yield* this.stillSame(open))) return;
+      const plan = yield* this.inspected(open, normalizeRanges(requested).slice(0, MAX_EDIT_RANGES));
+      const snapped: EditRange[] = plan.removed.map(({ from, to }) => [from, to]);
+      // An editable recording's scene: the one given, else the one saved, else where the recording left everything. The
+      // camera's hidden stretches are kept within the recording, sorted and merged.
+      const description = open.editable?.description;
+      const nextScene = description ? (scene ? fitScene(scene, description, plan.duration) : this.sceneOf(open, description)) : undefined;
+      const record = editRecord({ source: identity, timescale: plan.timescale, removed: snapped, revision: before.revision + 1, scene: nextScene });
+      // Nothing removed and the scene the recording's own: no edit is left, so its record goes rather than stay as an
+      // edit that changes nothing (2026-10-26: the Recordings tab marks a recording that holds one). The revision goes
+      // on in the view, so Undo saves it again.
+      const original = snapped.length === 0 && (!description || !nextScene || sameScene(nextScene, fitScene(defaultScene(description), description, plan.duration)));
+      // Written to its end and told as it ended, a close meanwhile or not.
+      yield* Effect.uninterruptible(Effect.tryPromise({
+        try: () => (original ? this.deps.store.discard(open.path) : this.deps.store.save(record)),
+        catch: (cause) => new FileFailure(cause),
+      }).pipe(Effect.match({
+        onSuccess: () => {
+          if (!open.closed) {
+            open.record = record;
+            open.plan = plan;
+            delete open.saveFailure;
+            if (open.export.phase !== "exporting") open.export = { phase: "idle" };
+            this.deps.changed();
+          }
+          saved();
+        },
+        onFailure: (failure) => {
+          this.deps.log(`editing: the edit of ${open.path} could not be saved: ${String(failure)}`);
+          if (open.closed) return;
+          open.saveFailure = translate("The edit could not be saved. Check free disk space, then try again.", language);
+          this.deps.changed();
+        },
+      })));
+    }).pipe(Effect.catchTags({
+      ExportFailure: (failure) => failed(failure.code === "nothing_kept" ? translate("At least one part of the recording must be kept.", language) : this.failureText(failure, "inspect")),
+      FileFailure: () => failed(this.failureText(undefined, "inspect")),
+    }));
   }
 
   private async discard(id: string): Promise<boolean> {
@@ -538,7 +468,7 @@ export class Editing {
     // Closed, or another recording opened, while the record was being removed: that view stays as it is.
     if (this.open?.id !== id) return true;
     // Opened again from nothing.
-    this.dropPreview(this.open);
+    this.open.close();
     this.open = undefined;
     return this.openEditor(id);
   }
@@ -554,7 +484,7 @@ export class Editing {
   }
 
   /** An export to its end, and what the view shows then. `started` hears whether it got past its checks. */
-  private exported(open: Open, form: CopyForm, run: CopyRun, started: (did: boolean) => void): Effect.Effect<void> {
+  private exported(open: OpenView, form: CopyForm, run: CopyRun, started: (did: boolean) => void): Effect.Effect<void> {
     const rendered = open.editable !== undefined;
     const failed = (cause: unknown, failure?: ExportFailure): EditorExport => {
       this.deps.log(`editing: the export of ${open.path} ${run.cancelled || failure?.code === "cancelled" ? "was cancelled" : `failed: ${String(cause)}`}`);
@@ -565,7 +495,7 @@ export class Editing {
       Effect.catchTags({
         NotStarted: ({ shown }) => Effect.succeed<EditorExport | undefined>(shown === undefined ? undefined : { phase: "failed", message: shown }),
         ExportFailure: (failure) => Effect.sync(() => failed(failure, failure)),
-        CopyFailure: (failure) => Effect.sync(() => failed(failure)),
+        FileFailure: (failure) => Effect.sync(() => failed(failure)),
       }),
     );
     return handled.pipe(
@@ -584,12 +514,12 @@ export class Editing {
     );
   }
 
-  private exportSteps(open: Open, form: CopyForm, run: CopyRun, started: (did: boolean) => void) {
+  private exportSteps(open: OpenView, form: CopyForm, run: CopyRun, started: (did: boolean) => void) {
     return Effect.gen({ self: this }, function* () {
       // After the saves already asked for: the export takes the edit as saved, never one a save is replacing.
-      yield* Effect.promise(() => this.saving);
+      yield* Effect.promise(() => open.saves.drain());
       if (this.open !== open || open.state !== "ready" || !open.record || this.deps.blocked() || !this.exportableEdit(open)) return yield* new NotStarted({});
-      if (!(yield* Effect.promise(() => this.stillSame(open))) || this.deps.blocked()) return yield* new NotStarted({});
+      if (!(yield* this.stillSame(open)) || this.deps.blocked()) return yield* new NotStarted({});
       yield* stopIfCancelled;
       const title = open.name.replace(/\.[^.]+$/, "");
       // Save a copy…: into the folder chosen, the recording's own by default.
@@ -640,7 +570,7 @@ export class Editing {
       // Where it came from, inside the copy: kept without it when its index cannot take it, as a copy saved before.
       if (identity) {
         const text = provenanceText({ version: 1, from: open.name, size: identity.size, hash: identity.hash, revision, form, saved: (this.deps.now ?? Date.now)() });
-        const unwritten = yield* Effect.tryPromise({ try: () => writeProvenance(part, text), catch: (cause) => new CopyFailure(cause) });
+        const unwritten = yield* Effect.tryPromise({ try: () => writeProvenance(part, text), catch: (cause) => new FileFailure(cause) });
         if (unwritten) this.deps.log(`editing: ${part} is saved without where it came from: ${unwritten}`);
       }
       const language = this.deps.language();
@@ -680,7 +610,7 @@ export class Editing {
         Effect.map((done) => () => resolve(done)),
         Effect.catchTags({
           ExportFailure: (failure) => Effect.sync(() => failed(failure, run.cancelled ? cancelled(failure) : failure)),
-          CopyFailure: (failure) => Effect.sync(() => failed(failure, failure.code === "ENOLINKS"
+          FileFailure: (failure) => Effect.sync(() => failed(failure, failure.code === "ENOLINKS"
             ? new RecoveryRefused(translate("Recovery is not available on this disk, which cannot take the copy without risk to other files. The partial recording is kept as it is.", this.deps.language()))
             : run.cancelled ? cancelled(failure) : failure)),
         }),
@@ -717,7 +647,7 @@ export class Editing {
       const { bytes, editable } = yield* workerStep(() => this.deps.runner.copyWhole({ source: partial, output: part }, progress), () => this.deps.runner.cancel());
       yield* stopIfCancelled;
       // The copy as written, known again by its inode wherever it is published (a link or a rename keeps it).
-      const mark = yield* Effect.tryPromise({ try: () => this.files.mark(part), catch: (cause) => new CopyFailure(cause) });
+      const mark = yield* Effect.tryPromise({ try: () => this.files.mark(part), catch: (cause) => new FileFailure(cause) });
       if (!mark) return yield* Effect.fail(new ExportFailure("output_write_failed", "the copy was gone before it was published"));
       const file = yield* this.copies.publish(copy, part, run, (attempt) => named(attempt, editable), this.deps.language(), true);
       this.deps.log(`editing: recovered ${partial} as ${file} (${bytes} bytes)`);
@@ -763,7 +693,7 @@ export class Editing {
     this.cancelRecovery("a recording or Live preview started");
   }
 
-  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the worker. */
+  /** Quit: cancels a running export or recovery and waits for it to end (the worker's cancel bound), then ends the open view's work and the worker. */
   async shutdown(): Promise<void> {
     const run = this.exportRun ?? this.recoveryRun;
     if (run) {
@@ -773,6 +703,8 @@ export class Editing {
       // this: its temporary file stays journalled, and the next launch removes it.
       await run.ended(SHUTDOWN_BOUND_MS);
     }
+    // First, so nothing of it asks the worker again and starts another.
+    this.open?.close();
     this.deps.runner.close();
   }
 
