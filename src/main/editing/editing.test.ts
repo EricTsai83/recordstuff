@@ -11,7 +11,9 @@ import { ExportFailure } from "./export-host";
 
 vi.mock("electron", () => ({ utilityProcess: { fork: () => { throw new Error("not in tests"); } } }));
 
-const { Editing, RecoveryRefused, OWNED_PART, editedName, copyName, publish, removeLeftovers, skippedRanges } = await import("./editing");
+const { Editing, RecoveryRefused, skippedRanges } = await import("./editing");
+const { OWNED_PART, publish, removeLeftovers } = await import("./owned-copy");
+const { copyName, editedName } = await import("./copy-names");
 type Deps = ConstructorParameters<typeof Editing>[0];
 
 let dir: string;
@@ -680,6 +682,161 @@ describe("recovering a recording cut short (2026-12-03)", () => {
     expect(await recovering).toBeInstanceOf(ExportFailure);
     expect(fs.readdirSync(path.join(dir, "Movies")).sort()).toEqual([path.basename(source), path.basename(partial)].sort());
     expect(ctx.published).toEqual([]);
+  });
+});
+
+describe("a copy cancelled, step by step", () => {
+  const journalled = (): unknown => JSON.parse(fs.readFileSync(path.join(dir, "userData", "edits", "exports-in-flight.json"), "utf8"));
+  const noLinks = async (): Promise<void> => { throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }); };
+  type Gate = { reached: Promise<void>; go(): void; at<T>(task: () => Promise<T>): Promise<T> };
+  function deferred(): { promise: Promise<void>; resolve(): void } {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+  /** Holds the first task given to it until `go`. */
+  function gate(): Gate {
+    const reached = deferred(), open = deferred();
+    return { reached: reached.promise, go: () => open.resolve(), at: async (task) => { reached.resolve(); await open.promise; return task(); } };
+  }
+  const exists = (file: string): Promise<boolean> => fs.promises.lstat(file).then(() => true, () => false);
+  const markOf = (file: string) => fs.promises.lstat(file).then(({ ino, dev, size }) => ({ ino, dev, size }), () => undefined);
+
+  /** Each step an export goes through, held there by `held`. `asked`: whether the worker is asked to stop. */
+  const steps: Array<{ step: string; form?: "sound"; asked: number; hold(held: Gate, ctx: ReturnType<typeof setup>): void; files?(held: Gate): Deps["files"] }> = [
+    { step: "the Video is being made", asked: 1, hold: (held, { worker }) => {
+      const real = worker.export.getMockImplementation()!;
+      worker.export.mockImplementationOnce((request, progress) => held.at(() => real(request, progress)));
+    } },
+    { step: "its sound is being copied out of it", form: "sound", asked: 1, hold: (held, { worker }) => {
+      const real = worker.copyTracks.getMockImplementation()!;
+      worker.copyTracks.mockImplementationOnce((request) => held.at(() => real(request)));
+    } },
+    { step: "the Video its sound came from is being removed", form: "sound", asked: 0, hold: () => undefined, files: (held) => ({ unlink: (file) => held.at(() => fs.promises.unlink(file)) }) },
+    { step: "a free name is looked for", asked: 0, hold: () => undefined, files: (held) => ({ exists: (file) => held.at(() => exists(file)) }) },
+    { step: "its name is reserved on a volume without hard links", asked: 0, hold: () => undefined, files: (held) => ({ link: noLinks, mark: (file) => held.at(() => markOf(file)) }) },
+  ];
+  for (const { step, form, asked, hold, files } of steps) {
+    it(`while ${step}: nothing is published, nothing is left and the journal is empty`, async () => {
+      const held = gate();
+      const ctx = setup({ ...(files ? { files: files(held)! } : {}) });
+      hold(held, ctx);
+      await editedOnce(ctx);
+      expect(await ctx.editing.choose("rec", { action: "export", ...(form ? { form } : {}) })).toBe(true);
+      await held.reached;
+      ctx.editing.yieldToCapture();
+      // The step under way ends by itself first: nothing is removed from under it.
+      expect(ctx.editing.exporting).toBe(true);
+      held.go();
+      await settled(ctx.editing);
+      expect(ctx.worker.calls.cancel).toBe(asked);
+      expect(ctx.published).toEqual([]);
+      expect(ctx.editing.view()?.export).toEqual({ phase: "idle" });
+      expect(beside()).toEqual([]);
+      expect(journalled()).toEqual([]);
+      // Nothing of the cancelled one is in the next one's way.
+      await ctx.editing.choose("rec", { action: "export" });
+      await settled(ctx.editing);
+      expect(ctx.published).toHaveLength(1);
+    });
+  }
+
+  it("before it started: it does not start, and the worker is asked nothing", async () => {
+    const held = gate();
+    const ctx = setup();
+    await editedOnce(ctx);
+    const real = ctx.worker.inspect.getMockImplementation()!;
+    ctx.worker.inspect.mockImplementationOnce((request) => held.at(() => real(request)));
+    const saving = ctx.editing.choose("rec", { action: "save", removed: [[3000, 6000]], revision: 1 });
+    await held.reached;
+    const exporting = ctx.editing.choose("rec", { action: "export" });
+    ctx.editing.yieldToCapture();
+    held.go();
+    expect(await saving).toBe(true);
+    expect(await exporting).toBe(false);
+    expect(ctx.editing.exporting).toBe(false);
+    expect(ctx.worker.export).not.toHaveBeenCalled();
+    expect(ctx.worker.calls.cancel).toBe(0);
+  });
+
+  it("once its name is taken: it is published and shown as saved, not as cancelled", async () => {
+    const held = gate();
+    let taken = false;
+    const ctx = setup({ files: {
+      link: async (from, to) => { await fs.promises.link(from, to); taken = true; },
+      unlink: (file) => (taken ? held.at(() => fs.promises.unlink(file)) : fs.promises.unlink(file)),
+    } });
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await held.reached;
+    ctx.editing.yieldToCapture();
+    held.go();
+    await settled(ctx.editing);
+    expect(ctx.published).toHaveLength(1);
+    expect(ctx.editing.view()?.export).toMatchObject({ phase: "done" });
+    expect(beside()).toEqual(["2026-10-24 10-00-00 (edited).mp4"]);
+    expect(journalled()).toEqual([]);
+  });
+
+  it("while it cleans up after a failure: the view still says why it failed", async () => {
+    const held = gate();
+    const ctx = setup({ files: { unlink: (file) => held.at(() => fs.promises.unlink(file)) } }, runner(() => Promise.reject(new ExportFailure("disk_full", "no space"))));
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await held.reached;
+    ctx.editing.yieldToCapture();
+    held.go();
+    await settled(ctx.editing);
+    expect(ctx.editing.view()?.export).toMatchObject({ phase: "failed", message: expect.stringContaining("the disk is full") });
+    expect(beside()).toEqual([]);
+  });
+
+  it("keeps its file until the worker has let go of it", async () => {
+    const answer = deferred();
+    const ctx = setup();
+    let output = "";
+    ctx.worker.export.mockImplementationOnce(async (request) => {
+      output = request.output;
+      fs.writeFileSync(output, "half");
+      await answer.promise;
+      throw new ExportFailure("cancelled", "the export was cancelled");
+    });
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await ctx.editing.choose("rec", { action: "cancelExport" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fs.existsSync(output)).toBe(true);
+    answer.resolve();
+    await settled(ctx.editing);
+    expect(fs.existsSync(output)).toBe(false);
+  });
+});
+
+describe("a copy whose code throws", () => {
+  it("ends as a failure, so the next one can start", async () => {
+    const ctx = setup({ published: () => { throw new Error("the Recordings tab could not list it"); } });
+    await editedOnce(ctx);
+    await ctx.editing.choose("rec", { action: "export" });
+    await settled(ctx.editing);
+    expect(ctx.editing.view()?.export.phase).toBe("failed");
+    expect(ctx.editing.view()?.exportable).toBe(true);
+  });
+
+  it("ends a recovery the same way, leaving the partial alone", async () => {
+    const partial = path.join(dir, "Movies", "2026-10-24 11-00-00.recording.mp4");
+    fs.writeFileSync(partial, "fragments");
+    const ctx = setup({ recovering: () => { throw new Error("sharing did not step aside"); } });
+    await expect(ctx.editing.recover(partial, () => "x.mp4", () => undefined)).rejects.toThrow("sharing did not step aside");
+    expect(ctx.editing.exporting).toBe(false);
+    expect(beside()).toEqual([path.basename(partial)]);
+  });
+
+  it("answers a recovery even when the view cannot be drawn again", async () => {
+    const partial = path.join(dir, "Movies", "2026-10-24 11-00-00.recording.mp4");
+    fs.writeFileSync(partial, "fragments");
+    const ctx = setup({ changed: () => { throw new Error("no window to draw in"); } });
+    expect(path.basename((await ctx.editing.recover(partial, () => "x.mp4", () => undefined)).file)).toBe("x.mp4");
+    expect(ctx.editing.exporting).toBe(false);
   });
 });
 
