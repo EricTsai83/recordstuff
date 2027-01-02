@@ -454,6 +454,8 @@ describe("settings window lifecycle", () => {
 
   it("pushes a view only when it differs from what the page already holds", () => {
     const s = setup();
+    // The view's example file name holds the time to the second: a second that passed would be a difference.
+    s.live.now = new Date(2027, 0, 2, 10, 0, 0);
     s.panel.show();
     const send = s.window().webContents.send;
     s.panel.refresh();
