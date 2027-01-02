@@ -15,7 +15,8 @@ export type InputCommand =
   | { kind: "press"; title: string; window: string }
   | { kind: "click"; x: number; y: number }
   | { kind: "scroll"; x: number; y: number; lines: number }
-  | { kind: "shortcut"; which: "record" | "settings" };
+  | { kind: "shortcut"; which: "record" | "settings" }
+  | { kind: "allow-prompt" };
 
 export const USAGE = `Usage: pnpm native:input -- <command>
   elements [--window <title>]          list what can be clicked or chosen in the window (default "${DEFAULT_WINDOW}")
@@ -23,8 +24,10 @@ export const USAGE = `Usage: pnpm native:input -- <command>
   click <x> <y>                        left click at a point inside one of the bundle's windows
   scroll <x> <y> <lines>               scroll whole lines over such a point, positive towards the end
   shortcut [record|settings]           send the shortcut the running bundle registered (default record)
-Acts only on this checkout's packaged bundle, running once. One JSON line out.
-Exit 0 done; 1 refused (no such element, a point outside the windows or covered by another app, no registered shortcut);
+  allow-prompt                         press Allow on macOS's own question whether RecordStuff may record
+Acts only on this checkout's packaged bundle, running once; allow-prompt answers for any RecordStuff, the installed one too.
+One JSON line out.
+Exit 0 done; 1 refused (no such element or prompt, a point outside the windows or covered by another app, no registered shortcut);
 2 blocked (not macOS, the bundle not running or running twice, the screen locked, Accessibility or Automation denied, invalid
 arguments).`;
 
@@ -72,6 +75,11 @@ export function parseInputCommand(args: readonly string[]): InputCommand {
       if (which !== "record" && which !== "settings") throw new UsageError(`shortcut is record or settings: ${which}`);
       if (windowAt >= 0) throw new UsageError("--window does not apply to shortcut");
       return { kind, which };
+    }
+    case "allow-prompt": {
+      expect(0);
+      if (windowAt >= 0) throw new UsageError("--window does not apply to allow-prompt");
+      return { kind };
     }
     default: throw new UsageError(kind ? `unknown command: ${kind}` : "a command is required");
   }
@@ -168,3 +176,55 @@ export function startMismatch(lines: readonly string[], pid: number, executable:
   if (logged !== executable) return `the latest start in the log ran ${logged ?? "(unknown)"}, not ${executable}`;
   return undefined;
 }
+
+/** The process that draws macOS's permission prompts. */
+export const PROMPT_PROCESS = "UserNotificationCenter";
+
+export interface Prompt {
+  texts: string[];
+  buttons: { title: string; enabled: boolean }[];
+}
+
+export type PromptChoice = { ok: true; headline: string; button: string } | { ok: false; reason: string };
+
+/** The asking app comes first, in quotes: `"Terminal" wants access to control "RecordStuff"` is Terminal's prompt. */
+const ASKED_BY_RECORDSTUFF = /^[「“"]RecordStuff[」”"]/;
+/** What RecordStuff records with; a prompt about anything else (files, contacts, controlling an app) is the maintainer's. */
+const ABOUT_RECORDING = /畫面|螢幕|音訊|麥克風|相機|攝影機|\b(?:screen|audio|microphone|camera)\b/i;
+const ALLOW = new Set(["允許", "Allow"]);
+
+/** The prompt to allow (the maintainer's decision, 2027-01-02): RecordStuff's own, about recording, with one Allow button. */
+export function choosePrompt(prompts: readonly Prompt[]): PromptChoice {
+  const headlines: string[] = [];
+  for (const prompt of prompts) {
+    const headline = prompt.texts.find((text) => text.trim() !== "");
+    if (headline === undefined) continue;
+    headlines.push(headline);
+    if (!ASKED_BY_RECORDSTUFF.test(headline) || !ABOUT_RECORDING.test(headline)) continue;
+    const allow = prompt.buttons.filter((button) => button.enabled && ALLOW.has(button.title));
+    if (allow.length === 1) return { ok: true, headline, button: allow[0]!.title };
+    return { ok: false, reason: `"${headline}" has no single enabled Allow button: ${prompt.buttons.map((button) => `"${button.title}"`).join(", ") || "(no buttons)"}` };
+  }
+  return { ok: false, reason: `no recording prompt of RecordStuff is up${headlines.length > 0 ? `; left alone: ${headlines.map((headline) => `"${headline}"`).join(", ")}` : ""}` };
+}
+
+/** JXA, argument: the process. Prints its windows as `Prompt[]`. */
+export const READ_PROMPTS = `function run([name]) {
+  const found = Application("System Events").processes.whose({ name })();
+  return JSON.stringify(found.flatMap((process) => process.windows().map((window) => ({
+    texts: window.staticTexts().map((text) => String(text.value() ?? "")),
+    buttons: window.buttons().map((button) => ({ title: String(button.title() ?? ""), enabled: button.enabled() })),
+  }))));
+}`;
+
+/** JXA, arguments: the process, the headline and the button. Presses it in the window that still shows that headline. */
+export const PRESS_PROMPT = `function run([name, headline, title]) {
+  for (const process of Application("System Events").processes.whose({ name })()) {
+    for (const window of process.windows()) {
+      if (!window.staticTexts().some((text) => text.value() === headline)) continue;
+      window.buttons().find((button) => button.title() === title).actions.byName("AXPress").perform();
+      return "pressed";
+    }
+  }
+  return "gone";
+}`;
