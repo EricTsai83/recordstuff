@@ -21,7 +21,7 @@ Computer Use 的游標無法按住拖曳停在中途，也無法不按鍵移動�
 ## 回合步驟
 
 1. **範圍與目標螢幕。** 確認維護者要的功能範圍（未指定就是下方完整清單）以及視窗要開在哪台螢幕。以 `system_profiler SPDisplaysDataType` 與 NSScreen（例如以 `swift` 印出 `NSScreen.screens` 的 `localizedName`、`frame`）取得每台螢幕的名稱、解析度與座標，換算成左上原點的全域座標寫進提示；不要沿用舊座標，螢幕排列會變。設定類視窗開在**游標所在的螢幕**（`src/main/settings/settings-window.ts` 的 `getDisplayNearestPoint(getCursorScreenPoint())`），所以要求 Computer Use 開視窗前先把游標移到目標螢幕，並從該螢幕自己的選單列點圖示。
-2. **準備。** 備份 `~/Library/Application Support/recordstuff/settings.json`（例如到 `/tmp/rs-explore/settings.backup.json`），記錄目前 commit。依 AGENTS.md 啟動 `caffeinate -d -i -t 5400`，回合與修正驗證結束後停止。
+2. **準備。** 備份 `~/Library/Application Support/recordstuff/settings.json`（例如到 `/tmp/rs-explore/settings.backup.json`），記錄目前 commit。依 AGENTS.md 啟動 `caffeinate -du -t 5400`，回合與修正驗證結束後停止。
 3. **桌面交接。** 說明本輪範圍（會操作哪些畫面、會錄 5–10 秒短片、目標螢幕、Computer Use 可能要求核准控制 RecordStuff／QuickTime／Finder），請維護者回覆「好了」後停止輸出等待。每一輪都重新交接。
 4. **建置。** 收到回覆後執行 `pnpm start:app`，把輸出存檔（例如 `/tmp/rs-explore/start-app.log`）並確認 exit 0 與開啟的是 `dist/mac-arm64/RecordStuff.app`。
 5. **委派 Codex。** 目前的 agent 沒有原生 Computer Use 時，委派 **Codex、reasoning medium，不指定模型**（沿用當下設定的模型；T3 中用 `delegate_task`，不填 `target.model`，`role: "test"`，`mode: "async"`，每一輪各自的 `clientRequestId`）。提示用下方範本，填入螢幕座標與本輪範圍。等待完成通知，不要輪詢、不要同時操作桌面。
