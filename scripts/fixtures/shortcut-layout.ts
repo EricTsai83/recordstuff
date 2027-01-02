@@ -114,7 +114,7 @@ function check() {
     Tray: TestTray,
     Notification: SilentNotification,
     desktopCapturer: { getSources: async () => [{ id: 'test-display' }] },
-    systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => true },
+    systemPreferences: { getMediaAccessStatus: () => 'granted', isTrustedAccessibilityClient: () => true, askForMediaAccess: async () => true },
     dialog: { showErrorBox: (_title: string, detail: string) => finish(new Error(detail)) },
     globalShortcut: {
       register(value: string, _callback: () => void) {
