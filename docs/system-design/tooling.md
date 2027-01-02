@@ -42,7 +42,7 @@ Use pnpm and a compatible Node version; the verification TypeScript scripts use 
 | `pnpm acceptance:tray` | Against the running bundle: operate its real status item and menu with CoreGraphics clicks and keys and Accessibility presses; compare each idle, countdown and recording menu with the production model in both languages, Start and Stop, a left click that opens the menu, the three cancellations, keyboard navigation to Open RecordStuff and Quit; menu screenshots for visual review ([details](#tray-acceptance)) |
 | `pnpm acceptance:notification` | Against the app in /Applications (optionally `--install` the dist bundle for the run): record, press the "Saved …" banner through Accessibility, judge whether RecordStuff is frontmost with Settings focused on Recordings for the file (2026-10-04; Finder until then), several clicks per Finder state, English by default; report under docs/verification/measurements |
 
-Main, preload, and renderer are separate electron-vite entries. Only out files, package metadata, and selected resources enter the app. Tests, measurement tools, and documentation are not runtime dependencies. The app has no FFmpeg subprocess.
+Main, preload, and renderer are separate electron-vite entries. Only out files, package metadata, and selected resources enter the app. Tests, measurement tools, and documentation are not runtime dependencies. The app has no FFmpeg subprocess. A package listed under `dependencies` stays outside main's bundle and is packed whole; one under `devDependencies` that main imports is bundled, only the parts in use, as [Effect](decisions.md#evolution-boundaries) is.
 
 ## Assets and generated output
 
